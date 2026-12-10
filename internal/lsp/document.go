@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 // Position is a zero-based line and UTF-16 code unit offset, as LSP defines it.
@@ -146,6 +147,25 @@ func (c *Client) Definition(ctx context.Context, path string, pos Position) ([]L
 		err = json.Unmarshal(raw, &locs[0])
 	}
 	return locs, err
+}
+
+// Hover returns the server's description of the symbol at pos: usually its
+// declaration followed by its documentation, as plain text. It is empty
+// when there is nothing to say.
+func (c *Client) Hover(ctx context.Context, path string, pos Position) (string, error) {
+	var res *struct {
+		Contents struct {
+			Value string `json:"value"`
+		} `json:"contents"`
+	}
+	err := c.Call(ctx, "textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"position":     pos,
+	}, &res)
+	if err != nil || res == nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Contents.Value), nil
 }
 
 // Formatting returns the edits that gofmt the document as the server

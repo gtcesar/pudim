@@ -1,0 +1,62 @@
+// Package settings stores the user's preferences for GoForge itself. They
+// are per user, not per project, and never hold secrets.
+package settings
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// Settings are the preferences that survive between sessions.
+type Settings struct {
+	// EditorTheme is a GtkSourceView style scheme id.
+	EditorTheme string `json:"editorTheme,omitempty"`
+}
+
+// DefaultTheme is used until the user picks one.
+const DefaultTheme = "Adwaita-dark"
+
+// Path is where the settings file lives.
+func Path() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "goforge", "settings.json"), nil
+}
+
+// Load reads the settings at path. A missing or damaged file yields the
+// defaults: preferences are not worth refusing to start over.
+func Load(path string) Settings {
+	s := Settings{EditorTheme: DefaultTheme}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return s
+	}
+	var read Settings
+	if json.Unmarshal(data, &read) == nil && read.EditorTheme != "" {
+		s.EditorTheme = read.EditorTheme
+	}
+	return s
+}
+
+// Save writes the settings to path, replacing the file in one step.
+func Save(path string, s Settings) error {
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}

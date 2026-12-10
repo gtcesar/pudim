@@ -17,6 +17,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"goforge/internal/lsp"
+	"goforge/internal/settings"
 	"goforge/internal/workspace"
 )
 
@@ -84,6 +85,11 @@ type window struct {
 	modules  *modulesPanel
 	sidebar  *gtk.Stack
 
+	// theme is the editor colour scheme in use; settingsPath is where the
+	// choice is remembered, empty if that location is unavailable.
+	theme        string
+	settingsPath string
+
 	client      *lsp.Client
 	lspStarting bool
 
@@ -99,6 +105,13 @@ type window struct {
 
 func newWindow(app *gtk.Application, root string) *window {
 	w := &window{app: app, root: root, diags: map[string][]lsp.Diagnostic{}}
+
+	w.theme = settings.DefaultTheme
+	if path, err := settings.Path(); err == nil {
+		w.settingsPath = path
+		w.theme = settings.Load(path).EditorTheme
+	}
+	w.setTheme(w.theme, false)
 
 	w.notebook = gtk.NewNotebook()
 	w.notebook.SetScrollable(true)
@@ -151,6 +164,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	split.SetVExpand(true)
 
 	content := gtk.NewBox(gtk.OrientationVertical, 0)
+	w.run.toolbar.Append(w.newThemePicker())
 	content.Append(w.run.toolbar)
 	content.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	content.Append(split)

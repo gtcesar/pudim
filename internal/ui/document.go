@@ -27,6 +27,7 @@ type document struct {
 	// client is set once the document has been opened in gopls.
 	client  *lsp.Client
 	version int
+	hover   hoverState
 }
 
 func newDocument(w *window, path, text string) *document {
@@ -36,7 +37,7 @@ func newDocument(w *window, path, text string) *document {
 	if lang := gtksource.LanguageManagerGetDefault().GuessLanguage(filepath.Base(path), ""); lang != nil {
 		d.buf.SetLanguage(lang)
 	}
-	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme("Adwaita-dark"); scheme != nil {
+	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(w.theme); scheme != nil {
 		d.buf.SetStyleScheme(scheme)
 	}
 	// Loading is not an edit: it must not be undoable or mark the file dirty.
@@ -54,6 +55,7 @@ func newDocument(w *window, path, text string) *document {
 	d.view.SetTabWidth(4)
 	d.view.SetEditable(!d.readOnly)
 	d.createDiagnosticTags()
+	d.enableHover(w)
 
 	d.page = gtk.NewScrolledWindow()
 	d.page.SetChild(d.view)

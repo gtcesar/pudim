@@ -254,6 +254,31 @@ func TestDefinition(t *testing.T) {
 	}
 }
 
+func TestHover(t *testing.T) {
+	const src = "package main\n\n// helper does the heavy lifting.\nfunc helper(n int) string { return \"\" }\n\nfunc main() {\n\thelper(1)\n}\n"
+	c, path, _ := startWith(t, src)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	text, err := c.Hover(ctx, path, Position{Line: 6, Character: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"func helper(n int) string", "helper does the heavy lifting."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("hover = %q, missing %q", text, want)
+		}
+	}
+	if strings.Contains(text, "```") {
+		t.Errorf("hover came back as markdown: %q", text)
+	}
+
+	// Nothing under the pointer is an empty answer, not an error.
+	if text, err := c.Hover(ctx, path, Position{Line: 1, Character: 0}); err != nil || text != "" {
+		t.Errorf("hover on a blank line = %q, %v", text, err)
+	}
+}
+
 // A shell or desktop session without GOPATH/bin on PATH is the common case,
 // not the odd one: gopls must still be found where "go install" put it.
 func TestFindGoplsWithoutItOnPath(t *testing.T) {

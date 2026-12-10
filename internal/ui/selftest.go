@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"goforge/internal/permissions"
+	"goforge/internal/settings"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,7 +95,7 @@ func selfTest(w *window) {
 			selfTestEditing(w, say, fail, func() {
 				selfTestModules(w, say, fail, func() {
 					selfTestMCP(w, say)
-					selfTestRun(w, say, fail)
+					selfTestHoverAndTheme(w, say, fail, func() { selfTestRun(w, say, fail) })
 				})
 			})
 			return false
@@ -335,4 +336,40 @@ func selfTestMCP(w *window, say func(string, ...any)) {
 	m.reload()
 	say("mcp tab after dismissing %d confirmation dialog(s): %s", dismissed, shown())
 	w.run.bottom.SetCurrentPage(0)
+}
+
+// selfTestHoverAndTheme checks the hover text for a standard library call
+// and that changing the theme reaches open editors and is remembered.
+func selfTestHoverAndTheme(w *window, say, fail func(string, ...any), then func()) {
+	before := w.theme
+	other := "Adwaita"
+	if before == other {
+		other = "Adwaita-dark"
+	}
+	w.setTheme(other, true)
+	d := w.current()
+	say("theme: was %q, now buffer=%q remembered=%q, %d themes installed",
+		before, d.buf.StyleScheme().ID(), settings.Load(w.settingsPath).EditorTheme, len(themeIDs()))
+	w.setTheme("no-such-theme", true)
+	say("theme after asking for an unknown one: %q", w.theme)
+	w.setTheme(before, true)
+
+	main := filepath.Join(w.root, "main.go")
+	w.openFile(main)
+	d = w.find(main)
+	at := strings.Index(d.text(), "Println")
+	if at < 0 {
+		fail("hover: main.go has no Println to hover over")
+		return
+	}
+	iter := d.buf.IterAtOffset(at + 2)
+	first, ready := d.hoverText(iter)
+	waitFor("hover answer", 10000, func() bool { return !d.hover.pending }, fail, func() {
+		text, ok := d.hoverText(d.buf.IterAtOffset(at + 4))
+		say("hover: first query ready=%v %q; then ready=%v lines=%d first line %q",
+			ready, first, ok, strings.Count(text, "\n")+1, strings.SplitN(text, "\n", 2)[0])
+		blank, _ := d.iterAtPointer(-50, -50)
+		say("hover: pointer outside the text gives an iterator=%v", blank != nil)
+		then()
+	})
 }

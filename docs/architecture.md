@@ -126,6 +126,21 @@ exposing run and build over MCP. That last one waits for the permission
 model: letting an agent execute project code is exactly what the confirmation
 rules are for.
 
+## Hover and themes
+
+Hovering asks gopls for `textDocument/hover` as plain text and shows it in
+a tooltip. GTK queries tooltips synchronously and often, so the query never
+waits: the answer is fetched in the background, cached per word and
+document version, and GTK is asked to query again when it arrives.
+
+The editor theme is any installed GtkSourceView style scheme. The window
+chrome follows the scheme's light or dark variant. The choice is the first
+entry in `goforge/settings.json` in the user's configuration directory
+(`internal/settings`).
+
+Code folding is not built: GtkSourceView 5 has none, so it needs a gutter
+renderer and invisible text tags driven by gopls's folding ranges.
+
 ## Dependencies
 
 `internal/modules` reads the build list with `go list -m -json all` and

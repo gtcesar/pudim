@@ -122,6 +122,9 @@ func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 						},
 					},
 				},
+				// Plain text: the editor shows hovers without a markdown
+				// renderer.
+				"hover":              map[string]any{"contentFormat": []string{"plaintext"}},
 				"publishDiagnostics": map[string]any{},
 			},
 			"workspace": map[string]any{
