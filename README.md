@@ -12,22 +12,32 @@ the same way a person does.
 
 ## Status
 
-Phase 0 — technology validation. Nothing here is usable yet.
+Early development. What exists today:
 
-Being validated on macOS ARM64:
+- an editor window with Go syntax highlighting and `gopls` autocomplete
+- `goforge project inspect`, describing a Go project as JSON
+- `goforge mcp serve`, an MCP server over stdio confined to one workspace,
+  with one tool (`project_inspect`)
 
-- GTK4 and GtkSourceView 5 through Go bindings
-- `gopls` integration over LSP
-- process lifecycle management
-- MCP communication over stdio
+Developed on macOS ARM64. Linux and Windows are planned and untested.
+See [docs/architecture.md](docs/architecture.md) for the design and the
+measured results of the technology validation.
 
-## Building (macOS, development)
+## Building (macOS)
 
 ```bash
-brew install pkgconf gtk4 gtksourceview5 libadwaita
+brew install pkgconf gtk4 gtksourceview5 libadwaita gobject-introspection
+go install golang.org/x/tools/gopls@latest
+go build -o bin/goforge ./cmd/goforge
 ```
 
-Build instructions will be added with the first runnable code.
+The first build compiles the GTK bindings and takes about a minute.
+
+```bash
+bin/goforge open main.go
+bin/goforge project inspect
+bin/goforge mcp serve .
+```
 
 ## License
 

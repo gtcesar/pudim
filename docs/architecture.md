@@ -1,0 +1,84 @@
+# Architecture
+
+## Shape
+
+```
+cmd/goforge        one binary: `open`, `project inspect`, `mcp serve`
+internal/ui        GTK4 front end (the only package that imports GTK)
+internal/mcp       MCP server: tools are adapters over the packages below
+internal/lsp       gopls client, JSON-RPC over stdio
+internal/workspace questions about a Go project, answered by the go command
+internal/process   external commands: streaming output, cancellation, tree kill
+```
+
+The GUI, the CLI and the MCP server are three front ends over one set of
+packages. `goforge project inspect` and the MCP tool `project_inspect` both
+call `workspace.Inspect`; neither contains logic of its own. New features
+follow the same rule, so anything a person can do in the window an agent can
+do over MCP.
+
+Packages are added when there is code for them. The longer list in the
+original brief (sdk, modules, runner, git, workflow, database, ...) is the
+roadmap, not the current tree.
+
+## Phase 0 findings (macOS 26, Apple Silicon, Go 1.27)
+
+Measured on the development machine with GTK 4.24, GtkSourceView 5.22 and
+gotk4 at an unreleased commit (v0.4.2 pre-release).
+
+| Measure | Result | Target |
+|---|---|---|
+| Clean build | 48 s | — |
+| Incremental build | 2.3 s | — |
+| Time to first idle after window present | 0.2–0.5 s | ~1 s |
+| Peak RSS, one window with one editor | 137 MB | < 100 MB |
+| Binary size | ~22 MB | — |
+| gopls ready after opening a file | 73 ms | — |
+| Completion, cold / warm | 167 ms / 5 ms | < 200 ms warm |
+
+### What works
+
+- gotk4 builds and runs on macOS ARM64 with Homebrew's GTK stack. Build
+  requires `gobject-introspection` in addition to GTK itself.
+- GObject interfaces can be implemented in Go. The completion provider is a
+  Go subclass registered with `coreglib.RegisterSubclass`, and the native
+  GtkSourceView popup shows gopls proposals.
+- The official MCP Go SDK serves over stdio and its in-memory transport lets
+  tests drive the server through a real client session.
+
+### Known costs and risks
+
+1. **gotk4 has no regular releases.** gotk4-sourceview requires a gotk4
+   pseudo-version, not a tag. We depend on a binding whose pace we do not
+   control. A no-cgo alternative (puregotk) has not been evaluated yet.
+2. **Completion populates synchronously.** The binding exposes only the
+   synchronous `populate` virtual function, so the gopls request blocks the
+   GTK main loop, bounded to 500 ms. Making it asynchronous means working
+   around the binding.
+3. **Binding rough edges.** Returning nil from `PopulateFinish` segfaults
+   (leave it unset instead). Proposals come back from C as the interface
+   wrapper type, not the Go subclass, so per-proposal data is looked up by
+   native pointer.
+4. **Memory is above target** with a single editor. The GTK renderer choice
+   is the first thing to investigate.
+5. **GTK4 on macOS is second-class.** GDK logs frame-timing warnings during
+   normal use and an assertion on window close. They are harmless so far.
+   The look is GTK's, not the system's.
+6. **Not yet validated:** an integrated terminal (VTE has no Windows port),
+   self-contained packaging on any platform, and anything at all on Linux or
+   Windows. `internal/process` has a Windows code path that has never run.
+
+## MCP
+
+`goforge mcp serve [dir]` speaks MCP over stdio and is confined to `dir`.
+Confinement is enforced in `internal/mcp` (`Server.resolve`): paths are made
+absolute, symlinks are resolved, and anything outside the root is refused
+before a tool runs. Tool results are structured, with schemas inferred from
+the Go types.
+
+Values that can carry credentials (`GOPROXY`, `GOPRIVATE`, `GOFLAGS`) are
+deliberately absent from what `project_inspect` returns.
+
+Not built yet: talking to a running IDE window over local IPC so the UI
+reflects MCP actions, per-agent permissions, confirmation prompts and the
+audit log. Until the IPC exists the server is headless only.

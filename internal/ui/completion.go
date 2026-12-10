@@ -1,8 +1,9 @@
-package main
+package ui
 
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
@@ -10,8 +11,10 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge-poc/editor/lsp"
+	"goforge/internal/lsp"
 )
+
+var selfTesting = os.Getenv("GOFORGE_SELFTEST") != ""
 
 // proposal is a GObject implementing GtkSourceCompletionProposal that carries
 // one gopls completion item.
@@ -78,7 +81,7 @@ func newProvider(client *lsp.Client, path string) *provider {
 
 // populate asks gopls for proposals at the cursor.
 //
-// PoC limitation: the binding only exposes the synchronous vfunc, so this
+// Known limitation: the binding only exposes the synchronous vfunc, so this
 // blocks the GTK main loop for the duration of the request. It is bounded by
 // a short timeout; the real editor must populate asynchronously.
 func (p *provider) populate(sctx *gtksource.CompletionContext) (*gio.ListModel, error) {
@@ -88,7 +91,7 @@ func (p *provider) populate(sctx *gtksource.CompletionContext) (*gio.ListModel, 
 	if !ok {
 		return &store.ListModel, nil
 	}
-	// PoC limitation: LSP wants UTF-16 offsets; LineOffset counts characters,
+	// Known limitation: LSP wants UTF-16 offsets; LineOffset counts characters,
 	// which differs only for runes outside the BMP.
 	pos := lsp.Position{Line: end.Line(), Character: end.LineOffset()}
 
@@ -105,17 +108,18 @@ func (p *provider) populate(sctx *gtksource.CompletionContext) (*gio.ListModel, 
 		p.items[prop.Native()] = it
 		store.Append(&prop.Object)
 	}
-	fmt.Printf("populate: %d items at %d:%d\n", len(items), pos.Line, pos.Character)
+	if selfTesting {
+		fmt.Printf("populate: %d items at %d:%d\n", len(items), pos.Line, pos.Character)
+	}
 	return &store.ListModel, nil
 }
 
 func (p *provider) display(_ *gtksource.CompletionContext, cp gtksource.CompletionProposaller, cell *gtksource.CompletionCell) {
 	item, ok := p.items[coreglib.BaseObject(cp).Native()]
 	if !ok {
-		fmt.Printf("display: unknown proposal %T\n", cp)
 		return
 	}
-	if !p.displayed {
+	if selfTesting && !p.displayed {
 		p.displayed = true
 		fmt.Printf("display: first row %q\n", item.Label)
 	}
