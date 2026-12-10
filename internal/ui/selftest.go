@@ -90,9 +90,100 @@ func selfTest(w *window) {
 				say("tabs=%d after trying to open a binary file", w.notebook.NPages())
 				os.Remove(bin)
 			}
-			w.app.Quit()
+			selfTestRun(w, say, fail)
 			return false
 		})
 		return false
+	})
+}
+
+// waitFor polls cond on the main loop and calls then once it holds, or fail
+// after the timeout.
+func waitFor(what string, timeout int, cond func() bool, fail func(string, ...any), then func()) {
+	waited := 0
+	glib.TimeoutAdd(50, func() bool {
+		if cond() {
+			then()
+			return false
+		}
+		if waited += 50; waited > timeout {
+			fail("timed out waiting for %s", what)
+			return false
+		}
+		return true
+	})
+}
+
+// selfTestRun exercises Run, Stop and a failing build. It expects the
+// project to also have ./cmd/sleeper, which prints "started" and sleeps.
+func selfTestRun(w *window, say, fail func(string, ...any)) {
+	p := w.run
+	idle := func() bool { return !p.running() }
+	pick := func(pkg string) bool {
+		for i, name := range p.pkgs {
+			if name == pkg {
+				p.pkgDrop.SetSelected(uint(i))
+				return true
+			}
+		}
+		return false
+	}
+
+	waitFor("main packages", 60000, func() bool { return len(p.pkgs) > 0 }, fail, func() {
+		say("packages=%v", p.pkgs)
+
+		// 1. Run to completion.
+		pick(".")
+		p.start(true)
+		waitFor("run of .", 120000, idle, fail, func() {
+			say("output=%q", p.outputText())
+
+			// 2. Stop a program that would run for minutes.
+			if !pick("./cmd/sleeper") {
+				fail("no ./cmd/sleeper package")
+				return
+			}
+			p.start(true)
+			waitFor("sleeper to start", 120000, func() bool {
+				return strings.Contains(p.outputText(), "started")
+			}, fail, func() {
+				say("sleeper running=%v stop enabled=%v run enabled=%v",
+					p.running(), p.stopBtn.Sensitive(), p.runBtn.Sensitive())
+				p.stop()
+				waitFor("sleeper to stop", 10000, idle, fail, func() {
+
+					// 3. A build error becomes a clickable problem.
+					pick(".")
+					mainGo := filepath.Join(w.root, "main.go")
+					w.openFile(mainGo)
+					d := w.find(mainGo)
+					d.buf.Insert(d.buf.EndIter(), "\nvar broken int = \"text\"\n")
+					p.start(true) // saves the modified file first
+					waitFor("failing build", 120000, idle, fail, func() {
+						say("problems=%d problems tab selected=%v file saved before build=%v",
+							len(p.problems), p.bottom.CurrentPage() == 1, !d.buf.Modified())
+						if len(p.problems) > 0 {
+							pr := p.problems[0]
+							w.openFileAt(pr.File, pr.Line, pr.Column)
+							cur := d.buf.IterAtMark(d.buf.GetInsert())
+							say("problem at line %d col %d: %q; cursor now at line %d col %d",
+								pr.Line, pr.Column, pr.Message, cur.Line()+1, cur.LineIndex()+1)
+						}
+
+						// 4. Quit with a program still running: shutdown must
+						// stop it. The caller checks no process is left.
+						pick("./cmd/sleeper")
+						p.start(true)
+						waitFor("sleeper to start again", 120000, func() bool {
+							return strings.Contains(p.outputText(), "started")
+						}, fail, func() {
+							say("quitting with the program running")
+							w.closing = true
+							w.app.Quit()
+						})
+					})
+				})
+			})
+		})
 	})
 }

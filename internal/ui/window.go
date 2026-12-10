@@ -79,6 +79,7 @@ type window struct {
 	tree     *fileTree
 	notebook *gtk.Notebook
 	docs     []*document
+	run      *runPanel
 
 	client      *lsp.Client
 	lspStarting bool
@@ -109,7 +110,22 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.win = gtk.NewApplicationWindow(app)
 	w.win.SetTitle("GoForge — " + filepath.Base(root))
 	w.win.SetDefaultSize(1280, 800)
-	w.win.SetChild(paned)
+
+	w.run = newRunPanel(w)
+	split := gtk.NewPaned(gtk.OrientationVertical)
+	split.SetStartChild(paned)
+	split.SetEndChild(w.run.bottom)
+	split.SetPosition(560)
+	split.SetResizeEndChild(false)
+	split.SetShrinkStartChild(false)
+	split.SetShrinkEndChild(false)
+	split.SetVExpand(true)
+
+	content := gtk.NewBox(gtk.OrientationVertical, 0)
+	content.Append(w.run.toolbar)
+	content.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+	content.Append(split)
+	w.win.SetChild(content)
 
 	w.addAction("save", func() {
 		if d := w.current(); d != nil {
@@ -122,8 +138,12 @@ func newWindow(app *gtk.Application, root string) *window {
 		}
 	}, "<Meta>w", "<Control>w")
 
+	w.addAction("run", func() { w.run.start(true) }, "<Meta>r", "<Control>r")
+	w.addAction("build", func() { w.run.start(false) }, "<Meta>b", "<Control>b")
+
 	w.win.ConnectCloseRequest(w.onCloseRequest)
 	app.ConnectShutdown(func() {
+		w.run.shutdown()
 		if w.client != nil {
 			w.client.Close()
 		}
@@ -185,6 +205,30 @@ func (w *window) openFile(path string) {
 			w.startLSP()
 		}
 	}
+}
+
+// openFileAt opens path and puts the cursor at a 1-based line and byte
+// column, as compilers report them. A column of 0 means the line start.
+func (w *window) openFileAt(path string, line, column int) {
+	w.openFile(path)
+	d := w.find(path)
+	if d == nil {
+		return
+	}
+	iter, ok := d.buf.IterAtLineIndex(line-1, max(column-1, 0))
+	if !ok {
+		// The column is past the end of the line, or the line is gone:
+		// fall back to the nearest valid place GTK offers.
+		if iter, ok = d.buf.IterAtLine(line - 1); !ok {
+			return
+		}
+	}
+	d.buf.PlaceCursor(iter)
+	// Scroll after the view has been laid out; a new tab has no size yet.
+	glib.IdleAdd(func() {
+		d.view.ScrollToMark(d.buf.GetInsert(), 0.25, false, 0, 0)
+	})
+	d.view.GrabFocus()
 }
 
 // startLSP launches gopls for the project off the main thread, once, and

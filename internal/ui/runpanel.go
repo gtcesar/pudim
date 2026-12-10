@@ -1,0 +1,332 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"goforge/internal/process"
+	"goforge/internal/runner"
+)
+
+// maxOutputLines bounds the output view so a chatty program cannot grow the
+// IDE's memory without limit; the oldest lines are dropped.
+const maxOutputLines = 10000
+
+// runPanel is the toolbar's Run/Stop/Build controls together with the bottom
+// panel showing output and problems. The work itself is internal/runner's.
+type runPanel struct {
+	w *window
+
+	toolbar  *gtk.Box
+	pkgDrop  *gtk.DropDown
+	pkgs     []string
+	runBtn   *gtk.Button
+	stopBtn  *gtk.Button
+	buildBtn *gtk.Button
+	status   *gtk.Label
+
+	bottom      *gtk.Notebook
+	outView     *gtk.TextView
+	outBuf      *gtk.TextBuffer
+	problemList *gtk.ListBox
+	problems    []runner.Problem
+
+	// cancel and done are set while a build or run is in progress.
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	// Output arrives on runner goroutines and is drained on the main thread
+	// in batches: one idle callback per burst rather than one per line.
+	mu          sync.Mutex
+	pending     []runner.Output
+	flushQueued bool
+}
+
+func newRunPanel(w *window) *runPanel {
+	p := &runPanel{w: w}
+
+	p.pkgDrop = gtk.NewDropDownFromStrings(nil)
+	p.pkgDrop.SetTooltipText("Main package to run")
+	p.runBtn = iconButton("media-playback-start-symbolic", "Run (⌘R)", func() { p.start(true) })
+	p.stopBtn = iconButton("media-playback-stop-symbolic", "Stop", p.stop)
+	p.buildBtn = iconButton("applications-engineering-symbolic", "Build (⌘B)", func() { p.start(false) })
+	p.status = gtk.NewLabel("Looking for main packages…")
+	p.status.SetXAlign(0)
+	p.status.SetHExpand(true)
+	p.status.AddCSSClass("dim-label")
+
+	p.toolbar = gtk.NewBox(gtk.OrientationHorizontal, 6)
+	p.toolbar.SetMarginTop(6)
+	p.toolbar.SetMarginBottom(6)
+	p.toolbar.SetMarginStart(8)
+	p.toolbar.SetMarginEnd(8)
+	p.toolbar.Append(p.pkgDrop)
+	p.toolbar.Append(p.runBtn)
+	p.toolbar.Append(p.stopBtn)
+	p.toolbar.Append(p.buildBtn)
+	p.toolbar.Append(p.status)
+
+	p.outView = gtk.NewTextView()
+	p.outView.SetEditable(false)
+	p.outView.SetCursorVisible(false)
+	p.outView.SetMonospace(true)
+	p.outView.SetLeftMargin(8)
+	p.outView.SetTopMargin(4)
+	p.outBuf = p.outView.Buffer()
+	for name, colour := range map[string]string{"stderr": "#e06c75", "build": "#d19a66", "info": "#7f848e"} {
+		tag := gtk.NewTextTag(name)
+		tag.SetObjectProperty("foreground", colour)
+		p.outBuf.TagTable().Add(tag)
+	}
+	outScroll := gtk.NewScrolledWindow()
+	outScroll.SetChild(p.outView)
+
+	p.problemList = gtk.NewListBox()
+	p.problemList.SetSelectionMode(gtk.SelectionSingle)
+	p.problemList.ConnectRowActivated(func(row *gtk.ListBoxRow) {
+		if i := row.Index(); i >= 0 && i < len(p.problems) {
+			pr := p.problems[i]
+			w.openFileAt(pr.File, pr.Line, pr.Column)
+		}
+	})
+	problemScroll := gtk.NewScrolledWindow()
+	problemScroll.SetChild(p.problemList)
+
+	p.bottom = gtk.NewNotebook()
+	p.bottom.SetShowBorder(false)
+	p.bottom.AppendPage(outScroll, gtk.NewLabel("Output"))
+	p.bottom.AppendPage(problemScroll, gtk.NewLabel("Problems"))
+
+	p.setRunning(false)
+	p.runBtn.SetSensitive(false)
+	p.buildBtn.SetSensitive(false)
+	p.loadPackages()
+	return p
+}
+
+func iconButton(icon, tooltip string, clicked func()) *gtk.Button {
+	b := gtk.NewButtonFromIconName(icon)
+	b.SetTooltipText(tooltip)
+	b.ConnectClicked(clicked)
+	return b
+}
+
+// loadPackages finds the project's main packages off the main thread.
+func (p *runPanel) loadPackages() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		pkgs, err := runner.MainPackages(ctx, p.w.root)
+		glib.IdleAdd(func() {
+			p.pkgs = pkgs
+			p.pkgDrop.SetModel(gtk.NewStringList(pkgs))
+			switch {
+			case err != nil:
+				p.status.SetText("Not a Go project")
+			case len(pkgs) == 0:
+				p.status.SetText("No main package to run")
+				p.buildBtn.SetSensitive(p.cancel == nil)
+			default:
+				p.status.SetText("Ready")
+				p.setRunning(p.cancel != nil)
+			}
+		})
+	}()
+}
+
+func (p *runPanel) running() bool { return p.cancel != nil }
+
+func (p *runPanel) setRunning(running bool) {
+	p.runBtn.SetSensitive(!running && len(p.pkgs) > 0)
+	p.buildBtn.SetSensitive(!running)
+	p.stopBtn.SetSensitive(running)
+	p.pkgDrop.SetSensitive(!running)
+}
+
+// selectedPackage is the package chosen in the dropdown; "./..." when the
+// project has no main package, which is still buildable.
+func (p *runPanel) selectedPackage() string {
+	if i := int(p.pkgDrop.Selected()); i >= 0 && i < len(p.pkgs) {
+		return p.pkgs[i]
+	}
+	return "./..."
+}
+
+// start builds, and if run is set also runs, the selected package. Modified
+// documents are saved first: what runs must be what is on screen.
+func (p *runPanel) start(run bool) {
+	if p.running() || (run && len(p.pkgs) == 0) {
+		return
+	}
+	for _, d := range p.w.docs {
+		if d.buf.Modified() && !p.w.save(d) {
+			return
+		}
+	}
+
+	cfg := runner.Config{Dir: p.w.root, Package: p.selectedPackage()}
+	p.clear()
+	p.bottom.SetCurrentPage(0)
+	p.status.SetText("Building " + cfg.Package + "…")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
+	done := make(chan struct{})
+	p.done = done
+	p.setRunning(true)
+
+	go func() {
+		defer close(done)
+		var res runner.Result
+		var err error
+		if run {
+			res, err = runner.Run(ctx, cfg, p.enqueue, func() {
+				glib.IdleAdd(func() { p.status.SetText("Running " + cfg.Package) })
+			})
+		} else {
+			res, err = runner.Build(ctx, cfg, "", p.enqueue)
+		}
+		glib.IdleAdd(func() { p.finish(run, res, err) })
+	}()
+}
+
+// stop cancels the build or run in progress. The buttons change when the
+// process has actually gone, in finish.
+func (p *runPanel) stop() {
+	if p.cancel != nil {
+		p.status.SetText("Stopping…")
+		p.cancel()
+	}
+}
+
+// shutdown stops anything still running and waits for it to be gone, so
+// quitting the IDE never leaves the user's program behind.
+func (p *runPanel) shutdown() {
+	if p.cancel == nil {
+		return
+	}
+	p.cancel()
+	select {
+	case <-p.done:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+// enqueue is called from runner goroutines.
+func (p *runPanel) enqueue(o runner.Output) {
+	p.mu.Lock()
+	p.pending = append(p.pending, o)
+	queue := !p.flushQueued
+	p.flushQueued = true
+	p.mu.Unlock()
+	if queue {
+		glib.IdleAdd(p.flush)
+	}
+}
+
+// flush moves pending output into the view. Main thread only.
+func (p *runPanel) flush() {
+	p.mu.Lock()
+	batch := p.pending
+	p.pending = nil
+	p.flushQueued = false
+	p.mu.Unlock()
+
+	for _, o := range batch {
+		tag := ""
+		switch {
+		case o.Stage == runner.StageBuild:
+			tag = "build"
+		case o.Stream == process.Stderr:
+			tag = "stderr"
+		}
+		p.appendLine(o.Text, tag)
+	}
+	if len(batch) > 0 {
+		p.trimAndScroll()
+	}
+}
+
+func (p *runPanel) appendLine(text, tag string) {
+	from := p.outBuf.CharCount()
+	p.outBuf.Insert(p.outBuf.EndIter(), text+"\n")
+	if tag != "" {
+		p.outBuf.ApplyTagByName(tag, p.outBuf.IterAtOffset(from), p.outBuf.EndIter())
+	}
+}
+
+func (p *runPanel) trimAndScroll() {
+	if extra := p.outBuf.LineCount() - maxOutputLines; extra > 0 {
+		if cut, ok := p.outBuf.IterAtLine(extra); ok {
+			p.outBuf.Delete(p.outBuf.StartIter(), cut)
+		}
+	}
+	mark := p.outBuf.CreateMark("", p.outBuf.EndIter(), false)
+	p.outView.ScrollToMark(mark, 0, false, 0, 0)
+	p.outBuf.DeleteMark(mark)
+}
+
+func (p *runPanel) clear() {
+	p.outBuf.SetText("")
+	p.problems = nil
+	p.problemList.RemoveAll()
+}
+
+// finish runs on the main thread when the build or run has ended.
+func (p *runPanel) finish(run bool, res runner.Result, err error) {
+	p.flush()
+	p.cancel = nil
+	p.done = nil
+	p.setRunning(false)
+
+	took := res.Duration.Round(10 * time.Millisecond)
+	var msg string
+	switch {
+	case errors.Is(err, context.Canceled):
+		msg = "Stopped"
+	case err != nil:
+		msg = "Failed: " + err.Error()
+	case res.BuildFailed:
+		msg = fmt.Sprintf("Build failed — %d problem(s)", len(res.Problems))
+	case !run:
+		msg = fmt.Sprintf("Build succeeded in %s", took)
+	default:
+		msg = fmt.Sprintf("Exited with code %d after %s", res.ExitCode, took)
+	}
+	p.status.SetText(msg)
+	p.appendLine(msg, "info")
+	p.trimAndScroll()
+
+	p.problems = res.Problems
+	for _, pr := range res.Problems {
+		rel, relErr := filepath.Rel(p.w.root, pr.File)
+		if relErr != nil {
+			rel = pr.File
+		}
+		label := gtk.NewLabel(fmt.Sprintf("%s:%d  %s", rel, pr.Line, pr.Message))
+		label.SetXAlign(0)
+		label.SetMarginStart(8)
+		label.SetMarginTop(3)
+		label.SetMarginBottom(3)
+		p.problemList.Append(label)
+	}
+	if res.BuildFailed && len(res.Problems) > 0 {
+		p.bottom.SetCurrentPage(1)
+	}
+	if selfTesting {
+		fmt.Fprintf(os.Stdout, "selftest: run finished: %s\n", msg)
+	}
+}
+
+// outputText is the whole output view, for the self-test.
+func (p *runPanel) outputText() string {
+	return p.outBuf.Text(p.outBuf.StartIter(), p.outBuf.EndIter(), true)
+}

@@ -16,6 +16,8 @@ Early development. What exists today:
 
 - a project window: file tree, tabbed editor with Go syntax highlighting,
   `gopls` autocomplete, save with unsaved-change protection
+- Run, Stop and Build from the toolbar, with live output and clickable
+  compiler errors; the same from the CLI with `goforge run` and `goforge build`
 - `goforge project inspect`, describing a Go project as JSON
 - `goforge mcp serve`, an MCP server over stdio confined to one workspace,
   with one tool (`project_inspect`)
@@ -36,6 +38,7 @@ The first build compiles the GTK bindings and takes about a minute.
 
 ```bash
 bin/goforge open .            # or a file inside a project
+bin/goforge run ./cmd/goforge -- version
 bin/goforge project inspect
 bin/goforge mcp serve .
 ```

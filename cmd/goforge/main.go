@@ -11,6 +11,8 @@ import (
 	"syscall"
 
 	"goforge/internal/mcp"
+	"goforge/internal/process"
+	"goforge/internal/runner"
 	"goforge/internal/ui"
 	"goforge/internal/workspace"
 )
@@ -22,11 +24,13 @@ const usage = `GoForge IDE — Built in Go. Built for Go.
 
 Usage:
   goforge open <path>            open a project directory, or a file in its project
+  goforge run [pkg] [-- args]    build and run a main package of the project here
+  goforge build [pkg]            check that a package compiles
   goforge project inspect [dir]  describe the Go project in dir (JSON)
   goforge mcp serve [dir]        serve MCP over stdio, confined to dir
   goforge version
 
-dir defaults to the current directory.
+dir defaults to the current directory, pkg to ".".
 `
 
 func main() {
@@ -47,6 +51,18 @@ func run(args []string) int {
 	switch {
 	case len(args) == 2 && args[0] == "open":
 		return ui.Run(args[1])
+
+	case len(args) >= 1 && args[0] == "run":
+		pkg, progArgs, ok := splitRunArgs(args[1:])
+		if !ok {
+			break
+		}
+		res, err := runner.Run(ctx, runner.Config{Dir: ".", Package: pkg, Args: progArgs}, printOutput, nil)
+		return exitCode(ctx, res, err)
+
+	case (len(args) == 1 || len(args) == 2) && args[0] == "build":
+		res, err := runner.Build(ctx, runner.Config{Dir: ".", Package: arg(1, "")}, "", printOutput)
+		return exitCode(ctx, res, err)
 
 	case len(args) >= 2 && len(args) <= 3 && args[0] == "project" && args[1] == "inspect":
 		p, err := workspace.Inspect(ctx, arg(2, "."))
@@ -87,4 +103,43 @@ func run(args []string) int {
 func fail(err error) int {
 	fmt.Fprintln(os.Stderr, "goforge:", err)
 	return 1
+}
+
+// splitRunArgs parses "[pkg] [-- args...]".
+func splitRunArgs(args []string) (pkg string, progArgs []string, ok bool) {
+	for i, a := range args {
+		if a == "--" {
+			progArgs = args[i+1:]
+			args = args[:i]
+			break
+		}
+	}
+	switch len(args) {
+	case 0:
+		return "", progArgs, true
+	case 1:
+		return args[0], progArgs, true
+	}
+	return "", nil, false
+}
+
+// printOutput sends compiler output and the program's stderr to our stderr,
+// and the program's stdout to our stdout, so the command pipes like the
+// program itself would.
+func printOutput(o runner.Output) {
+	if o.Stage == runner.StageRun && o.Stream == process.Stdout {
+		fmt.Println(o.Text)
+		return
+	}
+	fmt.Fprintln(os.Stderr, o.Text)
+}
+
+func exitCode(ctx context.Context, res runner.Result, err error) int {
+	if ctx.Err() != nil {
+		return 130 // interrupted
+	}
+	if err != nil {
+		return fail(err)
+	}
+	return res.ExitCode
 }

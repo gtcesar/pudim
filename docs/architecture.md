@@ -3,10 +3,11 @@
 ## Shape
 
 ```
-cmd/goforge        one binary: `open`, `project inspect`, `mcp serve`
+cmd/goforge        one binary: `open`, `run`, `build`, `project inspect`, `mcp serve`
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 internal/lsp       gopls client, JSON-RPC over stdio
+internal/runner    build and run main packages; parse compiler diagnostics
 internal/workspace questions about a Go project, answered by the go command
 internal/process   external commands: streaming output, cancellation, tree kill
 ```
@@ -85,6 +86,24 @@ appearance, keyboard shortcuts or the unsaved-changes dialogs.
 Not built yet: refreshing the tree when files change on disk, noticing that
 an open file changed on disk, split views, and incremental document sync
 (every edit sends the whole document to gopls).
+
+## Running programs
+
+`internal/runner` always builds to a binary in the user cache and then
+executes it, instead of `go run`. Compiler output stays separate from program
+output, the program's own exit code is reported, and Stop signals the
+program's process group rather than a wrapping go command. Quitting the IDE
+stops a running program and waits for it to be gone.
+
+The toolbar saves modified documents before building, so what runs is what
+is on screen. Output reaches the view in batches, one main-loop callback per
+burst, and the view keeps the last 10 000 lines.
+
+Not built yet: saved run configurations (arguments, environment, build
+flags), several programs at once, Restart, stdin for the running program, and
+exposing run and build over MCP. That last one waits for the permission
+model: letting an agent execute project code is exactly what the confirmation
+rules are for.
 
 ## MCP
 
