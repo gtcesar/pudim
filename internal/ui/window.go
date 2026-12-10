@@ -298,8 +298,11 @@ func (w *window) startLSP() {
 		})
 		glib.IdleAdd(func() {
 			if err != nil {
-				// Editing still works without gopls; report it once.
-				fmt.Fprintln(os.Stderr, "goforge: gopls:", err)
+				// Editing still works without gopls, but silently losing
+				// completion and diagnostics would look like a bug: say so
+				// in the window, not only on stderr.
+				fmt.Fprintln(os.Stderr, "goforge:", err)
+				w.run.setNotice("Code intelligence is off: " + strings.TrimPrefix(err.Error(), "lsp: "))
 				return
 			}
 			w.client = client

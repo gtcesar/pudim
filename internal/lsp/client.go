@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,9 +76,9 @@ func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	gopls, err := exec.LookPath("gopls")
+	gopls, err := FindGopls(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("lsp: gopls not found in PATH: %w", err)
+		return nil, err
 	}
 
 	// Not CommandContext: ctx bounds the handshake, not the server lifetime.
@@ -338,4 +340,47 @@ func PathFromURI(uri string) string {
 		return uri
 	}
 	return filepath.FromSlash(u.Path)
+}
+
+// ErrNoGopls means gopls is not installed anywhere FindGopls looks.
+var ErrNoGopls = errors.New("lsp: gopls not found; install it with: go install golang.org/x/tools/gopls@latest")
+
+// FindGopls locates the gopls executable. PATH is tried first, then the
+// places "go install" puts binaries: GOBIN and the bin directory of each
+// GOPATH entry. The fallback matters because those directories are often
+// missing from PATH, always so for an application launched from a desktop
+// rather than a shell.
+func FindGopls(ctx context.Context) (string, error) {
+	if path, err := exec.LookPath("gopls"); err == nil {
+		return path, nil
+	}
+	name := "gopls"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+
+	var dirs []string
+	out, err := exec.CommandContext(ctx, "go", "env", "GOBIN", "GOPATH").Output()
+	if err == nil {
+		lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
+		if len(lines) > 0 && strings.TrimSpace(lines[0]) != "" {
+			dirs = append(dirs, strings.TrimSpace(lines[0]))
+		}
+		if len(lines) > 1 {
+			for _, gopath := range filepath.SplitList(strings.TrimSpace(lines[1])) {
+				dirs = append(dirs, filepath.Join(gopath, "bin"))
+			}
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		// The default GOPATH, for when the go command itself is not on PATH.
+		dirs = append(dirs, filepath.Join(home, "go", "bin"))
+	}
+	for _, dir := range dirs {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, nil
+		}
+	}
+	return "", ErrNoGopls
 }

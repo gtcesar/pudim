@@ -24,7 +24,7 @@ func main() {
 
 func startInTempModule(t *testing.T) (*Client, string) {
 	t.Helper()
-	if _, err := exec.LookPath("gopls"); err != nil {
+	if _, err := FindGopls(context.Background()); err != nil {
 		t.Skip("gopls not installed")
 	}
 	dir := t.TempDir()
@@ -117,7 +117,7 @@ func TestCloseStopsProcess(t *testing.T) {
 // returns the client, the file path and a channel of published diagnostics.
 func startWith(t *testing.T, src string) (*Client, string, <-chan []Diagnostic) {
 	t.Helper()
-	if _, err := exec.LookPath("gopls"); err != nil {
+	if _, err := FindGopls(context.Background()); err != nil {
 		t.Skip("gopls not installed")
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -252,4 +252,45 @@ func TestDefinition(t *testing.T) {
 	if err != nil || len(locs) != 0 {
 		t.Errorf("Definition on a blank line = %+v, %v; want none", locs, err)
 	}
+}
+
+// A shell or desktop session without GOPATH/bin on PATH is the common case,
+// not the odd one: gopls must still be found where "go install" put it.
+func TestFindGoplsWithoutItOnPath(t *testing.T) {
+	want, err := FindGopls(context.Background())
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not on PATH")
+	}
+	if filepath.Dir(goBin) == filepath.Dir(want) {
+		t.Skip("gopls sits next to go; cannot take it off PATH separately")
+	}
+
+	t.Setenv("PATH", filepath.Dir(goBin))
+	if _, err := exec.LookPath("gopls"); err == nil {
+		t.Fatal("test setup: gopls is still on PATH")
+	}
+	got, err := FindGopls(context.Background())
+	if err != nil {
+		t.Fatalf("FindGopls without PATH help: %v", err)
+	}
+	if info, err := os.Stat(got); err != nil || info.IsDir() {
+		t.Errorf("FindGopls returned %q, which is not a file", got)
+	}
+
+	// And the client must actually start from there.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.test/p\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := Start(ctx, dir, Options{})
+	if err != nil {
+		t.Fatalf("Start without gopls on PATH: %v", err)
+	}
+	c.Close()
 }

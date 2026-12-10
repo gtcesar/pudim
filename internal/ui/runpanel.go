@@ -33,6 +33,7 @@ type runPanel struct {
 	stopBtn  *gtk.Button
 	buildBtn *gtk.Button
 	status   *gtk.Label
+	notice   *gtk.Label
 
 	bottom      *gtk.Notebook
 	outView     *gtk.TextView
@@ -75,6 +76,12 @@ func newRunPanel(w *window) *runPanel {
 	p.toolbar.Append(p.stopBtn)
 	p.toolbar.Append(p.buildBtn)
 	p.toolbar.Append(p.status)
+	p.notice = gtk.NewLabel("")
+	p.notice.AddCSSClass("warning")
+	p.notice.SetEllipsize(pango.EllipsizeEnd)
+	p.notice.SetSelectable(true)
+	p.notice.SetVisible(false)
+	p.toolbar.Append(p.notice)
 
 	p.outView = gtk.NewTextView()
 	p.outView.SetEditable(false)
@@ -143,6 +150,14 @@ func (p *runPanel) loadPackages() {
 			}
 		})
 	}()
+}
+
+// setNotice shows a standing warning at the right of the toolbar, for
+// conditions the user should know about that are not tied to one action.
+func (p *runPanel) setNotice(text string) {
+	p.notice.SetText(text)
+	p.notice.SetTooltipText(text)
+	p.notice.SetVisible(text != "")
 }
 
 func (p *runPanel) running() bool { return p.cancel != nil }
