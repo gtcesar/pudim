@@ -98,7 +98,9 @@ func selfTest(w *window) {
 					selfTestMCP(w, say)
 					selfTestHoverAndTheme(w, say, fail, func() {
 						selfTestFolding(w, say, fail, func() {
-							selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
+							selfTestSearch(w, say, fail, func() {
+								selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
+							})
 						})
 					})
 				})
@@ -454,5 +456,62 @@ func selfTestTests(w *window, say, fail func(string, ...any), then func()) {
 			break
 		}
 		then()
+	})
+}
+
+// selfTestSearch exercises find-in-file on main.go and the project search.
+func selfTestSearch(w *window, say, fail func(string, ...any), then func()) {
+	main := filepath.Join(w.root, "main.go")
+	w.openFile(main)
+	d := w.find(main)
+	selected := func() string {
+		start, end, ok := d.buf.SelectionBounds()
+		if !ok {
+			return ""
+		}
+		return fmt.Sprintf("%q at line %d", d.buf.Text(start, end, false), start.Line()+1)
+	}
+	f := w.findBar
+	d.buf.PlaceCursor(d.buf.StartIter())
+	f.show()
+	f.entry.SetText("os")
+	f.changed()
+	first := selected()
+	f.step(true)
+	second := selected()
+	f.step(false)
+	back := selected()
+	waitFor("match count", 5000, func() bool { return strings.Contains(f.count.Text(), " of ") }, fail, func() {
+		say("find: visible=%v first=%s next=%s previous=%s count=%q", f.widget.Visible(), first, second, back, f.count.Text())
+		f.entry.SetText("no-such-text-anywhere")
+		f.changed()
+		say("find without a match: count=%q selection kept=%s", f.count.Text(), selected())
+		f.hide()
+		say("find closed: visible=%v query=%q", f.widget.Visible(), f.settings.SearchText())
+
+		s := w.search
+		w.sidebar.SetVisibleChildName("search")
+		s.entry.SetText("double")
+		s.start()
+		waitFor("project search", 20000, func() bool { return !s.searching() }, fail, func() {
+			say("project search: %d matches, status=%q", len(s.matches), s.status.Text())
+			for i, m := range s.matches {
+				if filepath.Base(m.File) == "util.go" {
+					s.list.RowAtIndex(i).Activate()
+					cur := w.current()
+					say("project search: opening a result went to %s line %d", filepath.Base(cur.path), cur.buf.IterAtMark(cur.buf.GetInsert()).Line()+1)
+					break
+				}
+			}
+			s.regex.SetActive(true)
+			s.entry.SetText("(")
+			s.start()
+			waitFor("bad pattern", 5000, func() bool { return !s.searching() }, fail, func() {
+				say("project search with a bad pattern: matches=%d status=%q", len(s.matches), s.status.Text())
+				s.regex.SetActive(false)
+				w.sidebar.SetVisibleChildName("files")
+				then()
+			})
+		})
 	})
 }

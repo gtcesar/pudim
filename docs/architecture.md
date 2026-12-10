@@ -158,6 +158,24 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Search
+
+Find in file is GtkSourceView's search context: one settings object shared
+by all documents, so the query follows the user between tabs. A match
+inside a collapsed block expands it.
+
+Project search is `internal/search`, in Go with no external tool. It reads
+what is on disk, so unsaved edits are not seen. It never reads hidden files
+or directories, which keeps `.git` out and, deliberately, `.env` files:
+results are returned to MCP clients under the read permission, and the rule
+is that credentials are not exposed to them. It also skips `vendor`,
+`node_modules`, binary files, files over 2 MB, and does not follow symbolic
+links, so it cannot leave the root. Only the first match on a line is
+reported. `search_text` does not record the query in the audit log.
+
+Not built yet: replace, search in a subset of files, and results that
+update as files change.
+
 ## Tests
 
 `internal/gotest` runs `go test -json` and folds the event stream into a
@@ -214,7 +232,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list` | allow |
+| read | `project_inspect`, `module_list`, `search_text` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |

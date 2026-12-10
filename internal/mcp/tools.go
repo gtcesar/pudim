@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"goforge/internal/permissions"
 	"goforge/internal/process"
 	"goforge/internal/runner"
+	"goforge/internal/search"
 	"goforge/internal/workspace"
 )
 
@@ -40,6 +42,18 @@ func (s *Server) registerTools() {
 	}, permissions.Read, func(in moduleListInput) request {
 		return request{Summary: "list the project's dependencies", Params: map[string]any{"dir": in.Dir, "updates": in.Updates}}
 	}, s.moduleList)
+
+	register(s, &sdk.Tool{
+		Name: "search_text",
+		Description: "Find text in the project's files. Returns the file, line, column and line text of " +
+			"each match (first match per line). Hidden files and directories such as .git and .env, " +
+			"vendor, node_modules, binary files and files over 2 MB are never searched.",
+		Annotations: readOnly("Search project text"),
+	}, permissions.Read, func(in searchInput) request {
+		// The query is not logged: people search for the secret they
+		// are trying to find.
+		return request{Summary: "search the project's files", Params: map[string]any{"dir": in.Dir, "regexp": in.Regexp}}
+	}, s.searchText)
 
 	register(s, &sdk.Tool{
 		Name: "build_execute",
@@ -147,6 +161,51 @@ func (s *Server) moduleList(ctx context.Context, in moduleListInput) (outcome[*m
 		return none, err
 	}
 	return outcome[*moduleListOutput]{Result: &moduleListOutput{Modules: mods}}, nil
+}
+
+type searchInput struct {
+	Query         string `json:"query" jsonschema:"text to find; a Go regular expression when regexp is true"`
+	Regexp        bool   `json:"regexp,omitempty" jsonschema:"treat query as a regular expression, matched per line"`
+	CaseSensitive bool   `json:"caseSensitive,omitempty" jsonschema:"match case exactly; the default ignores case"`
+	Dir           string `json:"dir,omitempty" jsonschema:"directory to search, absolute or relative to the workspace root; defaults to the root"`
+	MaxResults    int    `json:"maxResults,omitempty" jsonschema:"stop after this many matches; default 100, maximum 500"`
+}
+
+type searchMatch struct {
+	File   string `json:"file" jsonschema:"path relative to the workspace root"`
+	Line   int    `json:"line"`
+	Column int    `json:"column" jsonschema:"1-based byte offset in the line"`
+	Text   string `json:"text"`
+}
+
+type searchOutput struct {
+	Matches   []searchMatch `json:"matches"`
+	Truncated bool          `json:"truncated" jsonschema:"maxResults was reached; there may be more matches"`
+}
+
+func (s *Server) searchText(ctx context.Context, in searchInput) (outcome[*searchOutput], error) {
+	var none outcome[*searchOutput]
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return none, err
+	}
+	limit := 100
+	if in.MaxResults > 0 {
+		limit = min(in.MaxResults, 500)
+	}
+	res, err := search.Text(ctx, dir, search.Query{Text: in.Query, Regexp: in.Regexp, CaseSensitive: in.CaseSensitive, MaxResults: limit})
+	if err != nil {
+		return none, err
+	}
+	out := &searchOutput{Matches: []searchMatch{}, Truncated: res.Truncated}
+	for _, m := range res.Matches {
+		rel, err := filepath.Rel(s.root, m.File)
+		if err != nil {
+			continue
+		}
+		out.Matches = append(out.Matches, searchMatch{filepath.ToSlash(rel), m.Line, m.Column, m.Text})
+	}
+	return outcome[*searchOutput]{Result: out}, nil
 }
 
 // problemOutput is a compiler diagnostic as tools report it.

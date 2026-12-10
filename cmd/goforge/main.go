@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	"goforge/internal/permissions"
 	"goforge/internal/process"
 	"goforge/internal/runner"
+	"goforge/internal/search"
 	"goforge/internal/ui"
 	"goforge/internal/workspace"
 )
@@ -32,6 +34,7 @@ Usage:
   goforge run [pkg] [-- args]    build and run a main package of the project here
   goforge build [pkg]            check that a package compiles
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
+  goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
   goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
   goforge modules tidy           add missing and drop unused requirements
@@ -76,6 +79,38 @@ func run(args []string) int {
 	case (len(args) == 1 || len(args) == 2) && args[0] == "build":
 		res, err := runner.Build(ctx, runner.Config{Dir: ".", Package: arg(1, "")}, "", printOutput)
 		return exitCode(ctx, res, err)
+
+	case len(args) >= 2 && args[0] == "search":
+		q := search.Query{MaxResults: search.HardMax}
+		rest := args[1:]
+		for len(rest) > 1 && (rest[0] == "-e" || rest[0] == "-c") {
+			q.Regexp = q.Regexp || rest[0] == "-e"
+			q.CaseSensitive = q.CaseSensitive || rest[0] == "-c"
+			rest = rest[1:]
+		}
+		if len(rest) != 1 {
+			break
+		}
+		q.Text = rest[0]
+		root, err := filepath.Abs(".")
+		if err != nil {
+			return fail(err)
+		}
+		res, err := search.Text(ctx, root, q)
+		if err != nil {
+			return fail(err)
+		}
+		for _, m := range res.Matches {
+			rel, _ := filepath.Rel(root, m.File)
+			fmt.Printf("%s:%d:%d: %s\n", rel, m.Line, m.Column, m.Text)
+		}
+		if res.Truncated {
+			fmt.Fprintf(os.Stderr, "goforge: stopped at %d matches\n", len(res.Matches))
+		}
+		if len(res.Matches) == 0 {
+			return 1
+		}
+		return 0
 
 	case len(args) >= 1 && args[0] == "test":
 		return runTests(ctx, args[1:])

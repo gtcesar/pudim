@@ -83,6 +83,8 @@ type window struct {
 	docs     []*document
 	run      *runPanel
 	modules  *modulesPanel
+	search   *searchPanel
+	findBar  *findBar
 	sidebar  *gtk.Stack
 
 	// theme is the editor colour scheme in use; settingsPath is where the
@@ -125,6 +127,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.sidebar = gtk.NewStack()
 	w.sidebar.SetVExpand(true)
 	w.sidebar.AddTitled(w.tree.widget, "files", "Files")
+	w.search = newSearchPanel(w)
+	w.sidebar.AddTitled(w.search.widget, "search", "Search")
 	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
 	w.sidebar.NotifyProperty("visible-child", func() {
 		if w.sidebar.VisibleChildName() == "modules" {
@@ -143,7 +147,12 @@ func newWindow(app *gtk.Application, root string) *window {
 
 	paned := gtk.NewPaned(gtk.OrientationHorizontal)
 	paned.SetStartChild(side)
-	paned.SetEndChild(w.notebook)
+	w.findBar = newFindBar(w)
+	w.notebook.SetVExpand(true)
+	editor := gtk.NewBox(gtk.OrientationVertical, 0)
+	editor.Append(w.findBar.widget)
+	editor.Append(w.notebook)
+	paned.SetEndChild(editor)
 	paned.SetPosition(280)
 	paned.SetResizeStartChild(false)
 	paned.SetShrinkStartChild(false)
@@ -182,6 +191,13 @@ func newWindow(app *gtk.Application, root string) *window {
 	}, "<Meta>w", "<Control>w")
 
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
+	w.addAction("find", w.findBar.show, "<Meta>f", "<Control>f")
+	w.addAction("find-next", func() { w.findBar.step(true) }, "<Meta>g", "<Control>g")
+	w.addAction("find-previous", func() { w.findBar.step(false) }, "<Meta><Shift>g", "<Control><Shift>g")
+	w.addAction("search-project", func() {
+		w.sidebar.SetVisibleChildName("search")
+		w.search.entry.GrabFocus()
+	}, "<Meta><Shift>f", "<Control><Shift>f")
 	w.addAction("test", func() { w.run.tests.start() }, "<Meta>t", "<Control>t")
 	w.addAction("toggle-fold", func() {
 		if d := w.current(); d != nil {

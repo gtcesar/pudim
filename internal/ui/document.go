@@ -29,6 +29,8 @@ type document struct {
 	version int
 	hover   hoverState
 	fold    foldState
+	// search is the find-in-file state, created when first needed.
+	search *gtksource.SearchContext
 }
 
 func newDocument(w *window, path, text string) *document {

@@ -331,7 +331,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{
-		"project_inspect": true, "module_list": true, // read-only
+		"project_inspect": true, "module_list": true, "search_text": true, // read-only
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
@@ -555,5 +555,57 @@ func TestTestRunNeedsExecuteAndReportsFailures(t *testing.T) {
 	}
 	if res := h.call(t, "test_run", map[string]any{"package": "../outside"}, nil); !res.IsError {
 		t.Error("a package outside the workspace was accepted")
+	}
+}
+
+func TestSearchTextStaysInTheWorkspaceAndOutOfSecrets(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	goModule(t, root, "example.test/app")
+	goModule(t, filepath.Join(base, "outside"), "example.test/outside")
+	for name, body := range map[string]string{
+		"ws/main.go":           "package main\n\n// findme in code\n",
+		"ws/.env":              "TOKEN=findme\n",
+		"outside/secret.txt":   "findme\n",
+		"ws/sub/deep/notes.md": "also FINDME here\n",
+	} {
+		path := filepath.Join(base, name)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Symlink(filepath.Join(base, "outside"), filepath.Join(root, "escape"))
+	h := connect(t, root)
+
+	var out struct {
+		Matches []struct {
+			File, Text   string
+			Line, Column int
+		}
+		Truncated bool
+	}
+	if res := h.call(t, "search_text", map[string]any{"query": "findme"}, &out); res.IsError {
+		t.Fatalf("tool error: %s", resultText(res))
+	}
+	if len(out.Matches) != 2 || out.Matches[0].File != "main.go" || out.Matches[0].Line != 3 || out.Matches[1].File != "sub/deep/notes.md" {
+		t.Errorf("matches = %+v, want main.go and sub/deep/notes.md only", out.Matches)
+	}
+	// The query may itself be sensitive: it must not reach the audit log.
+	if e := h.lastEntry(t); strings.Contains(entryText(e), "findme") || e.Class != permissions.Read {
+		t.Errorf("audit entry = %+v", e)
+	}
+
+	for _, dir := range []string{"../outside", "escape", filepath.Join(base, "outside")} {
+		if res := h.call(t, "search_text", map[string]any{"query": "findme", "dir": dir}, nil); !res.IsError {
+			t.Errorf("searching %q outside the workspace was accepted", dir)
+		}
+	}
+	if res := h.call(t, "search_text", map[string]any{"query": "(", "regexp": true}, nil); !res.IsError {
+		t.Error("an invalid regular expression was accepted")
+	}
+	h.store.Set(h.root, permissions.Read, permissions.Deny)
+	if res := h.call(t, "search_text", map[string]any{"query": "findme"}, nil); !res.IsError {
+		t.Error("search ran with read denied")
 	}
 }
