@@ -89,3 +89,105 @@ func (c *Client) Completion(ctx context.Context, path string, pos Position) ([]C
 	}
 	return list.Items, err
 }
+
+// Diagnostic severities, as LSP numbers them.
+const (
+	SeverityError   = 1
+	SeverityWarning = 2
+	SeverityInfo    = 3
+	SeverityHint    = 4
+)
+
+// Diagnostic is a problem the server found in a document.
+type Diagnostic struct {
+	Range    Range  `json:"range"`
+	Severity int    `json:"severity"`
+	Source   string `json:"source"`
+	Message  string `json:"message"`
+}
+
+// Location is a place in a file.
+type Location struct {
+	URI   string `json:"uri"`
+	Range Range  `json:"range"`
+}
+
+// Path is the location's file path.
+func (l Location) Path() string { return PathFromURI(l.URI) }
+
+// Definition returns where the symbol at pos is defined. The result is
+// empty when there is nothing to jump to.
+func (c *Client) Definition(ctx context.Context, path string, pos Position) ([]Location, error) {
+	var raw json.RawMessage
+	err := c.Call(ctx, "textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"position":     pos,
+	}, &raw)
+	if err != nil || len(raw) == 0 || string(raw) == "null" {
+		return nil, err
+	}
+	// The result is one Location or an array of them.
+	var locs []Location
+	if raw[0] == '[' {
+		err = json.Unmarshal(raw, &locs)
+	} else {
+		locs = make([]Location, 1)
+		err = json.Unmarshal(raw, &locs[0])
+	}
+	return locs, err
+}
+
+// Formatting returns the edits that gofmt the document as the server
+// currently sees it. It fails when the document does not parse.
+func (c *Client) Formatting(ctx context.Context, path string) ([]TextEdit, error) {
+	var edits []TextEdit
+	err := c.Call(ctx, "textDocument/formatting", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"options":      map[string]any{"tabSize": 4, "insertSpaces": false},
+	}, &edits)
+	return edits, err
+}
+
+// OrganizeImports returns the edits that add missing imports and remove
+// unused ones in the document, or nothing when the imports are already
+// right.
+func (c *Client) OrganizeImports(ctx context.Context, path string) ([]TextEdit, error) {
+	uri := FileURI(path)
+	var actions []struct {
+		Kind string `json:"kind"`
+		Edit *struct {
+			Changes         map[string][]TextEdit `json:"changes"`
+			DocumentChanges []struct {
+				TextDocument struct {
+					URI string `json:"uri"`
+				} `json:"textDocument"`
+				Edits []TextEdit `json:"edits"`
+			} `json:"documentChanges"`
+		} `json:"edit"`
+	}
+	err := c.Call(ctx, "textDocument/codeAction", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"range":        Range{},
+		"context": map[string]any{
+			"diagnostics": []any{},
+			"only":        []string{"source.organizeImports"},
+		},
+	}, &actions)
+	if err != nil {
+		return nil, err
+	}
+	var edits []TextEdit
+	for _, a := range actions {
+		if a.Kind != "source.organizeImports" || a.Edit == nil {
+			continue
+		}
+		// Servers use either shape; only edits to this document are taken.
+		edits = append(edits, a.Edit.Changes[uri]...)
+		for _, dc := range a.Edit.DocumentChanges {
+			if dc.TextDocument.URI == uri {
+				edits = append(edits, dc.Edits...)
+			}
+		}
+	}
+	return edits, nil
+}

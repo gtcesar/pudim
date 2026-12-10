@@ -90,7 +90,7 @@ func selfTest(w *window) {
 				say("tabs=%d after trying to open a binary file", w.notebook.NPages())
 				os.Remove(bin)
 			}
-			selfTestRun(w, say, fail)
+			selfTestEditing(w, say, fail, func() { selfTestRun(w, say, fail) })
 			return false
 		})
 		return false
@@ -164,7 +164,7 @@ func selfTestRun(w *window, say, fail func(string, ...any)) {
 							len(p.problems), p.bottom.CurrentPage() == 1, !d.buf.Modified())
 						if len(p.problems) > 0 {
 							pr := p.problems[0]
-							w.openFileAt(pr.File, pr.Line, pr.Column)
+							w.openFileAt(pr.File, pr.Line, pr.Column, pr.ColumnUTF16)
 							cur := d.buf.IterAtMark(d.buf.GetInsert())
 							say("problem at line %d col %d: %q; cursor now at line %d col %d",
 								pr.Line, pr.Column, pr.Message, cur.Line()+1, cur.LineIndex()+1)
@@ -181,6 +181,78 @@ func selfTestRun(w *window, say, fail func(string, ...any)) {
 							w.closing = true
 							w.app.Quit()
 						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// selfTestEditing exercises what gopls adds to the editor: live diagnostics,
+// format on save and go to definition.
+func selfTestEditing(w *window, say, fail func(string, ...any), then func()) {
+	mainGo := filepath.Join(w.root, "main.go")
+	w.openFile(mainGo)
+	d := w.find(mainGo)
+	if d == nil {
+		fail("main.go did not open")
+		return
+	}
+	const clean = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc helper() int { return len(os.Args) }\n\nfunc main() {\n\tfmt.Println(helper())\n}\n"
+	cursorOn := func(line int, needle string) {
+		col := strings.Index(d.lineText(line), needle)
+		iter, _ := d.buf.IterAtLineIndex(line, col+1)
+		d.buf.PlaceCursor(iter)
+	}
+
+	waitFor("gopls to attach", 60000, func() bool { return d.client != nil }, fail, func() {
+		// 1. A type error is underlined and listed while typing, unsaved.
+		d.replaceText(strings.Replace(clean, "return len(os.Args)", "return \"é\" + len(os.Args)", 1))
+		waitFor("a live diagnostic", 60000, func() bool { return len(w.diags[mainGo]) > 0 }, fail, func() {
+			dg := w.diags[mainGo][0]
+			say("live diagnostic at %d:%d %q; underlined=%d listed=%d tab=%q saved=%v",
+				dg.Range.Start.Line+1, dg.Range.Start.Character+1, dg.Message,
+				d.showDiagnostics(w.diags[mainGo]), len(w.run.problems), w.run.problemTab.Text(), !d.buf.Modified())
+
+			// 2. Fixing it clears both.
+			d.replaceText(clean)
+			waitFor("diagnostics to clear", 60000, func() bool { return len(w.diags[mainGo]) == 0 }, fail, func() {
+				say("after fix: listed=%d tab=%q", len(w.run.problems), w.run.problemTab.Text())
+
+				// 3. Saving adds the missing import, drops the unused one
+				// and gofmt's the file.
+				d.replaceText("package main\n\nimport \"os\"\n\nfunc main() {\nfmt.Println(  \"hi\"  )\n}\n")
+				w.save(d)
+				disk, _ := os.ReadFile(mainGo)
+				say("format on save: on-disk=%q", string(disk))
+
+				// 4. Saving code that does not parse must still save it.
+				d.replaceText("package main\n\nfunc main() {\n")
+				ok := w.save(d)
+				disk, _ = os.ReadFile(mainGo)
+				say("save of unparsable code ok=%v kept as typed=%v", ok, string(disk) == "package main\n\nfunc main() {\n")
+
+				// 5. Go to definition inside the project, then into the
+				// standard library, which must open read-only.
+				d.replaceText(clean)
+				w.save(d)
+				cursorOn(10, "helper")
+				w.gotoDefinition()
+				line := func() int { return d.buf.IterAtMark(d.buf.GetInsert()).Line() + 1 }
+				waitFor("jump to helper", 30000, func() bool { return line() == 8 }, fail, func() {
+					say("definition of helper: cursor at line %d", line())
+
+					cursorOn(10, "Println")
+					w.gotoDefinition()
+					waitFor("jump into fmt", 30000, func() bool {
+						cur := w.current()
+						return cur != nil && cur != d
+					}, fail, func() {
+						cur := w.current()
+						say("definition of fmt.Println: %s readOnly=%v editable=%v title=%q",
+							filepath.Base(cur.path), cur.readOnly, cur.view.Editable(), cur.title())
+						w.closeDoc(cur)
+						then()
 					})
 				})
 			})

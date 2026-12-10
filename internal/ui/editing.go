@@ -1,0 +1,171 @@
+package ui
+
+import (
+	"context"
+	"time"
+	"unicode/utf8"
+
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
+
+	"goforge/internal/lsp"
+)
+
+// This file is the bridge between gopls's view of a document (lines and
+// UTF-16 columns) and GTK's (iterators over a buffer).
+
+// lineText returns the text of a zero-based line without its terminator.
+func (d *document) lineText(line int) string {
+	start, ok := d.buf.IterAtLine(line)
+	if !ok {
+		return ""
+	}
+	end := start.Copy()
+	// ForwardToLineEnd on an iterator already at a line end would jump to
+	// the end of the next line.
+	if !end.EndsLine() {
+		end.ForwardToLineEnd()
+	}
+	return d.buf.Text(start, end, true)
+}
+
+// lspPosition converts a buffer iterator to an LSP position.
+func (d *document) lspPosition(iter *gtk.TextIter) lsp.Position {
+	line := iter.Line()
+	return lsp.Position{Line: line, Character: lsp.ByteToUTF16(d.lineText(line), iter.LineIndex())}
+}
+
+// iterAt converts an LSP position to a buffer iterator. A position past the
+// end of its line lands on the line end; a line past the end reports false.
+func (d *document) iterAt(pos lsp.Position) (*gtk.TextIter, bool) {
+	if pos.Line < 0 || pos.Line >= d.buf.LineCount() {
+		return nil, false
+	}
+	return d.buf.IterAtLineIndex(pos.Line, lsp.UTF16ToByte(d.lineText(pos.Line), pos.Character))
+}
+
+const (
+	tagError   = "goforge-diag-error"
+	tagWarning = "goforge-diag-warning"
+)
+
+func (d *document) createDiagnosticTags() {
+	// Errors get the red squiggle. Warnings get a plain underline rather
+	// than an amber squiggle: the binding cannot set a GdkRGBA property, so
+	// "underline-rgba" is out of reach from Go.
+	for name, style := range map[string]pango.Underline{
+		tagError:   pango.UnderlineError,
+		tagWarning: pango.UnderlineSingle,
+	} {
+		tag := gtk.NewTextTag(name)
+		tag.SetObjectProperty("underline", style)
+		d.buf.TagTable().Add(tag)
+	}
+}
+
+// showDiagnostics underlines the given diagnostics, replacing whatever was
+// underlined before. It returns how many ranges were marked.
+func (d *document) showDiagnostics(diags []lsp.Diagnostic) int {
+	start, end := d.buf.Bounds()
+	d.buf.RemoveTagByName(tagError, start, end)
+	d.buf.RemoveTagByName(tagWarning, start, end)
+
+	marked := 0
+	for _, dg := range diags {
+		name := tagError
+		switch dg.Severity {
+		case lsp.SeverityError:
+		case lsp.SeverityWarning:
+			name = tagWarning
+		default:
+			continue
+		}
+		from, ok := d.iterAt(dg.Range.Start)
+		if !ok {
+			continue
+		}
+		to, ok := d.iterAt(dg.Range.End)
+		if !ok || from.Compare(to) >= 0 {
+			// An empty range would be invisible: underline one character,
+			// or the rest of the line when at its end.
+			to = from.Copy()
+			if to.EndsLine() || !to.ForwardChar() {
+				if from.StartsLine() {
+					continue
+				}
+				from.BackwardChar()
+			}
+		}
+		d.buf.ApplyTagByName(name, from, to)
+		marked++
+	}
+	return marked
+}
+
+// replaceText turns the buffer's contents into text by rewriting only the
+// part that differs, as a single undoable action. Touching only the changed
+// span keeps the cursor and scroll position where the user left them.
+func (d *document) replaceText(text string) {
+	old := d.text()
+	if old == text {
+		return
+	}
+	prefix := 0
+	for prefix < len(old) && prefix < len(text) && old[prefix] == text[prefix] {
+		prefix++
+	}
+	// Never split a multi-byte character.
+	for prefix > 0 && prefix < len(old) && !utf8.RuneStart(old[prefix]) {
+		prefix--
+	}
+	suffix := 0
+	for suffix < len(old)-prefix && suffix < len(text)-prefix &&
+		old[len(old)-1-suffix] == text[len(text)-1-suffix] {
+		suffix++
+	}
+	for suffix > 0 && !utf8.RuneStart(old[len(old)-suffix]) {
+		suffix--
+	}
+
+	from := d.buf.IterAtOffset(utf8.RuneCountInString(old[:prefix]))
+	to := d.buf.IterAtOffset(utf8.RuneCountInString(old[:len(old)-suffix]))
+	d.buf.BeginUserAction()
+	d.buf.Delete(from, to)
+	d.buf.Insert(from, text[prefix:len(text)-suffix])
+	d.buf.EndUserAction()
+}
+
+// formatTimeout bounds how long saving waits for gopls. Formatting is a
+// convenience; a slow or stuck server must not hold up a save.
+const formatTimeout = 1500 * time.Millisecond
+
+// format organizes imports and gofmt's the buffer through gopls. It reports
+// whether the buffer ended up formatted; code that does not parse is left
+// exactly as it is.
+//
+// Known limitation: this waits for gopls on the main thread, bounded by
+// formatTimeout per request.
+func (d *document) format() bool {
+	if d.client == nil || !d.isGo() || d.readOnly {
+		return false
+	}
+	apply := func(request func(context.Context, string) ([]lsp.TextEdit, error)) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), formatTimeout)
+		defer cancel()
+		edits, err := request(ctx, d.path)
+		if err != nil {
+			return false
+		}
+		text, err := lsp.ApplyEdits(d.text(), edits)
+		if err != nil {
+			return false
+		}
+		// Each change is sent to gopls as it is applied, so the next
+		// request sees the result of this one.
+		d.replaceText(text)
+		return true
+	}
+	// Imports first: adding or removing one changes what gofmt lays out.
+	apply(d.client.OrganizeImports)
+	return apply(d.client.Formatting)
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"goforge/internal/process"
 	"goforge/internal/runner"
@@ -37,7 +38,8 @@ type runPanel struct {
 	outView     *gtk.TextView
 	outBuf      *gtk.TextBuffer
 	problemList *gtk.ListBox
-	problems    []runner.Problem
+	problems    []problem
+	problemTab  *gtk.Label
 
 	// cancel and done are set while a build or run is in progress.
 	cancel context.CancelFunc
@@ -94,7 +96,7 @@ func newRunPanel(w *window) *runPanel {
 	p.problemList.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(p.problems) {
 			pr := p.problems[i]
-			w.openFileAt(pr.File, pr.Line, pr.Column)
+			w.openFileAt(pr.File, pr.Line, pr.Column, pr.ColumnUTF16)
 		}
 	})
 	problemScroll := gtk.NewScrolledWindow()
@@ -103,7 +105,8 @@ func newRunPanel(w *window) *runPanel {
 	p.bottom = gtk.NewNotebook()
 	p.bottom.SetShowBorder(false)
 	p.bottom.AppendPage(outScroll, gtk.NewLabel("Output"))
-	p.bottom.AppendPage(problemScroll, gtk.NewLabel("Problems"))
+	p.problemTab = gtk.NewLabel("Problems")
+	p.bottom.AppendPage(problemScroll, p.problemTab)
 
 	p.setRunning(false)
 	p.runBtn.SetSensitive(false)
@@ -276,8 +279,37 @@ func (p *runPanel) trimAndScroll() {
 
 func (p *runPanel) clear() {
 	p.outBuf.SetText("")
-	p.problems = nil
+}
+
+// showProblems replaces the rows of the Problems list.
+func (p *runPanel) showProblems(problems []problem) {
+	p.problems = problems
 	p.problemList.RemoveAll()
+	for _, pr := range problems {
+		rel, err := filepath.Rel(p.w.root, pr.File)
+		if err != nil {
+			rel = pr.File
+		}
+		icon := "dialog-error-symbolic"
+		if pr.Warning {
+			icon = "dialog-warning-symbolic"
+		}
+		row := gtk.NewBox(gtk.OrientationHorizontal, 8)
+		row.SetMarginStart(8)
+		row.SetMarginTop(3)
+		row.SetMarginBottom(3)
+		row.Append(gtk.NewImageFromIconName(icon))
+		label := gtk.NewLabel(fmt.Sprintf("%s:%d  %s", rel, pr.Line, pr.Message))
+		label.SetXAlign(0)
+		label.SetEllipsize(pango.EllipsizeEnd)
+		row.Append(label)
+		p.problemList.Append(row)
+	}
+	if len(problems) == 0 {
+		p.problemTab.SetText("Problems")
+	} else {
+		p.problemTab.SetText(fmt.Sprintf("Problems (%d)", len(problems)))
+	}
 }
 
 // finish runs on the main thread when the build or run has ended.
@@ -305,18 +337,10 @@ func (p *runPanel) finish(run bool, res runner.Result, err error) {
 	p.appendLine(msg, "info")
 	p.trimAndScroll()
 
-	p.problems = res.Problems
-	for _, pr := range res.Problems {
-		rel, relErr := filepath.Rel(p.w.root, pr.File)
-		if relErr != nil {
-			rel = pr.File
-		}
-		label := gtk.NewLabel(fmt.Sprintf("%s:%d  %s", rel, pr.Line, pr.Message))
-		label.SetXAlign(0)
-		label.SetMarginStart(8)
-		label.SetMarginTop(3)
-		label.SetMarginBottom(3)
-		p.problemList.Append(label)
+	// A build that was stopped says nothing about the code.
+	if !errors.Is(err, context.Canceled) {
+		p.w.problems.setBuild(res.Problems)
+		p.showProblems(p.w.problems.list())
 	}
 	if res.BuildFailed && len(res.Problems) > 0 {
 		p.bottom.SetCurrentPage(1)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,7 +40,7 @@ func startInTempModule(t *testing.T) (*Client, string) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	c, err := Start(ctx, dir)
+	c, err := Start(ctx, dir, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,5 +110,146 @@ func TestCloseStopsProcess(t *testing.T) {
 	}
 	if err := c.Call(context.Background(), "textDocument/hover", nil, nil); err == nil {
 		t.Fatal("Call after Close succeeded")
+	}
+}
+
+// startWith opens a module containing main.go with the given source and
+// returns the client, the file path and a channel of published diagnostics.
+func startWith(t *testing.T, src string) (*Client, string, <-chan []Diagnostic) {
+	t.Helper()
+	if _, err := exec.LookPath("gopls"); err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.test/poc\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	diags := make(chan []Diagnostic, 16)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := Start(ctx, dir, Options{OnDiagnostics: func(p string, d []Diagnostic) {
+		if p == path {
+			select {
+			case diags <- d:
+			default:
+			}
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	if err := c.DidOpen(path, src); err != nil {
+		t.Fatal(err)
+	}
+	return c, path, diags
+}
+
+// awaitDiagnostics waits for a publication that satisfies ok.
+func awaitDiagnostics(t *testing.T, diags <-chan []Diagnostic, what string, ok func([]Diagnostic) bool) []Diagnostic {
+	t.Helper()
+	timeout := time.After(60 * time.Second)
+	for {
+		select {
+		case d := <-diags:
+			if ok(d) {
+				return d
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for diagnostics: %s", what)
+		}
+	}
+}
+
+func TestDiagnosticsArePublishedAndCleared(t *testing.T) {
+	const broken = "package main\n\nfunc main() {\n\tvar n int = \"text\"\n\t_ = n\n}\n"
+	c, path, diags := startWith(t, broken)
+
+	got := awaitDiagnostics(t, diags, "a type error", func(d []Diagnostic) bool { return len(d) > 0 })
+	d := got[0]
+	if d.Severity != SeverityError || d.Range.Start.Line != 3 || d.Message == "" {
+		t.Errorf("diagnostic = %+v, want an error on line 3", d)
+	}
+
+	// Fixing the code must publish an empty set, or the UI would keep
+	// showing a stale error.
+	if err := c.DidChange(path, 2, "package main\n\nfunc main() {\n\tvar n int = 1\n\t_ = n\n}\n"); err != nil {
+		t.Fatal(err)
+	}
+	awaitDiagnostics(t, diags, "an empty set after the fix", func(d []Diagnostic) bool { return len(d) == 0 })
+}
+
+func TestFormattingAndOrganizeImports(t *testing.T) {
+	// Unformatted, missing "fmt", and importing "os" without using it.
+	const src = "package main\n\nimport \"os\"\n\nfunc main() {\nfmt.Println(  \"hi\"  )\n}\n"
+	c, path, _ := startWith(t, src)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	edits, err := c.OrganizeImports(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := ApplyEdits(src, edits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `"fmt"`) || strings.Contains(text, `"os"`) {
+		t.Fatalf("after organize imports:\n%s", text)
+	}
+
+	if err := c.DidChange(path, 2, text); err != nil {
+		t.Fatal(err)
+	}
+	edits, err = c.Formatting(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err = ApplyEdits(text, edits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n"
+	if text != want {
+		t.Errorf("formatted =\n%q\nwant\n%q", text, want)
+	}
+}
+
+func TestFormattingFailsOnSyntaxError(t *testing.T) {
+	c, path, _ := startWith(t, "package main\n\nfunc main() {\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if edits, err := c.Formatting(ctx, path); err == nil {
+		t.Errorf("want an error formatting unparsable code, got %d edits", len(edits))
+	}
+}
+
+func TestDefinition(t *testing.T) {
+	const src = "package main\n\nfunc helper() {}\n\nfunc main() {\n\thelper()\n}\n"
+	c, path, _ := startWith(t, src)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// On the call "helper()" at line 5.
+	locs, err := c.Definition(ctx, path, Position{Line: 5, Character: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 1 || locs[0].Path() != path || locs[0].Range.Start != (Position{Line: 2, Character: 5}) {
+		t.Errorf("Definition = %+v, want %s at 2:5", locs, path)
+	}
+
+	// On whitespace there is nothing to jump to, and that is not an error.
+	locs, err = c.Definition(ctx, path, Position{Line: 1, Character: 0})
+	if err != nil || len(locs) != 0 {
+		t.Errorf("Definition on a blank line = %+v, %v; want none", locs, err)
 	}
 }

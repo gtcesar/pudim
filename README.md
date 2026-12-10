@@ -14,8 +14,9 @@ the same way a person does.
 
 Early development. What exists today:
 
-- a project window: file tree, tabbed editor with Go syntax highlighting,
-  `gopls` autocomplete, save with unsaved-change protection
+- a project window: file tree and tabbed editor with Go syntax highlighting
+- `gopls` in the editor: autocomplete, live error underlines and a Problems
+  list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
 - `goforge project inspect`, describing a Go project as JSON

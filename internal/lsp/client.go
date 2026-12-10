@@ -34,6 +34,16 @@ type Client struct {
 	readErr error
 
 	done chan struct{}
+
+	onDiagnostics func(path string, diags []Diagnostic)
+}
+
+// Options configures a Client.
+type Options struct {
+	// OnDiagnostics, if not nil, receives the complete, current set of
+	// diagnostics for a file each time the server publishes it. It is
+	// called on the client's reader goroutine and must not block.
+	OnDiagnostics func(path string, diags []Diagnostic)
 }
 
 type response struct {
@@ -59,7 +69,7 @@ type message struct {
 
 // Start launches gopls for the workspace rooted at dir and completes the
 // initialize handshake. The process lives until Close is called.
-func Start(ctx context.Context, dir string) (*Client, error) {
+func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -85,10 +95,11 @@ func Start(ctx context.Context, dir string) (*Client, error) {
 	}
 
 	c := &Client{
-		cmd:     cmd,
-		stdin:   stdin,
-		pending: make(map[int64]chan response),
-		done:    make(chan struct{}),
+		cmd:           cmd,
+		stdin:         stdin,
+		pending:       make(map[int64]chan response),
+		done:          make(chan struct{}),
+		onDiagnostics: opts.OnDiagnostics,
 	}
 	go c.readLoop(stdout)
 
@@ -100,6 +111,19 @@ func Start(ctx context.Context, dir string) (*Client, error) {
 				"completion": map[string]any{
 					"completionItem": map[string]any{"snippetSupport": false},
 				},
+				// Without literal support the server answers code action
+				// requests with commands instead of edits.
+				"codeAction": map[string]any{
+					"codeActionLiteralSupport": map[string]any{
+						"codeActionKind": map[string]any{
+							"valueSet": []string{"source.organizeImports"},
+						},
+					},
+				},
+				"publishDiagnostics": map[string]any{},
+			},
+			"workspace": map[string]any{
+				"workspaceEdit": map[string]any{"documentChanges": true},
 			},
 		},
 		"workspaceFolders": []map[string]any{{"uri": FileURI(dir), "name": filepath.Base(dir)}},
@@ -241,8 +265,18 @@ func (c *Client) readLoop(r io.Reader) {
 			fmt.Fprintf(c.stdin, "Content-Length: %d\r\n\r\n", len(body))
 			c.stdin.Write(body)
 			c.writeMu.Unlock()
+		case msg.Method == "textDocument/publishDiagnostics":
+			if c.onDiagnostics != nil {
+				var p struct {
+					URI         string       `json:"uri"`
+					Diagnostics []Diagnostic `json:"diagnostics"`
+				}
+				if json.Unmarshal(msg.Params, &p) == nil {
+					c.onDiagnostics(PathFromURI(p.URI), p.Diagnostics)
+				}
+			}
 		case msg.Method != "":
-			// Notification (diagnostics, progress, logs): ignored for now.
+			// Other notifications (progress, logs) are ignored.
 		default:
 			id, perr := strconv.ParseInt(string(msg.ID), 10, 64)
 			if perr != nil {
@@ -294,4 +328,14 @@ func readMessage(br *bufio.Reader) (message, error) {
 // FileURI converts an absolute file path to a file:// URI.
 func FileURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+}
+
+// PathFromURI converts a file:// URI to a file path. Anything else is
+// returned unchanged.
+func PathFromURI(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	return filepath.FromSlash(u.Path)
 }

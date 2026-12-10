@@ -36,7 +36,7 @@ var proposalType = coreglib.RegisterSubclass[*proposal](
 type provider struct {
 	coreglib.Object
 	client *lsp.Client
-	path   string
+	doc    *document
 	// items maps the native pointer of each live proposal to its gopls item.
 	// The binding hands proposals back as the interface wrapper type, not as
 	// our Go subclass, so the Go-side data is looked up by identity.
@@ -72,10 +72,10 @@ func (p *provider) iface() *gtksource.CompletionProvider {
 	return &gtksource.CompletionProvider{Object: &p.Object}
 }
 
-func newProvider(client *lsp.Client, path string) *provider {
+func newProvider(client *lsp.Client, doc *document) *provider {
 	p := providerType.New()
 	p.client = client
-	p.path = path
+	p.doc = doc
 	return p
 }
 
@@ -91,13 +91,11 @@ func (p *provider) populate(sctx *gtksource.CompletionContext) (*gio.ListModel, 
 	if !ok {
 		return &store.ListModel, nil
 	}
-	// Known limitation: LSP wants UTF-16 offsets; LineOffset counts characters,
-	// which differs only for runes outside the BMP.
-	pos := lsp.Position{Line: end.Line(), Character: end.LineOffset()}
+	pos := p.doc.lspPosition(end)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	items, err := p.client.Completion(ctx, p.path, pos)
+	items, err := p.client.Completion(ctx, p.doc.path, pos)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path/filepath"
+	"strings"
 
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -19,13 +20,17 @@ type document struct {
 	tab  *gtk.Box            // the tab label widget
 	name *gtk.Label
 
+	// readOnly is set for files outside the project, such as the standard
+	// library reached through go-to-definition: they can be read, not edited.
+	readOnly bool
+
 	// client is set once the document has been opened in gopls.
 	client  *lsp.Client
 	version int
 }
 
 func newDocument(w *window, path, text string) *document {
-	d := &document{path: path}
+	d := &document{path: path, readOnly: !inside(w.root, path)}
 
 	d.buf = gtksource.NewBuffer(nil)
 	if lang := gtksource.LanguageManagerGetDefault().GuessLanguage(filepath.Base(path), ""); lang != nil {
@@ -47,6 +52,8 @@ func newDocument(w *window, path, text string) *document {
 	d.view.SetHighlightCurrentLine(true)
 	d.view.SetAutoIndent(true)
 	d.view.SetTabWidth(4)
+	d.view.SetEditable(!d.readOnly)
+	d.createDiagnosticTags()
 
 	d.page = gtk.NewScrolledWindow()
 	d.page.SetChild(d.view)
@@ -82,6 +89,9 @@ func (d *document) text() string {
 
 // title is the tab text; a leading dot marks unsaved changes.
 func (d *document) title() string {
+	if d.readOnly {
+		return filepath.Base(d.path) + " [read-only]"
+	}
 	if d.buf.Modified() {
 		return "● " + filepath.Base(d.path)
 	}
@@ -101,5 +111,11 @@ func (d *document) attachLSP(client *lsp.Client) {
 		return
 	}
 	d.client = client
-	d.view.Completion().AddProvider(newProvider(client, d.path).iface())
+	d.view.Completion().AddProvider(newProvider(client, d).iface())
+}
+
+// inside reports whether path is root or lies beneath it.
+func inside(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

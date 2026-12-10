@@ -84,13 +84,18 @@ type window struct {
 	client      *lsp.Client
 	lspStarting bool
 
+	// diags holds gopls's latest diagnostics per file, so a file opened
+	// later can be underlined at once; problems is what the list shows.
+	diags    map[string][]lsp.Diagnostic
+	problems problemSet
+
 	// closing is set once the user has settled unsaved changes, so the next
 	// close request goes through.
 	closing bool
 }
 
 func newWindow(app *gtk.Application, root string) *window {
-	w := &window{app: app, root: root}
+	w := &window{app: app, root: root, diags: map[string][]lsp.Diagnostic{}}
 
 	w.notebook = gtk.NewNotebook()
 	w.notebook.SetScrollable(true)
@@ -138,6 +143,7 @@ func newWindow(app *gtk.Application, root string) *window {
 		}
 	}, "<Meta>w", "<Control>w")
 
+	w.addAction("goto-definition", w.gotoDefinition, "F12")
 	w.addAction("run", func() { w.run.start(true) }, "<Meta>r", "<Control>r")
 	w.addAction("build", func() { w.run.start(false) }, "<Meta>b", "<Control>b")
 
@@ -199,6 +205,7 @@ func (w *window) openFile(path string) {
 	d.view.GrabFocus()
 
 	if d.isGo() {
+		d.showDiagnostics(w.diags[path])
 		if w.client != nil {
 			d.attachLSP(w.client)
 		} else {
@@ -207,15 +214,57 @@ func (w *window) openFile(path string) {
 	}
 }
 
-// openFileAt opens path and puts the cursor at a 1-based line and byte
-// column, as compilers report them. A column of 0 means the line start.
-func (w *window) openFileAt(path string, line, column int) {
+// onDiagnostics records what gopls published for a file and updates the
+// editor underlines and the Problems list. Main thread only.
+func (w *window) onDiagnostics(path string, diags []lsp.Diagnostic) {
+	if len(diags) == 0 {
+		delete(w.diags, path)
+	} else {
+		w.diags[path] = diags
+	}
+	if d := w.find(path); d != nil {
+		d.showDiagnostics(diags)
+	}
+	w.problems.setLive(path, diags)
+	w.run.showProblems(w.problems.list())
+}
+
+// gotoDefinition jumps to the definition of the symbol under the cursor.
+func (w *window) gotoDefinition() {
+	d := w.current()
+	if d == nil || d.client == nil {
+		return
+	}
+	client, path := d.client, d.path
+	pos := d.lspPosition(d.buf.IterAtMark(d.buf.GetInsert()))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locs, err := client.Definition(ctx, path, pos)
+		if err != nil || len(locs) == 0 {
+			return
+		}
+		glib.IdleAdd(func() {
+			start := locs[0].Range.Start
+			w.openFileAt(locs[0].Path(), start.Line+1, start.Character+1, true)
+		})
+	}()
+}
+
+// openFileAt opens path and puts the cursor at a 1-based line and column.
+// Compilers count columns in bytes and gopls in UTF-16 units; utf16 says
+// which this is. A column of 0 means the line start.
+func (w *window) openFileAt(path string, line, column int, utf16 bool) {
 	w.openFile(path)
 	d := w.find(path)
 	if d == nil {
 		return
 	}
-	iter, ok := d.buf.IterAtLineIndex(line-1, max(column-1, 0))
+	byteCol := max(column-1, 0)
+	if utf16 {
+		byteCol = lsp.UTF16ToByte(d.lineText(line-1), byteCol)
+	}
+	iter, ok := d.buf.IterAtLineIndex(line-1, byteCol)
 	if !ok {
 		// The column is past the end of the line, or the line is gone:
 		// fall back to the nearest valid place GTK offers.
@@ -241,7 +290,12 @@ func (w *window) startLSP() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		client, err := lsp.Start(ctx, w.root)
+		client, err := lsp.Start(ctx, w.root, lsp.Options{
+			// Called on the client's reader goroutine: hop to the main one.
+			OnDiagnostics: func(path string, diags []lsp.Diagnostic) {
+				glib.IdleAdd(func() { w.onDiagnostics(path, diags) })
+			},
+		})
 		glib.IdleAdd(func() {
 			if err != nil {
 				// Editing still works without gopls; report it once.
@@ -258,8 +312,13 @@ func (w *window) startLSP() {
 	}()
 }
 
-// save writes the document to disk. It reports whether it succeeded.
+// save formats a Go document through gopls and writes it to disk. It
+// reports whether the write succeeded; a read-only document is left alone.
 func (w *window) save(d *document) bool {
+	if d.readOnly {
+		return true
+	}
+	d.format()
 	if err := workspace.WriteFile(d.path, []byte(d.text())); err != nil {
 		showError(&w.win.Window, "Cannot save "+filepath.Base(d.path), err)
 		return false

@@ -65,7 +65,11 @@ gotk4 at an unreleased commit (v0.4.2 pre-release).
 5. **GTK4 on macOS is second-class.** GDK logs frame-timing warnings during
    normal use and an assertion on window close. They are harmless so far.
    The look is GTK's, not the system's.
-6. **Not yet validated:** an integrated terminal (VTE has no Windows port),
+6. **Some GObject properties cannot be set from Go.** `SetObjectProperty`
+   panics on a `GdkRGBA` value, so a text tag's underline colour is out of
+   reach; warnings use a plain underline instead of an amber squiggle. There
+   is also no constructor for `GtkAlertDialog`.
+7. **Not yet validated:** an integrated terminal (VTE has no Windows port),
    self-contained packaging on any platform, and anything at all on Linux or
    Windows. `internal/process` has a Windows code path that has never run.
 
@@ -83,9 +87,24 @@ programmatically and prints what happened. It is the regression check for UI
 behaviour until there is a proper GUI test harness. It cannot judge
 appearance, keyboard shortcuts or the unsaved-changes dialogs.
 
+gopls drives four editor features. Diagnostics arrive as notifications,
+are underlined in open documents and listed in the Problems tab, merged with
+the compiler's problems from the last build (`problemSet`: gopls is fresher,
+so it wins wherever it has spoken about a file). Saving a Go file first asks
+gopls to organize imports and format it; code that does not parse is saved as
+typed. F12 jumps to a definition, and files outside the project, such as the
+standard library, open read-only.
+
+LSP columns are UTF-16 code units, the compiler's are bytes and GTK offers
+both bytes and characters. All conversion goes through `lsp.UTF16ToByte` and
+`lsp.ByteToUTF16`; edits from gopls are applied by `lsp.ApplyEdits` to the
+text and then written into the buffer as the smallest differing span.
+
 Not built yet: refreshing the tree when files change on disk, noticing that
-an open file changed on disk, split views, and incremental document sync
-(every edit sends the whole document to gopls).
+an open file changed on disk, split views, hover, find references, rename,
+navigation history, and incremental document sync (every edit sends the whole
+document to gopls). Completion and format-on-save wait for gopls on the main
+thread, bounded by short timeouts.
 
 ## Running programs
 
