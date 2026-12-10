@@ -10,31 +10,104 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"goforge/internal/permissions"
 )
 
-// connect starts a server rooted at root and returns a real MCP client
-// session talking to it over an in-memory transport, so the tests exercise
-// the protocol contract rather than calling handlers directly.
-func connect(t *testing.T, root string) *sdk.ClientSession {
+// harness is a server under test with a real MCP client session talking to
+// it over an in-memory transport, so the tests exercise the protocol
+// contract rather than calling handlers directly. Its policy store and audit
+// log live in a temporary directory, never in the user's configuration.
+type harness struct {
+	*sdk.ClientSession
+	root    string
+	storeAt string // path of the policy file
+	store   *permissions.Store
+	log     *permissions.Log
+	prompts []string // messages of the confirmation prompts shown
+}
+
+// answer is how the fake client responds to confirmation prompts. The empty
+// answer means the client does not support prompts at all.
+type answer string
+
+const (
+	noPrompts answer = ""
+	accept    answer = "accept"
+	decline   answer = "decline"
+)
+
+func connect(t *testing.T, root string) *harness { return connectAs(t, root, noPrompts) }
+
+func connectAs(t *testing.T, root string, ans answer) *harness {
+	return connectWith(t, root, ans, nil, nil)
+}
+
+// connectWith also lets a test change how the client speaks the protocol.
+func connectWith(t *testing.T, root string, ans answer, tweak func(*sdk.ClientOptions), session *sdk.ClientSessionOptions) *harness {
 	t.Helper()
-	srv, err := NewServer(root, "test")
+	state := t.TempDir()
+	h := &harness{storeAt: filepath.Join(state, "permissions.json")}
+	h.store = permissions.NewStore(h.storeAt)
+	h.log = permissions.NewLog(filepath.Join(state, "audit.jsonl"))
+	srv, err := NewServer(root, "test", Options{Store: h.store, Log: h.log})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	h.root = srv.Root()
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	t.Cleanup(cancel)
 
 	serverT, clientT := sdk.NewInMemoryTransports()
 	if _, err := srv.sdk.Connect(ctx, serverT, nil); err != nil {
 		t.Fatal(err)
 	}
-	client := sdk.NewClient(&sdk.Implementation{Name: "test-client", Version: "0"}, nil)
-	session, err := client.Connect(ctx, clientT, nil)
+	opts := &sdk.ClientOptions{}
+	if ans != noPrompts {
+		opts.ElicitationHandler = func(_ context.Context, req *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+			h.prompts = append(h.prompts, req.Params.Message)
+			return &sdk.ElicitResult{Action: string(ans)}, nil
+		}
+	}
+	if tweak != nil {
+		tweak(opts)
+	}
+	client := sdk.NewClient(&sdk.Implementation{Name: "test-client", Version: "0"}, opts)
+	h.ClientSession, err = client.Connect(ctx, clientT, session)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { session.Close() })
-	return session
+	t.Cleanup(func() { h.ClientSession.Close() })
+	return h
+}
+
+// call invokes a tool and decodes its structured result into out, if given.
+func (h *harness) call(t *testing.T, tool string, args map[string]any, out any) *sdk.CallToolResult {
+	t.Helper()
+	res, err := h.CallTool(context.Background(), &sdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: protocol error: %v", tool, err)
+	}
+	if out != nil && !res.IsError {
+		raw, err := json.Marshal(res.StructuredContent)
+		if err == nil {
+			err = json.Unmarshal(raw, out)
+		}
+		if err != nil {
+			t.Fatalf("%s: decoding result: %v", tool, err)
+		}
+	}
+	return res
+}
+
+// lastEntry is the most recent audit record.
+func (h *harness) lastEntry(t *testing.T) permissions.Entry {
+	t.Helper()
+	entries, err := h.log.Tail(1, "")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("audit log: %d entries, %v", len(entries), err)
+	}
+	return entries[0]
 }
 
 func goModule(t *testing.T, dir, path string) {

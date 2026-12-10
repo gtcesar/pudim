@@ -72,3 +72,16 @@ func choose(parent *gtk.Window, message, detail string, labels []string, done fu
 func showError(parent *gtk.Window, message string, err error) {
 	choose(parent, message, err.Error(), []string{"OK"}, nil)
 }
+
+// closeModals dismisses every open dialog without choosing anything, as the
+// user closing them would. The self-test uses it.
+func closeModals() int {
+	n := 0
+	for _, top := range gtk.WindowListToplevels() {
+		if win, ok := top.(*gtk.Window); ok && win.Modal() {
+			win.Close()
+			n++
+		}
+	}
+	return n
+}

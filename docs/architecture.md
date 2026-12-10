@@ -9,6 +9,7 @@ internal/mcp       MCP server: tools are adapters over the packages below
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runner    build and run main packages; parse compiler diagnostics
 internal/modules   dependencies through go list -m, go get and go mod tidy
+internal/permissions  what MCP clients may do per workspace; audit log
 internal/workspace questions about a Go project, answered by the go command
 internal/process   external commands: streaming output, cancellation, tree kill
 ```
@@ -140,9 +141,8 @@ The sidebar page loads its list the first time it is shown. After a command
 that rewrites `go.mod`, the list is reloaded, an open and unmodified tab on
 the file is refreshed, and gopls is told the files changed.
 
-Only `module_list` is exposed over MCP. Adding, updating and removing
-dependencies download and run third-party code paths, so they wait for the
-permission model like run and build.
+Over MCP, `module_list` needs the read permission and `module_get` and
+`module_tidy` the dependencies permission.
 
 Not built yet: the dependency graph, `go mod why`, vulnerability audit with
 govulncheck, licences, and previewing the go.mod diff before an update.
@@ -158,6 +158,61 @@ the Go types.
 Values that can carry credentials (`GOPROXY`, `GOPRIVATE`, `GOFLAGS`) are
 deliberately absent from what `project_inspect` returns.
 
+### Permissions
+
+Every tool belongs to one class, and the user sets a decision per class and
+per workspace:
+
+| Class | Tools | Default |
+|---|---|---|
+| read | `project_inspect`, `module_list` | allow |
+| build | `build_execute` | ask |
+| execute | `app_run` | ask |
+| dependencies | `module_get`, `module_tidy` | ask |
+
+`register` in `internal/mcp/server.go` is the only way a tool is added, and
+it puts the check in front of the tool's code. Rules that hold:
+
+- The policy is stored in the user's configuration directory
+  (`goforge/permissions.json`), never in the project, so a repository cannot
+  grant itself anything. No MCP tool changes it; the user does, with
+  `goforge mcp permissions set` or the MCP tab.
+- Anything unclear is a refusal: a missing or malformed rule is `deny`, and
+  an unreadable policy file refuses every call, including reads.
+- `ask` returns an elicitation to the client (SEP-2322 input request; the
+  SDK falls back to a mid-call request for older protocol versions). The
+  prompt names the client, the action, its arguments and the workspace. The
+  server issues a random single-use token bound to the tool name and exact
+  arguments, valid for ten minutes, so an approval cannot be replayed or
+  moved to another call. A client that did not declare elicitation is
+  refused outright.
+- Permission does not replace validation: package patterns
+  (`runner.CheckPackage`), module arguments (`modules.CheckSpec`) and paths
+  (`Server.resolve`) are checked on every call whatever the policy says.
+- `app_run` is bounded: a timeout (60 s by default, 600 s at most) and the
+  last 400 lines or 64 KB of output.
+
+Known limit, stated plainly: the confirmation prompt is drawn by the MCP
+client. `ask` therefore stops a model from acting without the user seeing
+it in an honest client; it does not stop a client program written to
+approve itself. Such a program already runs as the user and could run
+commands directly, so nothing is gained by it, but `deny` is the setting
+that does not depend on the client. The client name in prompts and logs is
+what the client claims, not an authenticated identity.
+
+### Audit log
+
+Every call is appended to `goforge/mcp-audit.jsonl` in the user's
+configuration directory (mode 0600, rotated at 4 MB keeping one old file):
+time, workspace, client, tool, class, how the permission check ended
+(allowed, approved, declined, denied), whether the tool succeeded, and the
+arguments. Program arguments passed to `app_run` are shown in the prompt but
+only counted in the log, since they can carry secrets. An unanswered prompt
+leaves no entry.
+
+`goforge mcp log` and the MCP tab read it.
+
 Not built yet: talking to a running IDE window over local IPC so the UI
-reflects MCP actions, per-agent permissions, confirmation prompts and the
-audit log. Until the IPC exists the server is headless only.
+shows MCP activity as it happens and can draw the confirmation itself
+(which would remove the limit above), per-client rules, and remembering an
+approval for a session. The MCP tab reloads when opened or on Refresh.

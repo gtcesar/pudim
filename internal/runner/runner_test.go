@@ -229,3 +229,33 @@ func TestRunUsesStableBinaryOutsideProject(t *testing.T) {
 		t.Errorf("binary name = %s, want x", filepath.Base(c))
 	}
 }
+
+func TestCheckPackage(t *testing.T) {
+	for _, ok := range []string{"", ".", "./cmd/api", "./internal/my-pkg_v2", "./a.b/c"} {
+		if err := CheckPackage(ok, false); err != nil {
+			t.Errorf("CheckPackage(%q) = %v, want nil", ok, err)
+		}
+	}
+	if err := CheckPackage("./...", true); err != nil {
+		t.Errorf("wildcard allowed: %v", err)
+	}
+	if err := CheckPackage("./cmd/...", true); err != nil {
+		t.Errorf("wildcard allowed: %v", err)
+	}
+	for _, bad := range []string{
+		"./...",                                       // wildcard not allowed here
+		"..", "../other", "./../other", "./a/../../b", // climbing out
+		"-o=/tmp/x", "-exec=sh", // flags
+		"/abs/path", "cmd/api", "example.com/other/pkg", // not relative to the project
+		"./a b", "./a;b", "./$(x)", "./a\nb", ".//a", "./a/", "./.../x",
+	} {
+		if err := CheckPackage(bad, false); !errors.Is(err, ErrBadPackage) {
+			t.Errorf("CheckPackage(%q) = %v, want ErrBadPackage", bad, err)
+		}
+	}
+	for _, bad := range []string{"./.../x", "./a...", "../..."} {
+		if err := CheckPackage(bad, true); !errors.Is(err, ErrBadPackage) {
+			t.Errorf("CheckPackage(%q, wildcard) = %v, want ErrBadPackage", bad, err)
+		}
+	}
+}

@@ -1,0 +1,511 @@
+package mcp
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"goforge/internal/permissions"
+)
+
+// marker is the file the test program creates when it really runs. Checking
+// for it is how these tests tell "refused" from "ran and reported an error".
+const marker = "it-ran.txt"
+
+// program writes a module whose main package records that it ran, echoes
+// its arguments and exits with the given code.
+func program(t *testing.T, body string) string {
+	t.Helper()
+	root := t.TempDir()
+	goModule(t, root, "example.test/app")
+	if body == "" {
+		body = `	fmt.Println("args:", os.Args[1:])`
+	}
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"time\"\n)\n\nvar (\n\t_ = time.Now\n\t_ = fmt.Sprint\n)\n\nfunc main() {\n" +
+		"\tos.WriteFile(\"" + marker + "\", nil, 0o644)\n" + body + "\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func ran(root string) bool {
+	_, err := os.Stat(filepath.Join(root, marker))
+	return err == nil
+}
+
+type runResult struct {
+	BuildFailed, TimedOut bool
+	ExitCode              int
+	Output                string
+	Problems              []struct {
+		File    string
+		Line    int
+		Message string
+	}
+}
+
+func TestExecuteIsRefusedWhenNobodyCanBeAsked(t *testing.T) {
+	root := program(t, "")
+	h := connect(t, root) // default policy, client without prompts
+
+	res := h.call(t, "app_run", nil, nil)
+	if !res.IsError || !strings.Contains(resultText(res), "confirmation") {
+		t.Fatalf("want a refusal, got isError=%v: %s", res.IsError, resultText(res))
+	}
+	if ran(root) {
+		t.Fatal("the program ran without permission")
+	}
+	e := h.lastEntry(t)
+	if e.Tool != "app_run" || e.Class != permissions.Execute || e.Outcome != permissions.Denied || e.Status != "" {
+		t.Errorf("audit entry = %+v", e)
+	}
+}
+
+func TestExecuteAsksAndRunsOnApproval(t *testing.T) {
+	root := program(t, "")
+	h := connectAs(t, root, accept)
+
+	var out runResult
+	res := h.call(t, "app_run", map[string]any{"args": []string{"--token", "s3cret-value"}}, &out)
+	if res.IsError {
+		t.Fatalf("tool error: %s", resultText(res))
+	}
+	if !ran(root) || out.ExitCode != 0 || !strings.Contains(out.Output, "args: [--token s3cret-value]") {
+		t.Errorf("ran=%v result=%+v", ran(root), out)
+	}
+
+	// The user must have been shown what would run, arguments included.
+	if len(h.prompts) != 1 {
+		t.Fatalf("prompts shown: %d, want 1", len(h.prompts))
+	}
+	for _, want := range []string{"test-client", "run the main package", "s3cret-value", h.root} {
+		if !strings.Contains(h.prompts[0], want) {
+			t.Errorf("prompt %q does not mention %q", h.prompts[0], want)
+		}
+	}
+
+	e := h.lastEntry(t)
+	if e.Outcome != permissions.Approved || e.Status != "ok" || e.Client != "test-client 0" || e.Workspace != h.root {
+		t.Errorf("audit entry = %+v", e)
+	}
+	// Arguments can be secrets: the log keeps the count, never the values.
+	entries, _ := h.log.Tail(0, "")
+	for _, entry := range entries {
+		if strings.Contains(entryText(entry), "s3cret-value") {
+			t.Errorf("audit log recorded an argument value: %+v", entry)
+		}
+	}
+	if n, ok := e.Params["argCount"].(float64); !ok || n != 2 {
+		t.Errorf("argCount = %v, want 2", e.Params["argCount"])
+	}
+}
+
+func entryText(e permissions.Entry) string {
+	var b strings.Builder
+	b.WriteString(e.Error)
+	for k, v := range e.Params {
+		b.WriteString(k)
+		if s, ok := v.(string); ok {
+			b.WriteString(s)
+		}
+	}
+	return b.String()
+}
+
+func TestExecuteIsNotRunWhenUserDeclines(t *testing.T) {
+	root := program(t, "")
+	h := connectAs(t, root, decline)
+
+	res := h.call(t, "app_run", nil, nil)
+	if !res.IsError || !strings.Contains(resultText(res), "did not approve") {
+		t.Fatalf("want a refusal, got isError=%v: %s", res.IsError, resultText(res))
+	}
+	if ran(root) {
+		t.Fatal("the program ran after the user declined")
+	}
+	if e := h.lastEntry(t); e.Outcome != permissions.Declined {
+		t.Errorf("audit outcome = %s, want declined", e.Outcome)
+	}
+}
+
+func TestAllowPolicyRunsWithoutAsking(t *testing.T) {
+	root := program(t, "")
+	h := connectAs(t, root, decline) // would refuse if asked
+	if err := h.store.Set(h.root, permissions.Execute, permissions.Allow); err != nil {
+		t.Fatal(err)
+	}
+	var out runResult
+	if res := h.call(t, "app_run", nil, &out); res.IsError {
+		t.Fatalf("tool error: %s", resultText(res))
+	}
+	if !ran(root) || len(h.prompts) != 0 {
+		t.Errorf("ran=%v prompts=%d; want it to run with no prompt", ran(root), len(h.prompts))
+	}
+	if e := h.lastEntry(t); e.Outcome != permissions.Allowed {
+		t.Errorf("audit outcome = %s, want allowed", e.Outcome)
+	}
+}
+
+func TestDenyPolicyRefusesEvenIfUserWouldApprove(t *testing.T) {
+	root := program(t, "")
+	h := connectAs(t, root, accept)
+	if err := h.store.Set(h.root, permissions.Execute, permissions.Deny); err != nil {
+		t.Fatal(err)
+	}
+	res := h.call(t, "app_run", nil, nil)
+	if !res.IsError || ran(root) || len(h.prompts) != 0 {
+		t.Fatalf("isError=%v ran=%v prompts=%d; want a refusal with no prompt", res.IsError, ran(root), len(h.prompts))
+	}
+	if e := h.lastEntry(t); e.Outcome != permissions.Denied {
+		t.Errorf("audit outcome = %s, want denied", e.Outcome)
+	}
+}
+
+// Allowing one class must not leak into another, and settings for another
+// workspace must not apply here.
+func TestPermissionsAreScopedByClassAndWorkspace(t *testing.T) {
+	root := program(t, "")
+	h := connect(t, root)
+	h.store.Set(h.root, permissions.Build, permissions.Allow)
+	h.store.Set(h.root+"-other", permissions.Execute, permissions.Allow)
+	h.store.Set(filepath.Dir(h.root), permissions.Execute, permissions.Allow)
+
+	if res := h.call(t, "build_execute", nil, nil); res.IsError {
+		t.Fatalf("build was allowed but failed: %s", resultText(res))
+	}
+	if res := h.call(t, "app_run", nil, nil); !res.IsError || ran(root) {
+		t.Fatalf("execute was not allowed here, but isError=%v ran=%v", res.IsError, ran(root))
+	}
+	if res := h.call(t, "module_tidy", nil, nil); !res.IsError {
+		t.Fatal("dependencies was not allowed, but module_tidy ran")
+	}
+}
+
+func TestUnreadablePolicyRefusesEverything(t *testing.T) {
+	root := program(t, "")
+	h := connectAs(t, root, accept)
+	// Corrupt the store after start-up, as a botched hand edit would.
+	if err := h.store.Set(h.root, permissions.Execute, permissions.Allow); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.storeAt, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"app_run", "project_inspect"} {
+		res := h.call(t, tool, nil, nil)
+		if !res.IsError || !strings.Contains(resultText(res), "cannot be read") {
+			t.Errorf("%s with a corrupt policy: isError=%v: %s", tool, res.IsError, resultText(res))
+		}
+	}
+	if ran(root) {
+		t.Fatal("the program ran with an unreadable policy")
+	}
+}
+
+func TestReadCanBeDenied(t *testing.T) {
+	root := program(t, "")
+	h := connect(t, root)
+	h.store.Set(h.root, permissions.Read, permissions.Deny)
+	if res := h.call(t, "project_inspect", nil, nil); !res.IsError {
+		t.Fatal("read was denied, but project_inspect answered")
+	}
+}
+
+func TestBuildFailureIsAResultNotAToolError(t *testing.T) {
+	root := program(t, "\tundefinedFunction()")
+	h := connect(t, root)
+	h.store.Set(h.root, permissions.Build, permissions.Allow)
+
+	var out struct {
+		OK       bool
+		ExitCode int
+		Problems []struct {
+			File    string
+			Line    int
+			Message string
+		}
+	}
+	res := h.call(t, "build_execute", nil, &out)
+	if res.IsError {
+		t.Fatalf("a failed build must be a normal result: %s", resultText(res))
+	}
+	if out.OK || out.ExitCode == 0 || len(out.Problems) != 1 || !strings.Contains(out.Problems[0].Message, "undefined") {
+		t.Errorf("result = %+v", out)
+	}
+	if e := h.lastEntry(t); e.Status != "failed" || e.Outcome != permissions.Allowed {
+		t.Errorf("audit entry = %+v, want status failed", e)
+	}
+	if ran(root) {
+		t.Error("build_execute ran the program")
+	}
+}
+
+func TestRunReportsExitCodeAndTimeout(t *testing.T) {
+	root := program(t, "\tfmt.Println(\"going\")\n\tos.Exit(7)")
+	h := connect(t, root)
+	h.store.Set(h.root, permissions.Execute, permissions.Allow)
+
+	var out runResult
+	if res := h.call(t, "app_run", nil, &out); res.IsError {
+		t.Fatalf("tool error: %s", resultText(res))
+	}
+	if out.ExitCode != 7 || out.TimedOut || !strings.Contains(out.Output, "going") {
+		t.Errorf("result = %+v, want exit code 7", out)
+	}
+
+	slow := program(t, "\tfmt.Println(\"started\")\n\ttime.Sleep(5 * time.Minute)")
+	h2 := connect(t, slow)
+	h2.store.Set(h2.root, permissions.Execute, permissions.Allow)
+	began := time.Now()
+	var timed runResult
+	if res := h2.call(t, "app_run", map[string]any{"timeoutSeconds": 3}, &timed); res.IsError {
+		t.Fatalf("tool error: %s", resultText(res))
+	}
+	if !timed.TimedOut || !strings.Contains(timed.Output, "started") {
+		t.Errorf("result = %+v, want timedOut with the output so far", timed)
+	}
+	if d := time.Since(began); d > 60*time.Second {
+		t.Errorf("a 3 s timeout took %s", d)
+	}
+	if e := h2.lastEntry(t); e.Status != "failed" {
+		t.Errorf("audit status = %q, want failed", e.Status)
+	}
+}
+
+// Arguments that would escape the workspace or smuggle a flag are refused
+// even when the operation's class is fully allowed.
+func TestAllowedOperationsStillValidateTheirArguments(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	goModule(t, root, "example.test/app")
+	goModule(t, filepath.Join(base, "outside"), "example.test/outside")
+	h := connect(t, root)
+	for _, c := range permissions.Classes {
+		h.store.Set(h.root, c, permissions.Allow)
+	}
+	before, _ := os.ReadFile(filepath.Join(root, "go.mod"))
+
+	cases := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"app_run", map[string]any{"package": "../outside"}},
+		{"app_run", map[string]any{"package": "-exec=/bin/sh"}},
+		{"app_run", map[string]any{"package": "./..."}},
+		{"app_run", map[string]any{"dir": "../outside"}},
+		{"app_run", map[string]any{"timeoutSeconds": -1}},
+		{"build_execute", map[string]any{"package": "/etc"}},
+		{"build_execute", map[string]any{"dir": filepath.Join(base, "outside")}},
+		{"module_get", map[string]any{"module": "-modfile=/tmp/x"}},
+		{"module_get", map[string]any{"module": "example.com/m; touch pwned"}},
+		{"module_tidy", map[string]any{"dir": "../outside"}},
+	}
+	for _, c := range cases {
+		res := h.call(t, c.tool, c.args, nil)
+		if !res.IsError {
+			t.Errorf("%s %v was accepted", c.tool, c.args)
+		}
+		if e := h.lastEntry(t); e.Status != "error" || e.Outcome != permissions.Allowed {
+			t.Errorf("%s %v: audit entry = %+v, want allowed then error", c.tool, c.args, e)
+		}
+	}
+	after, _ := os.ReadFile(filepath.Join(root, "go.mod"))
+	if string(before) != string(after) {
+		t.Error("go.mod changed although every call was refused")
+	}
+	if _, err := os.Stat(filepath.Join(root, "pwned")); err == nil {
+		t.Error("a module argument was interpreted by a shell")
+	}
+}
+
+func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
+	h := connect(t, t.TempDir())
+	res, err := h.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"project_inspect": true, "module_list": true, // read-only
+		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
+	}
+	for _, tool := range res.Tools {
+		readOnly, known := want[tool.Name]
+		if !known {
+			t.Errorf("unexpected tool %s: add it here with its permission class", tool.Name)
+			continue
+		}
+		delete(want, tool.Name)
+		if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != readOnly {
+			t.Errorf("%s: readOnlyHint should be %v", tool.Name, readOnly)
+		}
+		if tool.InputSchema == nil || tool.OutputSchema == nil {
+			t.Errorf("%s: missing input or output schema", tool.Name)
+		}
+	}
+	for name := range want {
+		t.Errorf("tool %s is not registered", name)
+	}
+}
+
+func TestTailIsBounded(t *testing.T) {
+	var tl tail
+	for i := 0; i < 1000; i++ {
+		tl.add(strings.Repeat("x", 200))
+	}
+	tl.add("last line")
+	out := tl.String()
+	if len(out) > tailMaxBytes+100 || !strings.HasSuffix(out, "last line") || !strings.HasPrefix(out, "[") {
+		t.Errorf("tail: %d bytes, starts %.40q", len(out), out)
+	}
+	var long tail
+	long.add(strings.Repeat("y", 3*tailMaxLine))
+	if len(long.String()) > tailMaxLine+10 {
+		t.Errorf("a single long line was kept at %d bytes", len(long.String()))
+	}
+}
+
+// manual connects a client that can show prompts but leaves the
+// confirmation round trip to the test, so a test can misbehave the way a
+// buggy or hostile client would.
+func manual(t *testing.T, root string) *harness {
+	return connectWith(t, root, accept, func(o *sdk.ClientOptions) {
+		o.MultiRoundTrip = &sdk.MultiRoundTripOptions{Disabled: true}
+	}, nil)
+}
+
+func (h *harness) raw(t *testing.T, p *sdk.CallToolParams) *sdk.CallToolResult {
+	t.Helper()
+	res, err := h.CallTool(context.Background(), p)
+	if err != nil {
+		t.Fatalf("%s: protocol error: %v", p.Name, err)
+	}
+	return res
+}
+
+var yes = sdk.InputResponseMap{confirmKey: &sdk.ElicitResult{Action: "accept"}}
+
+func TestApprovalCannotBeMovedToAnotherCall(t *testing.T) {
+	root := program(t, "")
+	h := manual(t, root)
+
+	asked := h.raw(t, &sdk.CallToolParams{Name: "app_run", Arguments: map[string]any{"args": []string{"harmless"}}})
+	if !asked.NeedsInput() || asked.RequestState == "" || asked.InputRequests[confirmKey] == nil {
+		t.Fatalf("want a confirmation request, got %+v", asked)
+	}
+	if ran(root) {
+		t.Fatal("the program ran before the user answered")
+	}
+
+	// The user approved "harmless"; the client retries with other arguments.
+	swapped := h.raw(t, &sdk.CallToolParams{
+		Name: "app_run", Arguments: map[string]any{"args": []string{"--delete-everything"}},
+		InputResponses: yes, RequestState: asked.RequestState,
+	})
+	if !swapped.IsError || ran(root) {
+		t.Fatalf("an approval was reused for a different call: isError=%v ran=%v", swapped.IsError, ran(root))
+	}
+	if e := h.lastEntry(t); e.Outcome != permissions.Denied {
+		t.Errorf("audit outcome = %s, want denied", e.Outcome)
+	}
+
+	// That attempt spent the token, even for the original call.
+	again := h.raw(t, &sdk.CallToolParams{
+		Name: "app_run", Arguments: map[string]any{"args": []string{"harmless"}},
+		InputResponses: yes, RequestState: asked.RequestState,
+	})
+	if !again.IsError || ran(root) {
+		t.Fatalf("a spent token was accepted: isError=%v ran=%v", again.IsError, ran(root))
+	}
+}
+
+func TestApprovalIsSingleUseAndPerTool(t *testing.T) {
+	root := program(t, "")
+	h := manual(t, root)
+
+	asked := h.raw(t, &sdk.CallToolParams{Name: "build_execute"})
+	if !asked.NeedsInput() {
+		t.Fatalf("want a confirmation request, got %+v", asked)
+	}
+	// A token issued for a build must not authorize a run.
+	crossed := h.raw(t, &sdk.CallToolParams{Name: "app_run", InputResponses: yes, RequestState: asked.RequestState})
+	if !crossed.IsError || ran(root) {
+		t.Fatalf("a build approval ran the program: isError=%v ran=%v", crossed.IsError, ran(root))
+	}
+
+	asked = h.raw(t, &sdk.CallToolParams{Name: "app_run"})
+	first := h.raw(t, &sdk.CallToolParams{Name: "app_run", InputResponses: yes, RequestState: asked.RequestState})
+	if first.IsError || !ran(root) {
+		t.Fatalf("a genuine approval was refused: %s", resultText(first))
+	}
+	os.Remove(filepath.Join(root, marker))
+	replay := h.raw(t, &sdk.CallToolParams{Name: "app_run", InputResponses: yes, RequestState: asked.RequestState})
+	if !replay.IsError || ran(root) {
+		t.Fatalf("an approval was replayed: isError=%v ran=%v", replay.IsError, ran(root))
+	}
+}
+
+func TestClientCannotApproveAPromptThatWasNeverMade(t *testing.T) {
+	root := program(t, "")
+	h := manual(t, root)
+
+	// An answer with no token just gets the question.
+	res := h.raw(t, &sdk.CallToolParams{Name: "app_run", InputResponses: yes})
+	if !res.NeedsInput() || ran(root) {
+		t.Fatalf("an unsolicited approval was honoured: needsInput=%v ran=%v", res.NeedsInput(), ran(root))
+	}
+	// A made-up token is refused.
+	res = h.raw(t, &sdk.CallToolParams{Name: "app_run", InputResponses: yes, RequestState: strings.Repeat("ab", 24)})
+	if !res.IsError || ran(root) {
+		t.Fatalf("a forged token was accepted: isError=%v ran=%v", res.IsError, ran(root))
+	}
+	// A real token with no answer, or a refusal, does not run anything.
+	for _, answer := range []sdk.InputResponseMap{nil, {confirmKey: &sdk.ElicitResult{Action: "cancel"}}} {
+		asked := h.raw(t, &sdk.CallToolParams{Name: "app_run"})
+		res = h.raw(t, &sdk.CallToolParams{Name: "app_run", InputResponses: answer, RequestState: asked.RequestState})
+		if !res.IsError || ran(root) {
+			t.Fatalf("answer %v ran the program", answer)
+		}
+		if e := h.lastEntry(t); e.Outcome != permissions.Declined {
+			t.Errorf("audit outcome = %s, want declined", e.Outcome)
+		}
+	}
+}
+
+func TestUnansweredPromptsAreBounded(t *testing.T) {
+	h := manual(t, program(t, ""))
+	for i := 0; i < maxPending; i++ {
+		if res := h.raw(t, &sdk.CallToolParams{Name: "app_run"}); !res.NeedsInput() {
+			t.Fatalf("prompt %d: want a confirmation request", i)
+		}
+	}
+	if res := h.raw(t, &sdk.CallToolParams{Name: "app_run"}); !res.IsError {
+		t.Fatal("the server kept issuing confirmations without limit")
+	}
+}
+
+// Clients that speak an older protocol version are asked with a request
+// sent during the call; the same rules must hold for them.
+func TestConfirmationWorksOnOlderProtocol(t *testing.T) {
+	old := &sdk.ClientSessionOptions{ProtocolVersion: "2025-06-18"}
+
+	root := program(t, "")
+	h := connectWith(t, root, accept, nil, old)
+	if res := h.call(t, "app_run", nil, nil); res.IsError || !ran(root) || len(h.prompts) != 1 {
+		t.Fatalf("approve: isError=%v ran=%v prompts=%d: %s", res.IsError, ran(root), len(h.prompts), resultText(res))
+	}
+	if e := h.lastEntry(t); e.Outcome != permissions.Approved {
+		t.Errorf("audit outcome = %s, want approved", e.Outcome)
+	}
+
+	root = program(t, "")
+	h = connectWith(t, root, decline, nil, old)
+	if res := h.call(t, "app_run", nil, nil); !res.IsError || ran(root) {
+		t.Fatalf("decline: isError=%v ran=%v", res.IsError, ran(root))
+	}
+}

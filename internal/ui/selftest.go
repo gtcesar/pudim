@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"goforge/internal/permissions"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +92,10 @@ func selfTest(w *window) {
 				os.Remove(bin)
 			}
 			selfTestEditing(w, say, fail, func() {
-				selfTestModules(w, say, fail, func() { selfTestRun(w, say, fail) })
+				selfTestModules(w, say, fail, func() {
+					selfTestMCP(w, say)
+					selfTestRun(w, say, fail)
+				})
 			})
 			return false
 		})
@@ -301,4 +305,34 @@ func selfTestModules(w *window, say, fail func(string, ...any), then func()) {
 			})
 		})
 	})
+}
+
+// selfTestMCP exercises the MCP tab. Run it with HOME pointing at a scratch
+// directory: it writes to the per-user permission store.
+func selfTestMCP(w *window, say func(string, ...any)) {
+	m := w.run.mcp
+	shown := func() string {
+		out := ""
+		for _, c := range permissions.Classes {
+			out += fmt.Sprintf("%s=%s ", c, decisions[m.choices[c].Selected()])
+		}
+		return out
+	}
+	w.run.bottom.SetCurrentPage(mcpPage)
+	say("mcp tab: %sstatus=%q rows=%d", shown(), m.status.Text(), len(m.entries))
+
+	// Tightening needs no confirmation and must reach the store.
+	m.choices[permissions.Build].SetSelected(2)
+	stored, err := m.store.Load(m.root)
+	say("mcp tab after choosing deny for build: %sstored build=%s err=%v", shown(), stored.For(permissions.Build), err)
+
+	// Loosening must not take effect until the dialog is answered.
+	closeModals() // dialogs left open by earlier steps
+	m.choices[permissions.Dependencies].SetSelected(0)
+	stored, _ = m.store.Load(m.root)
+	say("mcp tab after choosing allow for dependencies, unanswered: stored dependencies=%s", stored.For(permissions.Dependencies))
+	dismissed := closeModals()
+	m.reload()
+	say("mcp tab after dismissing %d confirmation dialog(s): %s", dismissed, shown())
+	w.run.bottom.SetCurrentPage(0)
 }

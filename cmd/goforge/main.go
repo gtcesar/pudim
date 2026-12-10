@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"goforge/internal/mcp"
 	"goforge/internal/modules"
+	"goforge/internal/permissions"
 	"goforge/internal/process"
 	"goforge/internal/runner"
 	"goforge/internal/ui"
@@ -32,6 +34,10 @@ Usage:
   goforge modules tidy           add missing and drop unused requirements
   goforge project inspect [dir]  describe the Go project in dir (JSON)
   goforge mcp serve [dir]        serve MCP over stdio, confined to dir
+  goforge mcp permissions [dir]  show what MCP clients may do in dir
+  goforge mcp permissions set <class> <allow|ask|deny> [dir]
+                                 class: read, build, execute or dependencies
+  goforge mcp log [-n N] [dir]   show the last N (default 30) MCP calls in dir
   goforge version
 
 dir defaults to the current directory, pkg to ".".
@@ -103,7 +109,7 @@ func run(args []string) int {
 		return printJSON(p)
 
 	case len(args) >= 2 && len(args) <= 3 && args[0] == "mcp" && args[1] == "serve":
-		srv, err := mcp.NewServer(arg(2, "."), version)
+		srv, err := mcp.NewServer(arg(2, "."), version, mcp.Options{})
 		if err != nil {
 			return fail(err)
 		}
@@ -112,6 +118,30 @@ func run(args []string) int {
 			return fail(err)
 		}
 		return 0
+
+	case len(args) >= 2 && len(args) <= 3 && args[0] == "mcp" && args[1] == "permissions":
+		return showPermissions(arg(2, "."))
+
+	case len(args) >= 5 && len(args) <= 6 && args[0] == "mcp" && args[1] == "permissions" && args[2] == "set":
+		return setPermission(args[3], args[4], arg(5, "."))
+
+	case len(args) >= 2 && args[0] == "mcp" && args[1] == "log":
+		n, rest := 30, args[2:]
+		if len(rest) >= 2 && rest[0] == "-n" {
+			var err error
+			if n, err = strconv.Atoi(rest[1]); err != nil || n < 1 {
+				return fail(fmt.Errorf("-n wants a positive number, got %q", rest[1]))
+			}
+			rest = rest[2:]
+		}
+		if len(rest) > 1 {
+			break
+		}
+		dir := "."
+		if len(rest) == 1 {
+			dir = rest[0]
+		}
+		return showLog(dir, n)
 
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println("goforge", version)
@@ -177,4 +207,81 @@ func exitCode(ctx context.Context, res runner.Result, err error) int {
 		return fail(err)
 	}
 	return res.ExitCode
+}
+
+func showPermissions(dir string) int {
+	root, err := permissions.WorkspaceKey(dir)
+	if err != nil {
+		return fail(err)
+	}
+	store, _, err := permissions.Open()
+	if err != nil {
+		return fail(err)
+	}
+	policy, err := store.Load(root)
+	if err != nil {
+		return fail(err)
+	}
+	fmt.Printf("MCP permissions for %s\n\n", root)
+	for _, c := range permissions.Classes {
+		fmt.Printf("  %-13s %-6s %s\n", c, policy.For(c), permissions.Describe(c))
+	}
+	fmt.Println("\nask: the MCP client must show you a prompt for each call; clients that cannot are refused.")
+	return 0
+}
+
+func setPermission(class, decision, dir string) int {
+	c, err := permissions.ParseClass(class)
+	if err != nil {
+		return fail(err)
+	}
+	d, err := permissions.ParseDecision(decision)
+	if err != nil {
+		return fail(err)
+	}
+	root, err := permissions.WorkspaceKey(dir)
+	if err != nil {
+		return fail(err)
+	}
+	store, _, err := permissions.Open()
+	if err != nil {
+		return fail(err)
+	}
+	if err := store.Set(root, c, d); err != nil {
+		return fail(err)
+	}
+	fmt.Printf("%s: MCP clients may now %s: %s\n", root, permissions.Describe(c), d)
+	return 0
+}
+
+func showLog(dir string, n int) int {
+	root, err := permissions.WorkspaceKey(dir)
+	if err != nil {
+		return fail(err)
+	}
+	_, log, err := permissions.Open()
+	if err != nil {
+		return fail(err)
+	}
+	entries, err := log.Tail(n, root)
+	if err != nil {
+		return fail(err)
+	}
+	if len(entries) == 0 {
+		fmt.Println("No MCP calls recorded for", root)
+		return 0
+	}
+	for _, e := range entries {
+		result := e.Status
+		if result == "" {
+			result = "-"
+		}
+		params, _ := json.Marshal(e.Params)
+		fmt.Printf("%s  %-8s %-7s %-16s %-22s %s\n",
+			e.Time.Local().Format("2006-01-02 15:04:05"), e.Outcome, result, e.Tool, e.Client, params)
+		if e.Error != "" {
+			fmt.Printf("    %s\n", e.Error)
+		}
+	}
+	return 0
 }

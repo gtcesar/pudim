@@ -23,7 +23,9 @@ Early development. What exists today:
   add, update, remove and `go mod tidy`; also `goforge modules` on the CLI
 - `goforge project inspect`, describing a Go project as JSON
 - `goforge mcp serve`, an MCP server over stdio confined to one workspace,
-  with read-only tools (`project_inspect`, `module_list`)
+  with six tools behind per-project permissions (read, build, execute,
+  dependencies: allow, ask or deny) and an audit log of every call; see
+  `goforge mcp permissions` and the MCP tab
 
 Developed on macOS ARM64. Linux and Windows are planned and untested.
 See [docs/architecture.md](docs/architecture.md) for the design and the

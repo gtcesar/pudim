@@ -21,6 +21,9 @@ import (
 // IDE's memory without limit; the oldest lines are dropped.
 const maxOutputLines = 10000
 
+// mcpPage is the position of the MCP tab in the bottom notebook.
+const mcpPage = 2
+
 // runPanel is the toolbar's Run/Stop/Build controls together with the bottom
 // panel showing output and problems. The work itself is internal/runner's.
 type runPanel struct {
@@ -41,6 +44,7 @@ type runPanel struct {
 	problemList *gtk.ListBox
 	problems    []problem
 	problemTab  *gtk.Label
+	mcp         *mcpPanel
 
 	// cancel and done are set while a build or run is in progress.
 	cancel context.CancelFunc
@@ -114,6 +118,13 @@ func newRunPanel(w *window) *runPanel {
 	p.bottom.AppendPage(outScroll, gtk.NewLabel("Output"))
 	p.problemTab = gtk.NewLabel("Problems")
 	p.bottom.AppendPage(problemScroll, p.problemTab)
+	p.mcp = newMCPPanel(w)
+	p.bottom.AppendPage(p.mcp.widget, gtk.NewLabel("MCP"))
+	p.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
+		if page == mcpPage {
+			p.mcp.reload()
+		}
+	})
 
 	p.setRunning(false)
 	p.runBtn.SetSensitive(false)

@@ -1,0 +1,314 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"goforge/internal/modules"
+	"goforge/internal/permissions"
+	"goforge/internal/process"
+	"goforge/internal/runner"
+	"goforge/internal/workspace"
+)
+
+func (s *Server) registerTools() {
+	readOnly := func(title string) *sdk.ToolAnnotations {
+		return &sdk.ToolAnnotations{Title: title, ReadOnlyHint: true, IdempotentHint: true}
+	}
+
+	register(s, &sdk.Tool{
+		Name: "project_inspect",
+		Description: "Describe the Go project in the workspace: its modules, their go directives, " +
+			"the Go toolchain that would build it, and the relevant go env values.",
+		Annotations: readOnly("Inspect Go project"),
+	}, permissions.Read, func(in dirInput) request {
+		return request{Summary: "inspect the project", Params: map[string]any{"dir": in.Dir}}
+	}, s.projectInspect)
+
+	register(s, &sdk.Tool{
+		Name: "module_list",
+		Description: "List the Go modules the project depends on, with versions, whether each is a direct " +
+			"or indirect dependency, and any replace directive. With updates=true it also reports newer " +
+			"versions and retractions, which contacts the module proxy and is slower.",
+		Annotations: readOnly("List Go module dependencies"),
+	}, permissions.Read, func(in moduleListInput) request {
+		return request{Summary: "list the project's dependencies", Params: map[string]any{"dir": in.Dir, "updates": in.Updates}}
+	}, s.moduleList)
+
+	register(s, &sdk.Tool{
+		Name: "build_execute",
+		Description: "Compile a package of the project to check that it builds, without keeping the binary. " +
+			"Returns the compiler's diagnostics as structured problems. Needs the 'build' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Build a package", IdempotentHint: true},
+	}, permissions.Build, func(in buildInput) request {
+		return request{Summary: "compile " + pkgLabel(in.Package), Params: map[string]any{"dir": in.Dir, "package": in.Package}}
+	}, s.buildExecute)
+
+	register(s, &sdk.Tool{
+		Name: "app_run",
+		Description: "Build a main package of the project and run it to completion, returning its exit code " +
+			"and output. The run is stopped when the timeout expires. Not for long-lived servers. " +
+			"Needs the 'execute' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Run a program"},
+	}, permissions.Execute, func(in runInput) request {
+		summary := "run " + pkgLabel(in.Package)
+		if len(in.Args) > 0 {
+			// The user sees the arguments before approving; the log keeps
+			// only how many there were, since arguments can carry secrets.
+			summary += fmt.Sprintf(" with arguments %q", in.Args)
+		}
+		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "argCount": len(in.Args)}}
+	}, s.appRun)
+
+	register(s, &sdk.Tool{
+		Name: "module_get",
+		Description: "Add a dependency, or change its version, with go get. Use path@version to pin a " +
+			"version and path@none to remove the dependency. Needs the 'dependencies' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Add or update a dependency"},
+	}, permissions.Dependencies, func(in moduleGetInput) request {
+		return request{Summary: fmt.Sprintf("run go get %q", in.Module), Params: map[string]any{"dir": in.Dir, "module": in.Module}}
+	}, s.moduleGet)
+
+	register(s, &sdk.Tool{
+		Name: "module_tidy",
+		Description: "Run go mod tidy: add the requirements the code needs and drop unused ones. " +
+			"Needs the 'dependencies' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Tidy go.mod", IdempotentHint: true},
+	}, permissions.Dependencies, func(in dirInput) request {
+		return request{Summary: "run go mod tidy", Params: map[string]any{"dir": in.Dir}}
+	}, s.moduleTidy)
+}
+
+func pkgLabel(pkg string) string {
+	if pkg == "" || pkg == "." {
+		return "the main package"
+	}
+	// Quoted: the text comes from the client and is shown to the user.
+	return fmt.Sprintf("package %q", pkg)
+}
+
+type dirInput struct {
+	Dir string `json:"dir,omitempty" jsonschema:"directory, absolute or relative to the workspace root; defaults to the root"`
+}
+
+func (s *Server) projectInspect(ctx context.Context, in dirInput) (outcome[*workspace.Project], error) {
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return outcome[*workspace.Project]{}, err
+	}
+	p, err := workspace.Inspect(ctx, dir)
+	return outcome[*workspace.Project]{Result: p}, err
+}
+
+type moduleListInput struct {
+	Dir     string `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Updates bool   `json:"updates,omitempty" jsonschema:"also check the module proxy for newer versions and retractions"`
+}
+
+type moduleListOutput struct {
+	Modules []modules.Module `json:"modules"`
+}
+
+func (s *Server) moduleList(ctx context.Context, in moduleListInput) (outcome[*moduleListOutput], error) {
+	var none outcome[*moduleListOutput]
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return none, err
+	}
+	list := modules.List
+	if in.Updates {
+		list = modules.Updates
+	}
+	mods, err := list(ctx, dir)
+	if err != nil {
+		return none, err
+	}
+	return outcome[*moduleListOutput]{Result: &moduleListOutput{Modules: mods}}, nil
+}
+
+// problemOutput is a compiler diagnostic as tools report it.
+type problemOutput struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Column  int    `json:"column,omitempty"`
+	Message string `json:"message"`
+}
+
+func problemsOf(ps []runner.Problem) []problemOutput {
+	out := make([]problemOutput, len(ps))
+	for i, p := range ps {
+		out[i] = problemOutput{p.File, p.Line, p.Column, p.Message}
+	}
+	return out
+}
+
+type buildInput struct {
+	Dir     string `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Package string `json:"package,omitempty" jsonschema:"package pattern relative to dir, such as . or ./cmd/server or ./...; defaults to ."`
+}
+
+type buildOutput struct {
+	OK       bool            `json:"ok"`
+	ExitCode int             `json:"exitCode"`
+	Problems []problemOutput `json:"problems"`
+	Output   string          `json:"output" jsonschema:"compiler output, truncated to its last lines when long"`
+}
+
+func (s *Server) buildExecute(ctx context.Context, in buildInput) (outcome[*buildOutput], error) {
+	var none outcome[*buildOutput]
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return none, err
+	}
+	if err := runner.CheckPackage(in.Package, true); err != nil {
+		return none, err
+	}
+	var text tail
+	res, err := runner.Build(ctx, runner.Config{Dir: dir, Package: in.Package}, "", func(o runner.Output) { text.add(o.Text) })
+	if err != nil {
+		return none, err
+	}
+	return outcome[*buildOutput]{
+		Result: &buildOutput{OK: !res.BuildFailed, ExitCode: res.ExitCode, Problems: problemsOf(res.Problems), Output: text.String()},
+		Failed: res.BuildFailed,
+	}, nil
+}
+
+type runInput struct {
+	Dir            string   `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Package        string   `json:"package,omitempty" jsonschema:"main package relative to dir, such as . or ./cmd/server; defaults to ."`
+	Args           []string `json:"args,omitempty" jsonschema:"command-line arguments for the program"`
+	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"stop the program after this long; default 60, maximum 600"`
+}
+
+type runOutput struct {
+	BuildFailed bool            `json:"buildFailed"`
+	TimedOut    bool            `json:"timedOut" jsonschema:"the program was stopped because the timeout expired"`
+	ExitCode    int             `json:"exitCode"`
+	Problems    []problemOutput `json:"problems"`
+	Output      string          `json:"output" jsonschema:"compiler and program output, truncated to its last lines when long"`
+}
+
+const (
+	defaultRunTimeout = 60 * time.Second
+	maxRunTimeout     = 600 * time.Second
+)
+
+func (s *Server) appRun(ctx context.Context, in runInput) (outcome[*runOutput], error) {
+	var none outcome[*runOutput]
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return none, err
+	}
+	if err := runner.CheckPackage(in.Package, false); err != nil {
+		return none, err
+	}
+	timeout := defaultRunTimeout
+	switch {
+	case in.TimeoutSeconds < 0:
+		return none, errors.New("timeoutSeconds must not be negative")
+	case in.TimeoutSeconds > 0:
+		timeout = min(time.Duration(in.TimeoutSeconds)*time.Second, maxRunTimeout)
+	}
+
+	// The client cancelling the call cancels ctx, which stops the program
+	// and everything it started.
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var text tail
+	res, err := runner.Run(runCtx, runner.Config{Dir: dir, Package: in.Package, Args: in.Args},
+		func(o runner.Output) { text.add(o.Text) }, nil)
+
+	timedOut := errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+	if err != nil && !timedOut {
+		return none, err
+	}
+	return outcome[*runOutput]{
+		Result: &runOutput{
+			BuildFailed: res.BuildFailed, TimedOut: timedOut, ExitCode: res.ExitCode,
+			Problems: problemsOf(res.Problems), Output: text.String(),
+		},
+		Failed: res.BuildFailed || timedOut || res.ExitCode != 0,
+	}, nil
+}
+
+type moduleGetInput struct {
+	Dir    string `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Module string `json:"module" jsonschema:"module path, optionally with @version; path@none removes the dependency"`
+}
+
+type commandOutput struct {
+	OK       bool   `json:"ok"`
+	ExitCode int    `json:"exitCode"`
+	Output   string `json:"output" jsonschema:"what the go command printed, truncated to its last lines when long"`
+}
+
+func (s *Server) moduleGet(ctx context.Context, in moduleGetInput) (outcome[*commandOutput], error) {
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return outcome[*commandOutput]{}, err
+	}
+	var text tail
+	res, err := modules.Get(ctx, dir, in.Module, func(l process.Line) { text.add(l.Text) })
+	return commandResult(res, err, &text)
+}
+
+func (s *Server) moduleTidy(ctx context.Context, in dirInput) (outcome[*commandOutput], error) {
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return outcome[*commandOutput]{}, err
+	}
+	var text tail
+	res, err := modules.Tidy(ctx, dir, func(l process.Line) { text.add(l.Text) })
+	return commandResult(res, err, &text)
+}
+
+func commandResult(res process.Result, err error, text *tail) (outcome[*commandOutput], error) {
+	if err != nil {
+		return outcome[*commandOutput]{}, err
+	}
+	return outcome[*commandOutput]{
+		Result: &commandOutput{OK: res.ExitCode == 0, ExitCode: res.ExitCode, Output: text.String()},
+		Failed: res.ExitCode != 0,
+	}, nil
+}
+
+// tail keeps the last lines of a command's output, bounded in both line
+// count and bytes, so a chatty program cannot produce an unbounded result.
+type tail struct {
+	lines   []string
+	bytes   int
+	dropped int
+}
+
+const (
+	tailMaxLines = 400
+	tailMaxBytes = 64 * 1024
+	tailMaxLine  = 4 * 1024
+)
+
+func (t *tail) add(line string) {
+	if len(line) > tailMaxLine {
+		line = line[:tailMaxLine] + " …"
+	}
+	t.lines = append(t.lines, line)
+	t.bytes += len(line) + 1
+	for len(t.lines) > tailMaxLines || t.bytes > tailMaxBytes {
+		t.bytes -= len(t.lines[0]) + 1
+		t.lines = t.lines[1:]
+		t.dropped++
+	}
+}
+
+func (t *tail) String() string {
+	body := strings.Join(t.lines, "\n")
+	if t.dropped > 0 {
+		return fmt.Sprintf("[%d earlier lines omitted]\n%s", t.dropped, body)
+	}
+	return body
+}
