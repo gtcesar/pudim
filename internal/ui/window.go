@@ -1,0 +1,304 @@
+// Package ui is the GTK4 front end. It holds no business logic: everything
+// it does goes through the same internal packages the CLI and the MCP server
+// use.
+package ui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"goforge/internal/lsp"
+	"goforge/internal/workspace"
+)
+
+// Run opens a project window and blocks until the application quits. path
+// may be a directory, or a file, which is then opened in its project. It
+// returns the process exit code.
+func Run(path string) int {
+	path, err := filepath.Abs(path)
+	if err == nil {
+		// Resolve symlinks so the paths we hand to gopls match the ones it
+		// reports back.
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "goforge:", err)
+		return 1
+	}
+	root, err := workspace.FindRoot(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "goforge:", err)
+		return 1
+	}
+	initial := ""
+	if path != root {
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			initial = path
+		}
+	}
+
+	start := time.Now()
+	app := gtk.NewApplication("org.tibras.goforge", gio.ApplicationNonUnique)
+	app.ConnectActivate(func() {
+		gtksource.Init()
+		w := newWindow(app, root)
+		w.win.Present()
+		if initial != "" {
+			w.openFile(initial)
+		}
+		// GOFORGE_DEBUG_STARTUP prints the time to the first idle after the
+		// window is presented, which approximates time-to-first-frame.
+		if os.Getenv("GOFORGE_DEBUG_STARTUP") != "" {
+			glib.IdleAdd(func() {
+				fmt.Printf("startup: %s\n", time.Since(start).Round(time.Millisecond))
+			})
+		}
+		if selfTesting {
+			glib.IdleAdd(func() { selfTest(w) })
+		}
+	})
+	// Pass no arguments to GTK: the command line is ours.
+	return app.Run(nil)
+}
+
+// window is one project window: a file tree, a notebook of open documents
+// and the gopls client they share.
+type window struct {
+	app      *gtk.Application
+	win      *gtk.ApplicationWindow
+	root     string
+	tree     *fileTree
+	notebook *gtk.Notebook
+	docs     []*document
+
+	client      *lsp.Client
+	lspStarting bool
+
+	// closing is set once the user has settled unsaved changes, so the next
+	// close request goes through.
+	closing bool
+}
+
+func newWindow(app *gtk.Application, root string) *window {
+	w := &window{app: app, root: root}
+
+	w.notebook = gtk.NewNotebook()
+	w.notebook.SetScrollable(true)
+	w.notebook.SetShowBorder(false)
+
+	w.tree = newFileTree(root, w.openFile)
+	w.tree.widget.SetSizeRequest(180, -1)
+
+	paned := gtk.NewPaned(gtk.OrientationHorizontal)
+	paned.SetStartChild(w.tree.widget)
+	paned.SetEndChild(w.notebook)
+	paned.SetPosition(260)
+	paned.SetResizeStartChild(false)
+	paned.SetShrinkStartChild(false)
+	paned.SetShrinkEndChild(false)
+
+	w.win = gtk.NewApplicationWindow(app)
+	w.win.SetTitle("GoForge — " + filepath.Base(root))
+	w.win.SetDefaultSize(1280, 800)
+	w.win.SetChild(paned)
+
+	w.addAction("save", func() {
+		if d := w.current(); d != nil {
+			w.save(d)
+		}
+	}, "<Meta>s", "<Control>s")
+	w.addAction("close-tab", func() {
+		if d := w.current(); d != nil {
+			w.closeDoc(d)
+		}
+	}, "<Meta>w", "<Control>w")
+
+	w.win.ConnectCloseRequest(w.onCloseRequest)
+	app.ConnectShutdown(func() {
+		if w.client != nil {
+			w.client.Close()
+		}
+	})
+	return w
+}
+
+func (w *window) addAction(name string, run func(), accels ...string) {
+	action := gio.NewSimpleAction(name, nil)
+	action.ConnectActivate(func(*glib.Variant) { run() })
+	w.win.AddAction(action)
+	w.app.SetAccelsForAction("win."+name, accels)
+}
+
+// current returns the document in the selected tab, or nil.
+func (w *window) current() *document {
+	n := w.notebook.CurrentPage()
+	for _, d := range w.docs {
+		if n >= 0 && w.notebook.PageNum(d.page) == n {
+			return d
+		}
+	}
+	return nil
+}
+
+func (w *window) find(path string) *document {
+	for _, d := range w.docs {
+		if d.path == path {
+			return d
+		}
+	}
+	return nil
+}
+
+// openFile shows path in a tab, reusing the tab if it is already open.
+func (w *window) openFile(path string) {
+	if d := w.find(path); d != nil {
+		w.notebook.SetCurrentPage(w.notebook.PageNum(d.page))
+		d.view.GrabFocus()
+		return
+	}
+	text, err := workspace.ReadTextFile(path)
+	if err != nil {
+		showError(&w.win.Window, "Cannot open "+filepath.Base(path), err)
+		return
+	}
+
+	d := newDocument(w, path, text)
+	w.docs = append(w.docs, d)
+	n := w.notebook.AppendPage(d.page, d.tab)
+	w.notebook.SetTabReorderable(d.page, true)
+	w.notebook.SetCurrentPage(n)
+	d.view.GrabFocus()
+
+	if d.isGo() {
+		if w.client != nil {
+			d.attachLSP(w.client)
+		} else {
+			w.startLSP()
+		}
+	}
+}
+
+// startLSP launches gopls for the project off the main thread, once, and
+// attaches every open Go document when it is ready.
+func (w *window) startLSP() {
+	if w.lspStarting {
+		return
+	}
+	w.lspStarting = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		client, err := lsp.Start(ctx, w.root)
+		glib.IdleAdd(func() {
+			if err != nil {
+				// Editing still works without gopls; report it once.
+				fmt.Fprintln(os.Stderr, "goforge: gopls:", err)
+				return
+			}
+			w.client = client
+			for _, d := range w.docs {
+				if d.isGo() {
+					d.attachLSP(client)
+				}
+			}
+		})
+	}()
+}
+
+// save writes the document to disk. It reports whether it succeeded.
+func (w *window) save(d *document) bool {
+	if err := workspace.WriteFile(d.path, []byte(d.text())); err != nil {
+		showError(&w.win.Window, "Cannot save "+filepath.Base(d.path), err)
+		return false
+	}
+	d.buf.SetModified(false)
+	if d.client != nil {
+		d.client.DidSave(d.path)
+	}
+	return true
+}
+
+// closeDoc closes a tab, asking first if it has unsaved changes.
+func (w *window) closeDoc(d *document) {
+	if !d.buf.Modified() {
+		w.removeDoc(d)
+		return
+	}
+	choose(&w.win.Window,
+		"Save changes to "+filepath.Base(d.path)+"?",
+		"Your changes will be lost if you don't save them.",
+		[]string{"Cancel", "Discard", "Save"},
+		func(choice int) {
+			switch choice {
+			case 1:
+				w.removeDoc(d)
+			case 2:
+				if w.save(d) {
+					w.removeDoc(d)
+				}
+			}
+		})
+}
+
+func (w *window) removeDoc(d *document) {
+	if n := w.notebook.PageNum(d.page); n >= 0 {
+		w.notebook.RemovePage(n)
+	}
+	for i, other := range w.docs {
+		if other == d {
+			w.docs = append(w.docs[:i], w.docs[i+1:]...)
+			break
+		}
+	}
+	if d.client != nil {
+		d.client.DidClose(d.path)
+	}
+}
+
+// onCloseRequest keeps the window open while there are unsaved changes the
+// user has not decided about. Returning true blocks the close.
+func (w *window) onCloseRequest() bool {
+	if w.closing {
+		return false
+	}
+	var modified []*document
+	var names []string
+	for _, d := range w.docs {
+		if d.buf.Modified() {
+			modified = append(modified, d)
+			names = append(names, filepath.Base(d.path))
+		}
+	}
+	if len(modified) == 0 {
+		return false
+	}
+	choose(&w.win.Window,
+		fmt.Sprintf("Save changes to %d file(s) before closing?", len(modified)),
+		strings.Join(names, "\n"),
+		[]string{"Cancel", "Discard All", "Save All"},
+		func(choice int) {
+			switch choice {
+			case 1:
+				w.closing = true
+				w.win.Close()
+			case 2:
+				for _, d := range modified {
+					if !w.save(d) {
+						return // the error dialog is up; keep the window
+					}
+				}
+				w.closing = true
+				w.win.Close()
+			}
+		})
+	return true
+}

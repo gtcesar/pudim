@@ -53,6 +53,21 @@ func (c *Client) DidChange(path string, version int, text string) error {
 	})
 }
 
+// DidSave tells the server the document was written to disk.
+func (c *Client) DidSave(path string) error {
+	return c.Notify("textDocument/didSave", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+	})
+}
+
+// DidClose tells the server the editor no longer owns the document, so the
+// file on disk is the truth again.
+func (c *Client) DidClose(path string) error {
+	return c.Notify("textDocument/didClose", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+	})
+}
+
 // Completion asks for the proposals at pos.
 func (c *Client) Completion(ctx context.Context, path string, pos Position) ([]CompletionItem, error) {
 	var raw json.RawMessage

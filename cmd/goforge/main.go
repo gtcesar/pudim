@@ -21,7 +21,7 @@ var version = "0.0.0-dev"
 const usage = `GoForge IDE — Built in Go. Built for Go.
 
 Usage:
-  goforge open <file>            open a file in the editor window
+  goforge open <path>            open a project directory, or a file in its project
   goforge project inspect [dir]  describe the Go project in dir (JSON)
   goforge mcp serve [dir]        serve MCP over stdio, confined to dir
   goforge version

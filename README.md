@@ -14,7 +14,8 @@ the same way a person does.
 
 Early development. What exists today:
 
-- an editor window with Go syntax highlighting and `gopls` autocomplete
+- a project window: file tree, tabbed editor with Go syntax highlighting,
+  `gopls` autocomplete, save with unsaved-change protection
 - `goforge project inspect`, describing a Go project as JSON
 - `goforge mcp serve`, an MCP server over stdio confined to one workspace,
   with one tool (`project_inspect`)
@@ -34,7 +35,7 @@ go build -o bin/goforge ./cmd/goforge
 The first build compiles the GTK bindings and takes about a minute.
 
 ```bash
-bin/goforge open main.go
+bin/goforge open .            # or a file inside a project
 bin/goforge project inspect
 bin/goforge mcp serve .
 ```

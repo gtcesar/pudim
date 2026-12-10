@@ -68,6 +68,24 @@ gotk4 at an unreleased commit (v0.4.2 pre-release).
    self-contained packaging on any platform, and anything at all on Linux or
    Windows. `internal/process` has a Windows code path that has never run.
 
+## Editor window
+
+`internal/ui` builds one window per project: a file tree
+(`GtkListView` over a `GtkTreeListModel`, directories read on first
+expansion), a notebook of documents, and one gopls client shared by every Go
+document. Reading, validating and writing files is done by
+`internal/workspace`, which refuses binary or oversized files and saves
+atomically through a temporary file.
+
+`GOFORGE_SELFTEST=1 goforge open <scratch project>` drives the window
+programmatically and prints what happened. It is the regression check for UI
+behaviour until there is a proper GUI test harness. It cannot judge
+appearance, keyboard shortcuts or the unsaved-changes dialogs.
+
+Not built yet: refreshing the tree when files change on disk, noticing that
+an open file changed on disk, split views, and incremental document sync
+(every edit sends the whole document to gopls).
+
 ## MCP
 
 `goforge mcp serve [dir]` speaks MCP over stdio and is confined to `dir`.
