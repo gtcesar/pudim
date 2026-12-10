@@ -1,0 +1,6 @@
+github.com/diamondburned/gotk4-sourceview/pkg v0.0.0-20261108103011-991c0e50d980 h1:ths/6CCetAN3DFkVSVWCO0NudyeeDPTI/OS2C/HZ46M=
+github.com/diamondburned/gotk4-sourceview/pkg v0.0.0-20261108103011-991c0e50d980/go.mod h1:m2DgYtAVlEHY+BP3eF2k89aNGTGOR3AYiL+kAbsrSAA=
+github.com/diamondburned/gotk4/pkg v0.4.2-0.20261031204942-a6ab0d7b121f h1:kbtw4h+/UaWl4QIktSpivvcaolCeJoUix95jKSPP71M=
+github.com/diamondburned/gotk4/pkg v0.4.2-0.20261031204942-a6ab0d7b121f/go.mod h1:BAEEDXtj5srQ1S2++5HX2K1s9c6CtuWSa60dAywrkRM=
+golang.org/x/sync v0.22.0 h1:SZjpbeLmrCk4xhRSZFNZW5gFUeCeFgjekvI/+gfScek=
+golang.org/x/sync v0.22.0/go.mod h1:9xrNwdLfx4jkKbNva9FpL6vEN7evnE43NNNJQ2LF3+0=
