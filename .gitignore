@@ -1,0 +1,22 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+*.prof
+
+# Go workspace (local only)
+go.work
+go.work.sum
+
+# GoForge local, non-shareable state
+.goforge/local/
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
