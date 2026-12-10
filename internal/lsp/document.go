@@ -168,6 +168,24 @@ func (c *Client) Hover(ctx context.Context, path string, pos Position) (string, 
 	return strings.TrimSpace(res.Contents.Value), nil
 }
 
+// FoldingRange is a block that can be collapsed: lines StartLine+1 through
+// EndLine are hidden and StartLine stays visible. Lines are zero-based.
+type FoldingRange struct {
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
+	Kind      string `json:"kind,omitempty"` // "comment", "imports" or empty
+}
+
+// FoldingRanges returns the collapsible blocks of the document as the
+// server currently sees it.
+func (c *Client) FoldingRanges(ctx context.Context, path string) ([]FoldingRange, error) {
+	var ranges []FoldingRange
+	err := c.Call(ctx, "textDocument/foldingRange", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+	}, &ranges)
+	return ranges, err
+}
+
 // Formatting returns the edits that gofmt the document as the server
 // currently sees it. It fails when the document does not parse.
 func (c *Client) Formatting(ctx context.Context, path string) ([]TextEdit, error) {

@@ -182,6 +182,11 @@ func newWindow(app *gtk.Application, root string) *window {
 	}, "<Meta>w", "<Control>w")
 
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
+	w.addAction("toggle-fold", func() {
+		if d := w.current(); d != nil {
+			d.toggleFoldAtCursor()
+		}
+	}, "<Meta>period", "<Control>period")
 	w.addAction("run", func() { w.run.start(true) }, "<Meta>r", "<Control>r")
 	w.addAction("build", func() { w.run.start(false) }, "<Meta>b", "<Control>b")
 
@@ -310,6 +315,7 @@ func (w *window) openFileAt(path string, line, column int, utf16 bool) {
 			return
 		}
 	}
+	d.reveal(iter)
 	d.buf.PlaceCursor(iter)
 	// Scroll after the view has been laid out; a new tab has no size yet.
 	glib.IdleAdd(func() {

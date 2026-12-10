@@ -28,6 +28,7 @@ type document struct {
 	client  *lsp.Client
 	version int
 	hover   hoverState
+	fold    foldState
 }
 
 func newDocument(w *window, path, text string) *document {
@@ -56,6 +57,7 @@ func newDocument(w *window, path, text string) *document {
 	d.view.SetEditable(!d.readOnly)
 	d.createDiagnosticTags()
 	d.enableHover(w)
+	d.enableFolding()
 
 	d.page = gtk.NewScrolledWindow()
 	d.page.SetChild(d.view)
@@ -78,6 +80,7 @@ func newDocument(w *window, path, text string) *document {
 			d.version++
 			d.client.DidChange(d.path, d.version, d.text())
 		}
+		d.scheduleFolds()
 	})
 	return d
 }
@@ -114,6 +117,7 @@ func (d *document) attachLSP(client *lsp.Client) {
 	}
 	d.client = client
 	d.view.Completion().AddProvider(newProvider(client, d).iface())
+	d.refreshFolds()
 }
 
 // inside reports whether path is root or lies beneath it.

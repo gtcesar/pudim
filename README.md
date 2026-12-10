@@ -19,6 +19,7 @@ Early development. What exists today:
   list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
+- code folding from the gutter or with Ctrl/Cmd+period
 - hover documentation from gopls, Ctrl/Cmd+click to go to a definition,
   and a choice of editor themes that is remembered
 - a Modules sidebar page: dependencies with versions, available updates,

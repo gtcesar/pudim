@@ -138,8 +138,24 @@ chrome follows the scheme's light or dark variant. The choice is the first
 entry in `goforge/settings.json` in the user's configuration directory
 (`internal/settings`).
 
-Code folding is not built: GtkSourceView 5 has none, so it needs a gutter
-renderer and invisible text tags driven by gopls's folding ranges.
+## Code folding
+
+GtkSourceView 5 has no folding, so `internal/ui/folding.go` builds it from
+what the toolkit does have: a text tag with `invisible` set hides the lines
+of a collapsed block, and source marks draw the arrows in the gutter. The
+blocks come from gopls (`textDocument/foldingRange`, whole lines only),
+refreshed 400 ms after typing stops. Folding changes no text and does not
+mark the file modified.
+
+Hidden text is never left unreachable: collapsing moves a cursor that was
+inside to the visible first line, jumping to a definition or a problem
+expands whatever hides the target, and a hidden region whose block was
+edited away is expanded on the next refresh.
+
+Limitations: one tag serves all blocks, so expanding an outer block also
+expands blocks collapsed inside it; there is no fold-all or unfold-all;
+folds are not remembered when a file is closed; files without gopls (not
+Go, or gopls missing) have no folding.
 
 ## Dependencies
 

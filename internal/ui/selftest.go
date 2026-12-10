@@ -95,7 +95,9 @@ func selfTest(w *window) {
 			selfTestEditing(w, say, fail, func() {
 				selfTestModules(w, say, fail, func() {
 					selfTestMCP(w, say)
-					selfTestHoverAndTheme(w, say, fail, func() { selfTestRun(w, say, fail) })
+					selfTestHoverAndTheme(w, say, fail, func() {
+						selfTestFolding(w, say, fail, func() { selfTestRun(w, say, fail) })
+					})
 				})
 			})
 			return false
@@ -371,5 +373,58 @@ func selfTestHoverAndTheme(w *window, say, fail func(string, ...any), then func(
 		blank, _ := d.iterAtPointer(-50, -50)
 		say("hover: pointer outside the text gives an iterator=%v", blank != nil)
 		then()
+	})
+}
+
+// selfTestFolding collapses and expands the first function of main.go.
+func selfTestFolding(w *window, say, fail func(string, ...any), then func()) {
+	main := filepath.Join(w.root, "main.go")
+	w.openFile(main)
+	d := w.find(main)
+	waitFor("folding ranges", 10000, func() bool { return len(d.fold.ranges) > 0 }, fail, func() {
+		full := d.text()
+		fn := -1
+		for _, r := range d.fold.ranges {
+			if strings.HasPrefix(d.lineText(r.StartLine), "func ") {
+				fn = r.StartLine
+				break
+			}
+		}
+		if fn < 0 {
+			fail("folding: no function block among %+v", d.fold.ranges)
+			return
+		}
+		r, _ := foldAt(d.fold.ranges, fn)
+		say("folding: %d blocks; function on line %d spans to line %d", len(d.fold.ranges), fn+1, r.EndLine+1)
+
+		// Put the cursor inside the body, then collapse from the gutter.
+		inside, _ := d.buf.IterAtLine(fn + 1)
+		d.buf.PlaceCursor(inside)
+		d.toggleFold(fn)
+		cursor := d.buf.IterAtMark(d.buf.GetInsert())
+		say("folding collapsed: folded=%v visible=%q text unchanged=%v modified=%v cursor on line %d",
+			d.folded(fn), d.visibleText(), d.text() == full, d.buf.Modified(), cursor.Line()+1)
+
+		// Jumping into the hidden body must bring it back.
+		w.openFileAt(main, fn+2, 1, false)
+		say("folding after a jump into the block: folded=%v all visible=%v", d.folded(fn), d.visibleText() == full)
+
+		// The keyboard action works on the block around the cursor.
+		d.toggleFoldAtCursor()
+		collapsed := d.folded(fn)
+		d.toggleFold(fn)
+		say("folding by shortcut: collapsed=%v, then expanded all visible=%v", collapsed, d.visibleText() == full)
+
+		// Collapse, then delete the function's first line: the hidden
+		// region has lost its block and must reappear.
+		d.toggleFold(fn)
+		start, _ := d.buf.IterAtLine(fn)
+		end := d.lineEnd(fn)
+		d.buf.Delete(start, end)
+		waitFor("stale fold to be dropped", 10000, func() bool { return d.visibleText() == d.text() }, fail, func() {
+			say("folding after editing away the block start: nothing hidden=%v", d.visibleText() == d.text())
+			d.buf.Undo()
+			then()
+		})
 	})
 }

@@ -279,6 +279,35 @@ func TestHover(t *testing.T) {
 	}
 }
 
+func TestFoldingRanges(t *testing.T) {
+	const src = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tif len(os.Args) > 1 {\n\t\tfmt.Println(1)\n\t}\n}\n"
+	c, path, _ := startWith(t, src)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	ranges, err := c.FoldingRanges(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The closing line of each block must stay outside its range, so a
+	// folded block still shows its brace.
+	want := map[FoldingRange]bool{
+		{StartLine: 2, EndLine: 4, Kind: "imports"}: false,
+		{StartLine: 7, EndLine: 10}:                 false, // func main
+		{StartLine: 8, EndLine: 9}:                  false, // if
+	}
+	for _, r := range ranges {
+		if _, ok := want[r]; ok {
+			want[r] = true
+		}
+	}
+	for r, found := range want {
+		if !found {
+			t.Errorf("no folding range %+v in %+v", r, ranges)
+		}
+	}
+}
+
 // A shell or desktop session without GOPATH/bin on PATH is the common case,
 // not the odd one: gopls must still be found where "go install" put it.
 func TestFindGoplsWithoutItOnPath(t *testing.T) {
