@@ -182,6 +182,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	}, "<Meta>w", "<Control>w")
 
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
+	w.addAction("test", func() { w.run.tests.start() }, "<Meta>t", "<Control>t")
 	w.addAction("toggle-fold", func() {
 		if d := w.current(); d != nil {
 			d.toggleFoldAtCursor()

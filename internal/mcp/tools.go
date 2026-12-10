@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"goforge/internal/gotest"
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
 	"goforge/internal/process"
@@ -64,6 +65,23 @@ func (s *Server) registerTools() {
 		}
 		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "argCount": len(in.Args)}}
 	}, s.appRun)
+
+	register(s, &sdk.Tool{
+		Name: "test_run",
+		Description: "Run the project's tests with go test and return a structured report: counts, each " +
+			"package's status, and for every failed test its output and the file and line of the first " +
+			"failure. Tests run project code, so this needs the 'execute' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Run tests"},
+	}, permissions.Execute, func(in testInput) request {
+		summary := "run the tests of " + pkgLabel(in.Package)
+		if in.Package == "" {
+			summary = "run all the project's tests"
+		}
+		if in.Run != "" {
+			summary += fmt.Sprintf(" matching %q", in.Run)
+		}
+		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "run": in.Run, "race": in.Race}}
+	}, s.testRun)
 
 	register(s, &sdk.Tool{
 		Name: "module_get",
@@ -235,6 +253,85 @@ func (s *Server) appRun(ctx context.Context, in runInput) (outcome[*runOutput], 
 		},
 		Failed: res.BuildFailed || timedOut || res.ExitCode != 0,
 	}, nil
+}
+
+type testInput struct {
+	Dir            string `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Package        string `json:"package,omitempty" jsonschema:"package pattern relative to dir, such as ./internal/store or ./...; defaults to ./..."`
+	Run            string `json:"run,omitempty" jsonschema:"only run tests whose name matches this regular expression, as go test -run does"`
+	Race           bool   `json:"race,omitempty" jsonschema:"enable the race detector"`
+	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"stop the run after this long; default 300, maximum 1800"`
+}
+
+type testOutput struct {
+	OK          bool             `json:"ok"`
+	TimedOut    bool             `json:"timedOut"`
+	Summary     string           `json:"summary"`
+	Passed      int              `json:"passed"`
+	Failed      int              `json:"failed"`
+	Skipped     int              `json:"skipped"`
+	BuildFailed bool             `json:"buildFailed"`
+	BuildOutput string           `json:"buildOutput,omitempty"`
+	Packages    []testPackageOut `json:"packages"`
+	Failures    []gotest.Test    `json:"failures" jsonschema:"the failed tests with their output and location; passing tests are only counted"`
+}
+
+type testPackageOut struct {
+	Path    string        `json:"path"`
+	Status  gotest.Status `json:"status"`
+	Tests   int           `json:"tests"`
+	Seconds float64       `json:"seconds"`
+}
+
+const (
+	defaultTestTimeout = 300 * time.Second
+	maxTestTimeout     = 1800 * time.Second
+	// maxFailures bounds the result when a change breaks everything.
+	maxFailures = 50
+)
+
+func (s *Server) testRun(ctx context.Context, in testInput) (outcome[*testOutput], error) {
+	var none outcome[*testOutput]
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return none, err
+	}
+	timeout := defaultTestTimeout
+	switch {
+	case in.TimeoutSeconds < 0:
+		return none, errors.New("timeoutSeconds must not be negative")
+	case in.TimeoutSeconds > 0:
+		timeout = min(time.Duration(in.TimeoutSeconds)*time.Second, maxTestTimeout)
+	}
+	cfg := gotest.Config{Dir: dir, Run: in.Run, Race: in.Race}
+	if in.Package != "" {
+		cfg.Packages = []string{in.Package}
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	report, err := gotest.Run(runCtx, cfg, nil)
+	timedOut := errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+	if err != nil && !timedOut {
+		return none, err
+	}
+
+	out := &testOutput{
+		OK: report.OK() && !timedOut, TimedOut: timedOut, Summary: report.Summary(),
+		Passed: report.Passed, Failed: report.Failed, Skipped: report.Skipped,
+		BuildFailed: report.BuildFailed, BuildOutput: report.BuildOutput,
+		Packages: []testPackageOut{}, Failures: []gotest.Test{},
+	}
+	if timedOut {
+		out.Summary = "Timed out"
+	}
+	for _, p := range report.Packages {
+		out.Packages = append(out.Packages, testPackageOut{p.Path, p.Status, len(p.Tests), p.Seconds})
+	}
+	if out.Failures = append(out.Failures, report.Failures()...); len(out.Failures) > maxFailures {
+		out.Failures = out.Failures[:maxFailures]
+	}
+	return outcome[*testOutput]{Result: out, Failed: !out.OK}, nil
 }
 
 type moduleGetInput struct {

@@ -45,6 +45,7 @@ type runPanel struct {
 	problems    []problem
 	problemTab  *gtk.Label
 	mcp         *mcpPanel
+	tests       *testPanel
 
 	// cancel and done are set while a build or run is in progress.
 	cancel context.CancelFunc
@@ -120,6 +121,9 @@ func newRunPanel(w *window) *runPanel {
 	p.bottom.AppendPage(problemScroll, p.problemTab)
 	p.mcp = newMCPPanel(w)
 	p.bottom.AppendPage(p.mcp.widget, gtk.NewLabel("MCP"))
+	p.tests = newTestPanel(p)
+	p.bottom.AppendPage(p.tests.widget, p.tests.tab)
+	p.toolbar.InsertChildAfter(p.tests.button, p.buildBtn)
 	p.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
 		if page == mcpPage {
 			p.mcp.reload()
@@ -176,6 +180,9 @@ func (p *runPanel) running() bool { return p.cancel != nil }
 func (p *runPanel) setRunning(running bool) {
 	p.runBtn.SetSensitive(!running && len(p.pkgs) > 0)
 	p.buildBtn.SetSensitive(!running)
+	if p.tests != nil {
+		p.tests.button.SetSensitive(!running)
+	}
 	p.stopBtn.SetSensitive(running)
 	p.pkgDrop.SetSensitive(!running)
 }

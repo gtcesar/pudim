@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"goforge/internal/gotest"
 	"goforge/internal/permissions"
 	"goforge/internal/settings"
 	"os"
@@ -96,7 +97,9 @@ func selfTest(w *window) {
 				selfTestModules(w, say, fail, func() {
 					selfTestMCP(w, say)
 					selfTestHoverAndTheme(w, say, fail, func() {
-						selfTestFolding(w, say, fail, func() { selfTestRun(w, say, fail) })
+						selfTestFolding(w, say, fail, func() {
+							selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
+						})
 					})
 				})
 			})
@@ -426,5 +429,30 @@ func selfTestFolding(w *window, say, fail func(string, ...any), then func()) {
 			d.buf.Undo()
 			then()
 		})
+	})
+}
+
+// selfTestTests runs the scratch project's tests. It expects
+// internal/util to hold one passing test and one, TestBroken, that fails
+// with t.Errorf on line 12 of util_test.go.
+func selfTestTests(w *window, say, fail func(string, ...any), then func()) {
+	t := w.run.tests
+	t.start()
+	say("tests: started, running=%v test button enabled=%v", w.run.running(), t.button.Sensitive())
+	waitFor("tests", 180000, func() bool { return !w.run.running() }, fail, func() {
+		r := t.report
+		say("tests: passed=%d failed=%d rows=%d tab=%q status=%q on tests tab=%v",
+			r.Passed, r.Failed, len(t.rows), t.tab.Text(), w.run.status.Text(), w.run.bottom.CurrentPage() == testsPage)
+		for i, row := range t.rows {
+			if row.Status != gotest.Fail {
+				continue
+			}
+			t.list.RowAtIndex(i).Activate()
+			d := w.current()
+			say("tests: opening the failure %s went to %s line %d",
+				row.Name, filepath.Base(d.path), d.buf.IterAtMark(d.buf.GetInsert()).Line()+1)
+			break
+		}
+		then()
 	})
 }

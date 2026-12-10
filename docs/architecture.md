@@ -8,6 +8,7 @@ internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runner    build and run main packages; parse compiler diagnostics
+internal/gotest    run go test -json and build a report of the results
 internal/modules   dependencies through go list -m, go get and go mod tidy
 internal/permissions  what MCP clients may do per workspace; audit log
 internal/workspace questions about a Go project, answered by the go command
@@ -157,6 +158,23 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Tests
+
+`internal/gotest` runs `go test -json` and folds the event stream into a
+report: per package and per test status, time and output, plus the
+compiler's messages when something did not build. A failed test gets the
+file and line of the first message it logged, which is what the Tests tab
+and `test_run` use to point at the failure. A test still running when its
+package ended (panic, `os.Exit`, timeout) is reported as failed.
+
+Tests execute project code, so over MCP `test_run` needs the execute
+permission, not build. It returns counts, package statuses and the failed
+tests only (at most 50); passing tests are counted, not listed.
+
+Not built yet: running one test or one package from the editor, re-running
+only failures, coverage, benchmarks, and live results while a long suite is
+still running (the status line shows a count).
+
 ## Dependencies
 
 `internal/modules` reads the build list with `go list -m -json all` and
@@ -198,7 +216,7 @@ per workspace:
 |---|---|---|
 | read | `project_inspect`, `module_list` | allow |
 | build | `build_execute` | ask |
-| execute | `app_run` | ask |
+| execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
 
 `register` in `internal/mcp/server.go` is the only way a tool is added, and

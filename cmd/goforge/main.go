@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 
+	"goforge/internal/gotest"
 	"goforge/internal/mcp"
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
@@ -29,6 +31,7 @@ Usage:
   goforge open <path>            open a project directory, or a file in its project
   goforge run [pkg] [-- args]    build and run a main package of the project here
   goforge build [pkg]            check that a package compiles
+  goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
   goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
   goforge modules tidy           add missing and drop unused requirements
@@ -73,6 +76,9 @@ func run(args []string) int {
 	case (len(args) == 1 || len(args) == 2) && args[0] == "build":
 		res, err := runner.Build(ctx, runner.Config{Dir: ".", Package: arg(1, "")}, "", printOutput)
 		return exitCode(ctx, res, err)
+
+	case len(args) >= 1 && args[0] == "test":
+		return runTests(ctx, args[1:])
 
 	case len(args) >= 2 && args[0] == "modules":
 		toStderr := func(l process.Line) { fmt.Fprintln(os.Stderr, l.Text) }
@@ -282,6 +288,56 @@ func showLog(dir string, n int) int {
 		if e.Error != "" {
 			fmt.Printf("    %s\n", e.Error)
 		}
+	}
+	return 0
+}
+
+func runTests(ctx context.Context, args []string) int {
+	cfg := gotest.Config{Dir: "."}
+	asJSON := false
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-json":
+			asJSON = true
+		case args[i] == "-race":
+			cfg.Race = true
+		case args[i] == "-run" && i+1 < len(args):
+			i++
+			cfg.Run = args[i]
+		case strings.HasPrefix(args[i], "-"):
+			return fail(fmt.Errorf("test: unknown flag %s", args[i]))
+		default:
+			cfg.Packages = append(cfg.Packages, args[i])
+		}
+	}
+	var onTest func(gotest.Test)
+	if !asJSON {
+		onTest = func(t gotest.Test) {
+			if t.Status == gotest.Fail {
+				fmt.Printf("FAIL  %s  %s\n%s", t.Package, t.Name, t.Output)
+			}
+		}
+	}
+	report, err := gotest.Run(ctx, cfg, onTest)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 130
+		}
+		return fail(err)
+	}
+	if asJSON {
+		printJSON(report)
+	} else {
+		if report.BuildOutput != "" {
+			fmt.Print(report.BuildOutput)
+		}
+		for _, p := range report.Packages {
+			fmt.Printf("%-4s  %s  (%d tests, %.2fs)\n", p.Status, p.Path, len(p.Tests), p.Seconds)
+		}
+		fmt.Println(report.Summary())
+	}
+	if !report.OK() {
+		return 1
 	}
 	return 0
 }

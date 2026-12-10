@@ -333,6 +333,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 	want := map[string]bool{
 		"project_inspect": true, "module_list": true, // read-only
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
+		"test_run": false,
 	}
 	for _, tool := range res.Tools {
 		readOnly, known := want[tool.Name]
@@ -507,5 +508,52 @@ func TestConfirmationWorksOnOlderProtocol(t *testing.T) {
 	h = connectWith(t, root, decline, nil, old)
 	if res := h.call(t, "app_run", nil, nil); !res.IsError || ran(root) {
 		t.Fatalf("decline: isError=%v ran=%v", res.IsError, ran(root))
+	}
+}
+
+func TestTestRunNeedsExecuteAndReportsFailures(t *testing.T) {
+	root := program(t, "")
+	src := "package main\n\nimport \"testing\"\n\nfunc TestGood(t *testing.T) {}\n\nfunc TestBad(t *testing.T) {\n\tt.Error(\"nope\")\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "main_test.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := connect(t, root)
+	// Build permission is not enough: tests run project code.
+	h.store.Set(h.root, permissions.Build, permissions.Allow)
+	if res := h.call(t, "test_run", nil, nil); !res.IsError {
+		t.Fatal("test_run ran without the execute permission")
+	}
+
+	h.store.Set(h.root, permissions.Execute, permissions.Allow)
+	var out struct {
+		OK             bool
+		Passed, Failed int
+		Summary        string
+		Failures       []struct {
+			Name, File, Output string
+			Line               int
+		}
+	}
+	if res := h.call(t, "test_run", nil, &out); res.IsError {
+		t.Fatalf("a failing test must be a normal result: %s", resultText(res))
+	}
+	if out.OK || out.Passed != 1 || out.Failed != 1 || len(out.Failures) != 1 {
+		t.Fatalf("result = %+v", out)
+	}
+	f := out.Failures[0]
+	if f.Name != "TestBad" || f.Line != 8 || f.File != filepath.Join(h.root, "main_test.go") || !strings.Contains(f.Output, "nope") {
+		t.Errorf("failure = %+v", f)
+	}
+	if e := h.lastEntry(t); e.Status != "failed" || e.Tool != "test_run" {
+		t.Errorf("audit entry = %+v", e)
+	}
+
+	var one struct{ Passed, Failed int }
+	h.call(t, "test_run", map[string]any{"run": "^TestGood$"}, &one)
+	if one.Passed != 1 || one.Failed != 0 {
+		t.Errorf("filtered run = %+v", one)
+	}
+	if res := h.call(t, "test_run", map[string]any{"package": "../outside"}, nil); !res.IsError {
+		t.Error("a package outside the workspace was accepted")
 	}
 }
