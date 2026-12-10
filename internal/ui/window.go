@@ -46,6 +46,7 @@ func Run(path string) int {
 		}
 	}
 
+	installLogFilter()
 	start := time.Now()
 	app := gtk.NewApplication("org.tibras.goforge", gio.ApplicationNonUnique)
 	app.ConnectActivate(func() {
