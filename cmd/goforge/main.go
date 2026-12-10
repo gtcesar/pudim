@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"goforge/internal/mcp"
+	"goforge/internal/modules"
 	"goforge/internal/process"
 	"goforge/internal/runner"
 	"goforge/internal/ui"
@@ -26,6 +27,9 @@ Usage:
   goforge open <path>            open a project directory, or a file in its project
   goforge run [pkg] [-- args]    build and run a main package of the project here
   goforge build [pkg]            check that a package compiles
+  goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
+  goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
+  goforge modules tidy           add missing and drop unused requirements
   goforge project inspect [dir]  describe the Go project in dir (JSON)
   goforge mcp serve [dir]        serve MCP over stdio, confined to dir
   goforge version
@@ -64,17 +68,39 @@ func run(args []string) int {
 		res, err := runner.Build(ctx, runner.Config{Dir: ".", Package: arg(1, "")}, "", printOutput)
 		return exitCode(ctx, res, err)
 
+	case len(args) >= 2 && args[0] == "modules":
+		toStderr := func(l process.Line) { fmt.Fprintln(os.Stderr, l.Text) }
+		switch {
+		case args[1] == "list" && (len(args) == 2 || len(args) == 3 && args[2] == "-u"):
+			list := modules.List
+			if len(args) == 3 {
+				list = modules.Updates
+			}
+			mods, err := list(ctx, ".")
+			if err != nil {
+				return fail(err)
+			}
+			return printJSON(mods)
+		case args[1] == "get" && len(args) == 3:
+			res, err := modules.Get(ctx, ".", args[2], toStderr)
+			if err != nil {
+				return fail(err)
+			}
+			return res.ExitCode
+		case args[1] == "tidy" && len(args) == 2:
+			res, err := modules.Tidy(ctx, ".", toStderr)
+			if err != nil {
+				return fail(err)
+			}
+			return res.ExitCode
+		}
+
 	case len(args) >= 2 && len(args) <= 3 && args[0] == "project" && args[1] == "inspect":
 		p, err := workspace.Inspect(ctx, arg(2, "."))
 		if err != nil {
 			return fail(err)
 		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(p); err != nil {
-			return fail(err)
-		}
-		return 0
+		return printJSON(p)
 
 	case len(args) >= 2 && len(args) <= 3 && args[0] == "mcp" && args[1] == "serve":
 		srv, err := mcp.NewServer(arg(2, "."), version)
@@ -98,6 +124,15 @@ func run(args []string) int {
 
 	fmt.Fprint(os.Stderr, usage)
 	return 2
+}
+
+func printJSON(v any) int {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return fail(err)
+	}
+	return 0
 }
 
 func fail(err error) int {

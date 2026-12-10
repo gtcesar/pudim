@@ -81,6 +81,8 @@ type window struct {
 	notebook *gtk.Notebook
 	docs     []*document
 	run      *runPanel
+	modules  *modulesPanel
+	sidebar  *gtk.Stack
 
 	client      *lsp.Client
 	lspStarting bool
@@ -103,12 +105,33 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.notebook.SetShowBorder(false)
 
 	w.tree = newFileTree(root, w.openFile)
-	w.tree.widget.SetSizeRequest(180, -1)
+
+	// The sidebar switches between tools; each page other than the file
+	// tree loads its data only when first shown.
+	w.modules = newModulesPanel(w)
+	w.sidebar = gtk.NewStack()
+	w.sidebar.SetVExpand(true)
+	w.sidebar.AddTitled(w.tree.widget, "files", "Files")
+	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
+	w.sidebar.NotifyProperty("visible-child", func() {
+		if w.sidebar.VisibleChildName() == "modules" {
+			w.modules.shown()
+		}
+	})
+	switcher := gtk.NewStackSwitcher()
+	switcher.SetStack(w.sidebar)
+	switcher.SetMarginTop(6)
+	switcher.SetMarginStart(6)
+	switcher.SetMarginEnd(6)
+	side := gtk.NewBox(gtk.OrientationVertical, 0)
+	side.SetSizeRequest(220, -1)
+	side.Append(switcher)
+	side.Append(w.sidebar)
 
 	paned := gtk.NewPaned(gtk.OrientationHorizontal)
-	paned.SetStartChild(w.tree.widget)
+	paned.SetStartChild(side)
 	paned.SetEndChild(w.notebook)
-	paned.SetPosition(260)
+	paned.SetPosition(280)
 	paned.SetResizeStartChild(false)
 	paned.SetShrinkStartChild(false)
 	paned.SetShrinkEndChild(false)
@@ -332,6 +355,22 @@ func (w *window) save(d *document) bool {
 		d.client.DidSave(d.path)
 	}
 	return true
+}
+
+// reloadIfUnmodified re-reads an open document after a tool rewrote its file
+// on disk. A document with unsaved edits is left alone: the user's text wins
+// until they decide otherwise.
+func (w *window) reloadIfUnmodified(path string) {
+	d := w.find(path)
+	if d == nil || d.buf.Modified() {
+		return
+	}
+	text, err := workspace.ReadTextFile(path)
+	if err != nil {
+		return
+	}
+	d.replaceText(text)
+	d.buf.SetModified(false)
 }
 
 // closeDoc closes a tab, asking first if it has unsaved changes.

@@ -19,9 +19,11 @@ Early development. What exists today:
   list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
+- a Modules sidebar page: dependencies with versions, available updates,
+  add, update, remove and `go mod tidy`; also `goforge modules` on the CLI
 - `goforge project inspect`, describing a Go project as JSON
 - `goforge mcp serve`, an MCP server over stdio confined to one workspace,
-  with one tool (`project_inspect`)
+  with read-only tools (`project_inspect`, `module_list`)
 
 Developed on macOS ARM64. Linux and Windows are planned and untested.
 See [docs/architecture.md](docs/architecture.md) for the design and the

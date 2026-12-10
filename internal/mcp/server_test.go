@@ -176,3 +176,55 @@ func TestProjectInspectReportsNonGoDirectoryAsToolError(t *testing.T) {
 		t.Fatalf("isError=%v: %s", res.IsError, resultText(res))
 	}
 }
+
+func TestModuleList(t *testing.T) {
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOWORK", "off")
+	base := t.TempDir()
+	root := filepath.Join(base, "app")
+	goModule(t, filepath.Join(base, "lib"), "example.test/lib")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gomod := "module example.test/app\n\ngo 1.21\n\nrequire example.test/lib v0.0.0\n\nreplace example.test/lib => ../lib\n"
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	session := connect(t, root)
+
+	res, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: "module_list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("tool error: %s", resultText(res))
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	var got struct {
+		Modules []struct {
+			Path, Version, Replace string
+			Main                   bool
+		}
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Modules) != 2 || !got.Modules[0].Main || got.Modules[0].Path != "example.test/app" {
+		t.Fatalf("modules = %+v, want the main module first of two", got.Modules)
+	}
+	if lib := got.Modules[1]; lib.Path != "example.test/lib" || lib.Version != "v0.0.0" || lib.Replace != "../lib" {
+		t.Errorf("dependency = %+v", lib)
+	}
+
+	// The replace target lies outside the workspace; listing it is fine,
+	// but asking to inspect that directory must still be refused.
+	res, err = session.CallTool(context.Background(), &sdk.CallToolParams{
+		Name: "module_list", Arguments: map[string]any{"dir": "../lib"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError || !strings.Contains(resultText(res), "outside the authorized workspace") {
+		t.Fatalf("want a refusal, got isError=%v: %s", res.IsError, resultText(res))
+	}
+}

@@ -90,7 +90,9 @@ func selfTest(w *window) {
 				say("tabs=%d after trying to open a binary file", w.notebook.NPages())
 				os.Remove(bin)
 			}
-			selfTestEditing(w, say, fail, func() { selfTestRun(w, say, fail) })
+			selfTestEditing(w, say, fail, func() {
+				selfTestModules(w, say, fail, func() { selfTestRun(w, say, fail) })
+			})
 			return false
 		})
 		return false
@@ -255,6 +257,47 @@ func selfTestEditing(w *window, say, fail func(string, ...any), then func()) {
 						then()
 					})
 				})
+			})
+		})
+	})
+}
+
+// selfTestModules exercises the Modules page. It expects go.mod to carry
+// "replace example.test/lib => ../lib" with no require line for it, and the
+// environment to forbid network access, so go get resolves locally.
+func selfTestModules(w *window, say, fail func(string, ...any), then func()) {
+	m := w.modules
+	settled := func() bool { return m.loaded && !m.loading && !w.run.running() }
+	has := func(path string) bool {
+		for _, mod := range m.mods {
+			if mod.Path == path {
+				return true
+			}
+		}
+		return false
+	}
+	goMod := filepath.Join(w.root, "go.mod")
+	w.openFile(goMod)
+	tab := w.find(goMod)
+
+	say("modules loaded before the page is shown=%v", m.loaded)
+	w.sidebar.SetVisibleChildName("modules")
+	waitFor("module list", 60000, settled, fail, func() {
+		say("modules page: rows=%d status=%q", len(m.mods), m.status.Text())
+
+		m.entry.SetText("example.test/lib")
+		m.add()
+		waitFor("go get", 120000, settled, fail, func() {
+			say("after add: has lib=%v rows=%d entry=%q go.mod tab updated=%v tab modified=%v",
+				has("example.test/lib"), len(m.mods), m.entry.Text(),
+				strings.Contains(tab.text(), "example.test/lib v"), tab.buf.Modified())
+
+			// Nothing imports lib, so tidy must drop the requirement.
+			m.tidy()
+			waitFor("go mod tidy", 120000, settled, fail, func() {
+				say("after tidy: has lib=%v rows=%d status=%q", has("example.test/lib"), len(m.mods), m.status.Text())
+				w.sidebar.SetVisibleChildName("files")
+				then()
 			})
 		})
 	})

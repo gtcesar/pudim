@@ -68,6 +68,17 @@ func (c *Client) DidClose(path string) error {
 	})
 }
 
+// DidChangeWatchedFiles tells the server that files changed on disk outside
+// the editor, such as go.mod after "go get". Without it the server keeps
+// working from what it last read.
+func (c *Client) DidChangeWatchedFiles(paths ...string) error {
+	changes := make([]map[string]any, len(paths))
+	for i, p := range paths {
+		changes[i] = map[string]any{"uri": FileURI(p), "type": 2} // 2 = changed
+	}
+	return c.Notify("workspace/didChangeWatchedFiles", map[string]any{"changes": changes})
+}
+
 // Completion asks for the proposals at pos.
 func (c *Client) Completion(ctx context.Context, path string, pos Position) ([]CompletionItem, error) {
 	var raw json.RawMessage

@@ -216,6 +216,63 @@ func (p *runPanel) start(run bool) {
 	}()
 }
 
+// runJob runs a one-off command, such as go get, with its output in the
+// Output tab and Stop available, the same as a build. after, if not nil,
+// runs on the main thread when the command has ended, however it ended. It
+// reports false, and does nothing, when something is already running.
+func (p *runPanel) runJob(label string, job func(context.Context, func(process.Line)) (process.Result, error), after func()) bool {
+	if p.running() {
+		p.status.SetText("Busy: wait for the current command or stop it")
+		return false
+	}
+	p.clear()
+	p.bottom.SetCurrentPage(0)
+	p.status.SetText(label + "…")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
+	done := make(chan struct{})
+	p.done = done
+	p.setRunning(true)
+
+	go func() {
+		defer close(done)
+		// The go command reports progress on stderr; show it as tool
+		// output, not as an error stream.
+		res, err := job(ctx, func(l process.Line) {
+			p.enqueue(runner.Output{Stage: runner.StageBuild, Line: l})
+		})
+		glib.IdleAdd(func() {
+			p.flush()
+			p.cancel = nil
+			p.done = nil
+			p.setRunning(false)
+
+			var msg string
+			switch {
+			case errors.Is(err, context.Canceled):
+				msg = "Stopped"
+			case err != nil:
+				msg = "Failed: " + err.Error()
+			case res.ExitCode != 0:
+				msg = fmt.Sprintf("%s failed (exit code %d)", label, res.ExitCode)
+			default:
+				msg = label + " done"
+			}
+			p.status.SetText(msg)
+			p.appendLine(msg, "info")
+			p.trimAndScroll()
+			if selfTesting {
+				fmt.Fprintf(os.Stdout, "selftest: job finished: %s\n", msg)
+			}
+			if after != nil {
+				after()
+			}
+		})
+	}()
+	return true
+}
+
 // stop cancels the build or run in progress. The buttons change when the
 // process has actually gone, in finish.
 func (p *runPanel) stop() {

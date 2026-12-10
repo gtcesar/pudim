@@ -3,11 +3,12 @@
 ## Shape
 
 ```
-cmd/goforge        one binary: `open`, `run`, `build`, `project inspect`, `mcp serve`
+cmd/goforge        one binary: `open`, `run`, `build`, `modules`, `project inspect`, `mcp serve`
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runner    build and run main packages; parse compiler diagnostics
+internal/modules   dependencies through go list -m, go get and go mod tidy
 internal/workspace questions about a Go project, answered by the go command
 internal/process   external commands: streaming output, cancellation, tree kill
 ```
@@ -123,6 +124,28 @@ flags), several programs at once, Restart, stdin for the running program, and
 exposing run and build over MCP. That last one waits for the permission
 model: letting an agent execute project code is exactly what the confirmation
 rules are for.
+
+## Dependencies
+
+`internal/modules` reads the build list with `go list -m -json all` and
+changes it only through `go get` and `go mod tidy`; nothing edits `go.mod`
+directly. Listing is offline. Checking for updates is a separate, explicit
+action because it contacts the module proxy for every dependency.
+
+A module argument reaches a command line, so `modules.CheckSpec` accepts only
+characters valid in a module path or version and refuses a leading dash, and
+`go get` is invoked with `--` before it.
+
+The sidebar page loads its list the first time it is shown. After a command
+that rewrites `go.mod`, the list is reloaded, an open and unmodified tab on
+the file is refreshed, and gopls is told the files changed.
+
+Only `module_list` is exposed over MCP. Adding, updating and removing
+dependencies download and run third-party code paths, so they wait for the
+permission model like run and build.
+
+Not built yet: the dependency graph, `go mod why`, vulnerability audit with
+govulncheck, licences, and previewing the go.mod diff before an update.
 
 ## MCP
 

@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"goforge/internal/modules"
 	"goforge/internal/workspace"
 )
 
@@ -48,6 +49,13 @@ func NewServer(root, version string) (*Server, error) {
 			"the Go toolchain that would build it, and the relevant go env values.",
 		Annotations: &sdk.ToolAnnotations{Title: "Inspect Go project", ReadOnlyHint: true, IdempotentHint: true},
 	}, s.projectInspect)
+	sdk.AddTool(s.sdk, &sdk.Tool{
+		Name: "module_list",
+		Description: "List the Go modules the project depends on, with versions, whether each is a direct " +
+			"or indirect dependency, and any replace directive. With updates=true it also reports newer " +
+			"versions and retractions, which contacts the module proxy and is slower.",
+		Annotations: &sdk.ToolAnnotations{Title: "List Go module dependencies", ReadOnlyHint: true, IdempotentHint: true},
+	}, s.moduleList)
 	return s, nil
 }
 
@@ -92,4 +100,29 @@ func (s *Server) projectInspect(ctx context.Context, _ *sdk.CallToolRequest, in 
 		return nil, nil, err
 	}
 	return nil, p, nil
+}
+
+type moduleListInput struct {
+	Dir     string `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Updates bool   `json:"updates,omitempty" jsonschema:"also check the module proxy for newer versions and retractions"`
+}
+
+type moduleListOutput struct {
+	Modules []modules.Module `json:"modules"`
+}
+
+func (s *Server) moduleList(ctx context.Context, _ *sdk.CallToolRequest, in moduleListInput) (*sdk.CallToolResult, *moduleListOutput, error) {
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	list := modules.List
+	if in.Updates {
+		list = modules.Updates
+	}
+	mods, err := list(ctx, dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, &moduleListOutput{Modules: mods}, nil
 }
