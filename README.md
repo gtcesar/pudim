@@ -1,15 +1,122 @@
-# Pudim
+<p align="center">
+  <img src="assets/icons/pudim-app-icon.png" width="128" alt="Pudim icon">
+</p>
+<p align="center">
+  <img src="assets/branding/pudim-wordmark-light.png" width="300" alt="Pudim">
+</p>
+<p align="center">
+  <b>Native Go IDE</b> · Built in Go. Built for Go.<br>
+  A TIBRAS open source project · MIT
+</p>
 
-**Built in Go. Built for Go.**
+![The Pudim splash screen](assets/branding/pudim-splash.png)
 
-A lightweight, native, open-source IDE built exclusively for Go developers.
-A TIBRAS Open Source Project. Free forever, MIT licensed.
-<https://github.com/gtcesar/pudim>
+Pudim is a lightweight, native desktop IDE made for one language: Go. It
+is written in Go with GTK4, starts fast, and leans on the official Go
+tools (`go`, `gopls`, `dlv`) instead of reimplementing them. There is no
+Electron, no web view, no account, no telemetry, and it works offline.
 
-Pudim is a native desktop IDE dedicated exclusively to the Go language,
-built with Go and GTK4. The GUI, the CLI and the built-in MCP server all sit
-on the same internal services, so AI agents can configure and operate the IDE
-the same way a person does.
+Everything the window can do, the command line and a built-in MCP server
+can do too, because all three sit on the same code. An AI agent such as
+Claude or Codex can inspect a project, run its tests or stop at a
+breakpoint through the IDE, under permissions you set per project.
+
+> **Status: early development, version 0.1.** Pudim is developed and tested
+> on macOS (Apple Silicon). Linux and Windows are planned and
+> have not been tried yet. Expect rough edges.
+
+## What it does
+
+**Edit**
+- Tabs, a project tree with file actions, and Go syntax highlighting with
+  a choice of themes
+- `gopls` built in: completion, live errors and a Problems list, hover
+  documentation, signature help, go to definition, find references, rename
+- Quick fixes and rewrites at the cursor (Alt+Enter)
+- Organize imports and `gofmt` on save
+- Outline, code folding, comment and duplicate lines
+- Find in the file, search and replace across the project, and a go-to
+  prompt (⌘P) for files and symbols
+- Marks in the margin for lines changed since the last commit
+
+**Run, test, debug**
+- Run, Stop and Build from the toolbar, with live output and clickable
+  compiler errors
+- Run configurations: arguments, working directory and environment per
+  program. Environment values stay on your machine, out of Git
+- A Tests tab that runs `go test`, lists the results and opens the
+  failing line
+- A debugger on Delve: breakpoints in the margin, step, call stack,
+  variables, evaluate
+- A real terminal in the bottom panel (your shell, with a TTY)
+
+**Git**
+- Changed files, diff, stage, unstage, commit, branches and history
+- Fetch, pull (fast-forward only) and push (never forced, asks first)
+
+**Go tooling**
+- A Modules page: dependencies, available updates, add, update, remove,
+  `go mod tidy`
+- An Environment tab and `pudim doctor`: which Go is in use and which of
+  `gopls`, `dlv` and `govulncheck` are installed
+
+**For AI agents**
+- `pudim mcp serve`: an MCP server over stdio, confined to one project,
+  with eighteen tools
+- Permissions per project and per kind of action (read, build, execute,
+  dependencies): allow, ask or deny, enforced in the server
+- An audit log of every call. No tool runs arbitrary commands, and
+  credentials are never exposed to a client
+
+**From the command line**
+- The same features as commands with JSON output: `pudim run`, `build`,
+  `test`, `debug`, `search`, `symbols`, `references`, `rename`, `git`,
+  `modules`, `project inspect`. Run `pudim` with no arguments for the list
+
+Not there yet: multiple cursors, merge and conflict handling, installers,
+and an API client (in progress). See
+[docs/architecture.md](docs/architecture.md) for the design.
+
+## Building (macOS)
+
+You need Go, and the GTK libraries from Homebrew:
+
+```bash
+brew install pkgconf gtk4 gtksourceview5 libadwaita gobject-introspection vte3
+go install golang.org/x/tools/gopls@latest
+go install github.com/go-delve/delve/cmd/dlv@latest   # optional, for debugging
+```
+
+```bash
+git clone https://github.com/gtcesar/pudim.git
+cd pudim
+go build -o bin/pudim ./cmd/pudim
+```
+
+The first build compiles the GTK bindings and takes about a minute.
+`vte3` is only for the terminal; build with `-tags novte` to do without.
+
+```bash
+bin/pudim open .            # a project folder, or a file inside one
+bin/pudim doctor            # what Go and which tools Pudim found
+bin/pudim test ./...
+bin/pudim mcp serve .       # the MCP server for this project
+```
+
+Known limitation: started from a terminal like this, the window has the
+system's generic icon; the Pudim icon comes with a packaged application,
+and there is no installer yet.
+
+## Using it with an AI agent
+
+Point an MCP client at the server, for example in Claude Code:
+
+```bash
+claude mcp add pudim -- /path/to/bin/pudim mcp serve /path/to/your/project
+```
+
+By default reading is allowed and everything else asks. See and change
+that with `pudim mcp permissions`, or in the MCP tab of the window.
 
 ## Name
 
@@ -34,75 +141,6 @@ both folders exist the new one wins and the old one is left where it is.
 In a Git repository that committed `.goforge/run.json`, the rename shows
 up as a change to commit. An MCP client configured to launch `goforge`
 has to be pointed at `pudim` by hand.
-
-## Status
-
-Early development. What exists today:
-
-- a project window: file tree and tabbed editor with Go syntax highlighting
-- `gopls` in the editor: autocomplete, live error underlines and a Problems
-  list, organize imports and gofmt on save, go to definition (F12)
-- Run, Stop and Build from the toolbar, with live output and clickable
-  compiler errors; the same from the CLI with `pudim run` and `pudim build`
-- one window layout on every system: a rail that switches the sidebar, a
-  header with search and Run / Build / Test, named editor tabs, a Go panel
-  on the right, and dividers you can drag; icons are embedded (Lucide)
-- marks in the editor margin for lines added, changed or deleted since the
-  last commit
-- quick fixes and rewrites from gopls at the cursor (Alt+Enter), also as
-  `pudim actions`
-- the window reopens as it was left: tabs, cursors, sidebar page, size
-- replace: in the file from the find bar, and across the project from the
-  Search page (asks first) or with `pudim replace`
-- an Outline page for the file in front, and a go-to prompt (Cmd/Ctrl+P)
-  that opens files by name and declarations by symbol; `pudim files`,
-  `pudim symbols` and the MCP tools `find_files` and `go_symbols`
-- an Environment tab and `pudim doctor`: which Go is in use, which of
-  gopls, dlv and govulncheck are installed, and installing them on request
-- find references (Shift+F12) and rename symbol (F2) through gopls, also as
-  `pudim references` / `pudim rename` and the MCP tool `go_references`
-- run configurations: arguments, environment and working directory per
-  program, saved in `.pudim/run.json` with environment values kept in
-  `.pudim/local/`, out of version control
-- a Git page: changed files, diff, stage, unstage, commit, discard (asks
-  first), branches and history (no push or pull yet); `pudim git status|diff` and read-only MCP tools
-- file tree actions: new file, new folder, rename, move to trash; the
-  tree and open tabs catch up with the disk when the window regains focus
-- find in file (Ctrl/Cmd+F) and project-wide search (Ctrl/Cmd+Shift+F);
-  also `pudim search` and the MCP tool `search_text`
-- a Tests tab that runs `go test`, lists results and opens the failing
-  line; also `pudim test` and the MCP tool `test_run`
-- code folding from the gutter or with Ctrl/Cmd+period
-- hover documentation from gopls, Ctrl/Cmd+click to go to a definition,
-  and a choice of editor themes that is remembered
-- a Modules sidebar page: dependencies with versions, available updates,
-  add, update, remove and `go mod tidy`; also `pudim modules` on the CLI
-- `pudim project inspect`, describing a Go project as JSON
-- `pudim mcp serve`, an MCP server over stdio confined to one workspace,
-  with eighteen tools behind per-project permissions (read, build, execute,
-  dependencies: allow, ask or deny) and an audit log of every call; see
-  `pudim mcp permissions` and the MCP tab
-
-Developed on macOS ARM64. Linux and Windows are planned and untested.
-See [docs/architecture.md](docs/architecture.md) for the design and the
-measured results of the technology validation.
-
-## Building (macOS)
-
-```bash
-brew install pkgconf gtk4 gtksourceview5 libadwaita gobject-introspection
-go install golang.org/x/tools/gopls@latest
-go build -o bin/pudim ./cmd/pudim
-```
-
-The first build compiles the GTK bindings and takes about a minute.
-
-```bash
-bin/pudim open .            # or a file inside a project
-bin/pudim run ./cmd/pudim -- version
-bin/pudim project inspect
-bin/pudim mcp serve .
-```
 
 ## Opening files and projects
 
@@ -253,12 +291,14 @@ running process, no conditional breakpoints, no list of goroutines.
 
 ## Versioning
 
-Pudim has had no release yet. Builds report `0.1.0-dev+<commit>`, with
-`.dirty` when the tree had uncommitted changes; the commit comes from what
-the go command records in the binary, not from a number typed by hand.
-`0.x` means the IDE is still changing shape; `0.1.0` will be the first
-tagged release, and `1.0.0` is for when the debugger and the daily editing
-flow are complete and stable. `pudim version` prints it.
+`v0.1.0` is the first tag. `0.x` means the IDE is still changing shape;
+`1.0.0` is for when the daily editing flow is complete and stable on the
+three systems. A build made from a tag is given its number at build time
+(`-ldflags "-X main.version=0.1.0"`); any other build reports the
+version it is heading to with `-dev+<commit>`, and `.dirty` when the tree
+had uncommitted changes. The commit comes from what the go command
+records in the binary, not from a number typed by hand. `pudim version`
+prints it.
 
 ## License
 
