@@ -255,8 +255,8 @@ The download button in the API client's bar, `pudim api import` and
 |---|---|---|
 | curl | a command, pasted or piped in | a shell script, one command per request |
 | Postman | collections v2.0 and v2.1, environments | a v2.1 collection and one environment file each |
-| OpenAPI | OpenAPI 3 and Swagger 2, in JSON | OpenAPI 3.0 |
-| Insomnia | export format 4, in JSON | export format 4 |
+| OpenAPI | OpenAPI 3 and Swagger 2, JSON or YAML | OpenAPI 3.0, in JSON |
+| Insomnia | export formats 4 (JSON) and 5 (YAML) | export format 4 |
 | Bruno | the collection's folder | a folder |
 | Pudim | one JSON file | one JSON file, with everything |
 
@@ -287,8 +287,7 @@ switched off), a body built from the schema, and the first success the
 description promises as the check. Writing one describes only what the
 saved requests show.
 
-Not read yet: YAML (OpenAPI and Insomnia 5 are often YAML; convert to
-JSON first), and references from an OpenAPI file to other files.
+Not read: references from an OpenAPI file to other files.
 
 ### Agents and the API client
 

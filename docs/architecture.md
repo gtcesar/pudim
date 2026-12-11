@@ -834,9 +834,11 @@ continued lines) because the command is pasted text, not something to
 hand to a shell. OpenAPI bodies are built from schemas with a depth
 limit and a guard for schemas that contain themselves.
 
-YAML is not read: it needs a parser the module does not have, and adding
-a dependency is the user's call. `Detect` says so instead of failing on
-the first character.
+YAML is turned into JSON before any reader sees it (`fromYAML`, with
+`go.yaml.in/yaml/v3`, the one dependency of this package), so each
+format has one reader whatever it was written in. Insomnia 5, which is
+nested where format 4 is a flat list, is rewritten as format 4 for the
+same reason.
 
 Over MCP, `api_export` is in read (it returns the files and writes
 none) and `api_import` in network; it takes a path through

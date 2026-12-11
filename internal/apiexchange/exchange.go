@@ -132,6 +132,14 @@ func Read(path, format string) (*Bundle, error) {
 // Parse reads a collection from the content of a file.
 func Parse(data []byte, format string) (*Bundle, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	// OpenAPI and Insomnia files are as often YAML as JSON.
+	if text := bytes.TrimSpace(data); len(text) > 0 && text[0] != '{' && !isCurl(string(text)) && format != Curl {
+		converted, err := fromYAML(data)
+		if err != nil {
+			return nil, err
+		}
+		data = converted
+	}
 	if format == "" {
 		var err error
 		if format, err = Detect(data); err != nil {
@@ -175,10 +183,11 @@ func Detect(data []byte) (string, error) {
 		return Curl, nil
 	}
 	if text[0] != '{' {
-		if yamlKey.Match(text) {
-			return "", errors.New("apiexchange: this file is YAML, which is not read yet; export it as JSON")
+		converted, err := fromYAML(text)
+		if err != nil {
+			return "", err
 		}
-		return "", errors.New("apiexchange: the file is neither JSON nor a curl command")
+		text = converted
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(text, &top); err != nil {
@@ -190,16 +199,14 @@ func Detect(data []byte) (string, error) {
 		return Pudim, nil
 	case has("openapi"), has("swagger"):
 		return OpenAPI, nil
-	case has("__export_format"), has("resources") && has("_type"):
+	case has("__export_format"), has("resources") && has("_type"), isInsomnia5(top):
 		return Insomnia, nil
 	case has("info") && has("item"), has("values") && has("name"):
 		return Postman, nil
 	}
 	return "", errors.New("apiexchange: the file is JSON but not a collection of a format known here " +
-		"(Postman v2, OpenAPI 3 or Swagger 2, Insomnia v4, or Pudim's own)")
+		"(Postman v2, OpenAPI 3 or Swagger 2, Insomnia 4 or 5, or Pudim's own)")
 }
-
-var yamlKey = regexp.MustCompile(`(?m)^(openapi|swagger|type|_type|info|paths)\s*:`)
 
 // ---- names and variables
 

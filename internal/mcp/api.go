@@ -147,7 +147,7 @@ func (s *Server) registerAPITools(readOnly func(string) *sdk.ToolAnnotations) {
 	register(s, &sdk.Tool{
 		Name: "api_import",
 		Description: "Read a collection another tool wrote into the API client: a Postman collection or environment " +
-			"(v2), an OpenAPI 3 or Swagger 2 description (JSON), an Insomnia export (v4, JSON), a Bruno folder, a " +
+			"(v2), an OpenAPI 3 or Swagger 2 description (JSON or YAML), an Insomnia export (4 or 5), a Bruno folder, a " +
 			"collection exported by Pudim, or a curl command. Give 'path' (a file or folder in the project) or " +
 			"'text' (the content itself, such as a curl command). A collection that exists is not replaced: use " +
 			"'merge' to add to it. Environment values that look like credentials are stored as secrets. Returns " +

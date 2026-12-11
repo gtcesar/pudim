@@ -71,14 +71,24 @@ var (
 )
 
 func parseInsomnia(data []byte) (*Bundle, error) {
+	var top map[string]json.RawMessage
+	scripts := 0
+	if json.Unmarshal(data, &top) == nil && isInsomnia5(top) {
+		var err error
+		if data, scripts, err = insomnia5(data); err != nil {
+			return nil, err
+		}
+	}
 	var in insExport
 	if err := json.Unmarshal(data, &in); err != nil {
 		return nil, fmt.Errorf("apiexchange: %v", err)
 	}
 	if in.Type != "export" || len(in.Resources) == 0 {
-		return nil, fmt.Errorf("apiexchange: this is not an Insomnia export (format 4, JSON)")
+		return nil, fmt.Errorf("apiexchange: this is not an Insomnia export (format 4 or 5)")
 	}
 	b := &Bundle{Variables: map[string]string{}}
+	b.counted(scripts, "one request has scripts, which were left out: Pudim runs no scripts",
+		"%d requests have scripts, which were left out: Pudim runs no scripts")
 	byID := map[string]*insResource{}
 	children := map[string][]*insResource{}
 	for i := range in.Resources {

@@ -345,8 +345,128 @@ func TestOpenAPI(t *testing.T) {
 		t.Errorf("swagger 2: %+v %+v", b, r.Body)
 	}
 
-	if _, err := Parse([]byte("openapi: 3.0.0\ninfo:\n  title: x\n"), ""); err == nil || !strings.Contains(err.Error(), "YAML") {
-		t.Errorf("YAML: %v", err)
+}
+
+func TestYAML(t *testing.T) {
+	b, err := Parse([]byte(`openapi: 3.0.3
+info:
+  title: Yaml shop
+  version: 2026-01-01
+servers:
+  - url: https://shop.test
+x-shared: &paging
+  name: page
+  in: query
+  schema: {type: integer, default: 1}
+paths:
+  /items/{id}:
+    get:
+      summary: Show an item
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - *paging
+      responses:
+        200:
+          description: ok
+        "404": {description: no}
+    put:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                since: {type: string, example: 2026-03-04}
+                on: {type: boolean, default: true}
+      responses:
+        204: {description: done}
+`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Name != "Yaml shop" || len(b.Requests) != 2 || b.Variables["base"] != "https://shop.test" {
+		t.Fatalf("%+v", b)
+	}
+	get := b.Requests[0].Request
+	if get.Name != "Show an item" || get.URL != "{{base}}/items/{{id}}" || get.Params[0].Name != "page" || get.Params[0].Value != "1" ||
+		len(get.Tests) != 1 || get.Tests[0].Value != "200" {
+		t.Errorf("get %+v", get)
+	}
+	if put := b.Requests[1].Request; strings.Join(strings.Fields(put.Body.Text), "") != `{"on":true,"since":"2026-03-04"}` || put.Tests[0].Value != "204" {
+		t.Errorf("put %+v %s", put, put.Body.Text)
+	}
+
+	b, err = Parse([]byte(`type: collection.insomnia.rest/5.0
+name: Five
+meta:
+  id: wrk_1
+  description: The fifth.
+collection:
+  - name: Group
+    meta: {id: fld_1, sortKey: -2}
+    children:
+      - url: "{{ _.base }}/b"
+        name: Second
+        meta: {id: req_2, sortKey: -1}
+        method: GET
+      - url: "{{ _.base }}/a"
+        name: First
+        meta: {id: req_1, sortKey: -5}
+        method: POST
+        body:
+          mimeType: application/json
+          text: |-
+            {"a": "{{ _.term }}"}
+        headers:
+          - {name: Content-Type, value: application/json}
+        parameters:
+          - {name: q, value: x, disabled: true}
+        authentication: {type: bearer, token: "{{ _.token }}"}
+        scripts:
+          afterResponse: console.log(1)
+  - name: Empty
+    meta: {id: fld_2, sortKey: -1}
+  - url: grpc.test:443
+    name: Stream
+    meta: {id: greq_1}
+environments:
+  name: Base Environment
+  data: {base: "http://localhost:3000"}
+  subEnvironments:
+    - name: Staging
+      data: {term: x, token: tok-five-8855}
+`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Name != "Five" || b.Doc != "The fifth." || len(b.Requests) != 2 || len(b.Folders) != 2 || b.Variables["base"] != "http://localhost:3000" {
+		t.Fatalf("%+v", b)
+	}
+	first := b.Requests[0].Request
+	if first.Name != "First" || first.URL != "{{base}}/a" || first.Body.Text != `{"a": "{{term}}"}` || first.Auth.Token != "{{token}}" ||
+		len(first.Headers) != 0 || !first.Params[0].Disabled || b.Requests[0].Folder[0] != "Group" {
+		t.Errorf("first %+v %+v", first, first.Body)
+	}
+	if len(b.Environments) != 1 || b.Environments[0].Name != "Staging" || b.Environments[0].Variables["token"] != "tok-five-8855" {
+		t.Errorf("environments %+v", b.Environments)
+	}
+	notes := strings.Join(b.Notes, "\n")
+	for _, want := range []string{"one request has scripts", "not a request"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("no note about %q in:\n%s", want, notes)
+		}
+	}
+
+	for name, bad := range map[string]string{
+		"a list":          "- a\n- b\n",
+		"plain text":      "hello there",
+		"broken YAML":     "a: [1, 2\nb: {",
+		"another thing":   "kind: Deployment\nmetadata:\n  name: x\n",
+		"a bomb of alias": "a: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e]\ng: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f]\nh: [*g,*g,*g,*g,*g,*g,*g,*g,*g]\n",
+	} {
+		if _, err := Parse([]byte(bad), ""); err == nil {
+			t.Errorf("%s was read as a collection", name)
+		}
 	}
 }
 
