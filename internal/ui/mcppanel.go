@@ -49,7 +49,7 @@ func newMCPPanel(w *window) *mcpPanel {
 		pair.Append(drop)
 		rules.Append(pair)
 	}
-	rules.Append(iconButton("view-refresh-symbolic", "Reload permissions and activity", m.reload))
+	rules.Append(iconButton("refresh-cw", "Reload permissions and activity", m.reload))
 	m.status = gtk.NewLabel("")
 	m.status.SetXAlign(0)
 	m.status.SetHExpand(true)

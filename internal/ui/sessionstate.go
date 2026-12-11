@@ -20,6 +20,10 @@ func (w *window) sessionState() session.State {
 		Height:       w.win.Height(),
 		SidebarWidth: w.sidePane.Position(),
 		EditorHeight: w.split.Position(),
+		ToolsHidden:  !w.tools.widget.Visible(),
+	}
+	if width := w.tools.widget.Width(); width > 0 {
+		st.ToolsWidth = width
 	}
 	// Tabs can be dragged: record them in the order shown.
 	docs := append([]*document{}, w.docs...)
@@ -65,6 +69,17 @@ func (w *window) restoreLayout(st session.State) {
 	}
 	if st.EditorHeight > 0 {
 		w.split.SetPosition(st.EditorHeight)
+	}
+	width, tools := 1280, defaultToolsWidth
+	if st.Width > 0 {
+		width = st.Width
+	}
+	if st.ToolsWidth > 0 {
+		tools = st.ToolsWidth
+	}
+	w.placeTools(width, tools)
+	if st.ToolsHidden {
+		w.toolsToggle.SetActive(false)
 	}
 	if sidebarPages[st.Sidebar] {
 		w.sidebar.SetVisibleChildName(st.Sidebar)

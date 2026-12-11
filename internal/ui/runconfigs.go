@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -37,6 +38,11 @@ func (p *runPanel) rebuildEntries() {
 	labels := make([]string, len(p.entries))
 	for i, e := range p.entries {
 		labels[i] = e.label
+		// "." is how Go names the package at the project's root, which
+		// tells a reader nothing: show the folder it is.
+		if e.config == nil && e.pkg == "." {
+			labels[i] = filepath.Base(p.w.root)
+		}
 	}
 	p.pkgDrop.SetModel(gtk.NewStringList(labels))
 	p.selectEntry(previous)

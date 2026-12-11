@@ -48,9 +48,9 @@ func newOutlinePanel(w *window) *outlinePanel {
 	scroll.SetVExpand(true)
 	scroll.SetChild(o.list)
 	o.widget = gtk.NewBox(gtk.OrientationVertical, 6)
-	o.widget.SetMarginTop(6)
-	o.widget.SetMarginStart(6)
-	o.widget.SetMarginEnd(6)
+	o.widget.SetMarginTop(2)
+	o.widget.SetMarginStart(12)
+	o.widget.SetMarginEnd(8)
 	o.widget.Append(o.status)
 	o.widget.Append(scroll)
 	return o

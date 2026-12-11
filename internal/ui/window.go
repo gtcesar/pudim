@@ -12,7 +12,6 @@ import (
 	"time"
 
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -104,6 +103,16 @@ type window struct {
 	actionCount int
 	findBar     *findBar
 	sidebar     *gtk.Stack
+	// sideTitle names the sidebar page shown; rail holds the buttons
+	// that choose it, by page name.
+	sideTitle *gtk.Label
+	rail      map[string]*gtk.ToggleButton
+	// centre shows the welcome page or the editor tabs.
+	centre    *gtk.Stack
+	tools     *toolPanel
+	toolsPane *gtk.Paned
+	// toolsToggle is the header button that shows or hides the panel.
+	toolsToggle *gtk.ToggleButton
 	// sidePane divides sidebar and editor, split the editor and the
 	// bottom panel; their positions are part of the session.
 	sidePane *gtk.Paned
@@ -136,8 +145,15 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.theme = settings.DefaultTheme
 	if path, err := settings.Path(); err == nil {
 		w.settingsPath = path
-		w.theme = settings.Load(path).EditorTheme
+		stored, chosen := settings.Stored(path)
+		w.theme = stored.EditorTheme
+		// Until the user picks a theme, follow the system's appearance.
+		// The self-test needs the same theme every time.
+		if !chosen && !selfTesting && !systemPrefersDark() {
+			w.theme = lightTheme
+		}
 	}
+	installStyle()
 	w.setTheme(w.theme, false)
 
 	w.notebook = gtk.NewNotebook()
@@ -164,6 +180,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.sidebar.AddTitled(w.outline.widget, "outline", "Outline")
 	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
 	w.sidebar.NotifyProperty("visible-child", func() {
+		w.showSidePage()
 		switch w.sidebar.VisibleChildName() {
 		case "modules":
 			w.modules.shown()
@@ -173,31 +190,41 @@ func newWindow(app *gtk.Application, root string) *window {
 			w.outline.refresh()
 		}
 	})
-	switcher := gtk.NewStackSwitcher()
-	switcher.SetStack(w.sidebar)
-	// The theme gives every switcher button a 100 px minimum, which with
-	// five pages would force the sidebar to more than half the window.
-	switcher.AddCSSClass("goforge-side-switcher")
-	css := gtk.NewCSSProvider()
-	css.LoadFromString(".goforge-side-switcher button { min-width: 0; padding-left: 7px; padding-right: 7px; font-size: 0.92em; }")
-	gtk.StyleContextAddProviderForDisplay(gdk.DisplayGetDefault(), css, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-	switcher.SetMarginTop(6)
-	switcher.SetMarginStart(6)
-	switcher.SetMarginEnd(6)
+	w.sideTitle = gtk.NewLabel("")
+	w.sideTitle.SetXAlign(0)
+	w.sideTitle.AddCSSClass("goforge-side-title")
 	side := gtk.NewBox(gtk.OrientationVertical, 0)
-	side.SetSizeRequest(220, -1)
-	side.Append(switcher)
+	side.SetSizeRequest(200, -1)
+	side.Append(w.sideTitle)
 	side.Append(w.sidebar)
+	rail := w.newRail()
 
-	paned := gtk.NewPaned(gtk.OrientationHorizontal)
-	paned.SetStartChild(side)
+	// With no file open the editor area says what can be done, instead
+	// of being an empty rectangle.
 	w.findBar = newFindBar(w)
 	w.notebook.SetVExpand(true)
 	editor := gtk.NewBox(gtk.OrientationVertical, 0)
 	editor.Append(w.findBar.widget)
 	editor.Append(w.notebook)
-	paned.SetEndChild(editor)
-	paned.SetPosition(280)
+	w.centre = gtk.NewStack()
+	w.centre.AddNamed(w.newWelcome(), "welcome")
+	w.centre.AddNamed(editor, "editor")
+	showCentre := func() {
+		name := "welcome"
+		if w.notebook.NPages() > 0 {
+			name = "editor"
+		}
+		w.centre.SetVisibleChildName(name)
+	}
+	w.notebook.ConnectPageAdded(func(gtk.Widgetter, uint) { showCentre() })
+	w.notebook.ConnectPageRemoved(func(gtk.Widgetter, uint) { showCentre() })
+
+	// Every divider is wide enough to see and grab.
+	paned := gtk.NewPaned(gtk.OrientationHorizontal)
+	paned.SetWideHandle(true)
+	paned.SetStartChild(side)
+	paned.SetEndChild(w.centre)
+	paned.SetPosition(250)
 	paned.SetResizeStartChild(false)
 	paned.SetShrinkStartChild(false)
 	paned.SetShrinkEndChild(false)
@@ -208,32 +235,58 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.win.SetDefaultSize(1280, 800)
 
 	w.run = newRunPanel(w)
-	w.run.bottom.AppendPage(w.git.diffPage, gtk.NewLabel("Diff"))
+	w.run.bottom.AppendPage(w.git.diffPage, tabLabel("file-diff", gtk.NewLabel("Diff")))
 	w.refs = newRefsPanel(w)
-	w.run.bottom.AppendPage(w.refs.widget, gtk.NewLabel("References"))
+	w.run.bottom.AppendPage(w.refs.widget, tabLabel("link", gtk.NewLabel("References")))
+	w.tools = newToolPanel(w)
 	w.env = newEnvPanel(w)
-	w.run.bottom.AppendPage(w.env.widget, gtk.NewLabel("Environment"))
+	w.run.bottom.AppendPage(w.env.widget, tabLabel("wrench", gtk.NewLabel("Environment")))
 	w.run.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
 		if page == envPage {
 			w.env.shown()
 		}
 	})
 	split := gtk.NewPaned(gtk.OrientationVertical)
+	split.SetWideHandle(true)
 	split.SetStartChild(paned)
 	split.SetEndChild(w.run.bottom)
-	split.SetPosition(560)
+	split.SetPosition(520)
 	split.SetResizeEndChild(false)
 	split.SetShrinkStartChild(false)
 	split.SetShrinkEndChild(false)
 	w.split = split
 	split.SetVExpand(true)
 
+	// The Go summary sits on the right and keeps its width when the
+	// window is resized.
+	w.toolsPane = gtk.NewPaned(gtk.OrientationHorizontal)
+	w.toolsPane.SetWideHandle(true)
+	w.toolsPane.SetStartChild(split)
+	w.toolsPane.SetEndChild(w.tools.widget)
+	w.toolsPane.SetResizeEndChild(false)
+	w.toolsPane.SetShrinkStartChild(false)
+	w.toolsPane.SetShrinkEndChild(false)
+	w.toolsPane.SetHExpand(true)
+	w.placeTools(1280, defaultToolsWidth)
+
+	body := gtk.NewBox(gtk.OrientationHorizontal, 0)
+	body.Append(rail)
+	body.Append(gtk.NewSeparator(gtk.OrientationVertical))
+	body.Append(w.toolsPane)
+	body.SetVExpand(true)
+
 	content := gtk.NewBox(gtk.OrientationVertical, 0)
-	w.run.toolbar.Append(w.newThemePicker())
-	content.Append(w.run.toolbar)
+	content.Append(body)
 	content.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-	content.Append(split)
+	content.Append(w.run.statusBar)
 	w.win.SetChild(content)
+	w.win.SetTitlebar(w.newHeader())
+	w.showSidePage()
+	// The summary needs the same facts as the Environment tab.
+	glib.IdleAdd(func() {
+		w.env.shown()
+		w.tools.loadModule()
+	})
 
 	w.addAction("save", func() {
 		if d := w.current(); d != nil {

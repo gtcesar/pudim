@@ -186,6 +186,43 @@ diagnostics a fix depends on. Not offered over MCP, which writes no source.
 Known limitations: no light-bulb hint that actions exist at a place, and
 the menu is opened by keyboard only.
 
+## Window layout
+
+The window is a header, a body and a status line.
+
+- **Header**: project name, a button that opens the go-to prompt, the run
+  target with Run / Stop / Build / Test, a settings menu (editor theme) and
+  the toggle for the right-hand panel. It is the window's title bar, so
+  there is no second, system-drawn bar above it.
+- **Rail**: one button per sidebar page (Project, Search, Git, Outline,
+  Modules). The sidebar itself is a stack; the rail and the page title
+  follow it however a page came to be shown.
+- **Centre**: the editor tabs, or a welcome page listing the main
+  shortcuts while no file is open. A tab shows the file's icon and name;
+  the label is given the name's width, since an ellipsizing label on its
+  own asks for none and the tab showed only "…".
+- **Right panel**: a summary of the Go side (SDK, module, GOROOT and
+  GOPATH, tools). It shows what the Environment tab and the Modules page
+  already know and links to them; it can be hidden.
+- **Bottom**: the tool tabs, each with an icon.
+
+Three dividers (sidebar, bottom, right panel) are wide enough to see and
+drag, and their positions are part of the session.
+
+Icons are Lucide's (ISC licence, `internal/ui/icons/LICENSE`), embedded in
+the binary. Icon names from the desktop theme are not used for the
+interface: which exist varies by system, and on macOS several were drawn
+as broken images. Lucide icons are outlines in `currentColor`, which GTK's
+symbolic recolouring does not handle, so `icons.go` writes the colour into
+the SVG and redraws every icon in use when the window turns light or dark.
+`style.go` holds the one stylesheet that decides spacing and type sizes.
+
+On a first run the theme follows the system's light or dark appearance;
+after that it is whatever the user picked.
+
+Not there, because nothing exists behind them yet: a terminal, a debugger,
+switching Go versions and build targets.
+
 ## Session
 
 `internal/session` remembers, per project, which files were open and

@@ -76,9 +76,9 @@ func newSearchPanel(w *window) *searchPanel {
 	scroll.SetChild(s.list)
 
 	s.widget = gtk.NewBox(gtk.OrientationVertical, 6)
-	s.widget.SetMarginTop(6)
-	s.widget.SetMarginStart(6)
-	s.widget.SetMarginEnd(6)
+	s.widget.SetMarginTop(2)
+	s.widget.SetMarginStart(12)
+	s.widget.SetMarginEnd(8)
 	s.widget.Append(s.entry)
 	s.widget.Append(options)
 	s.widget.Append(replaceRow)

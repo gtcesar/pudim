@@ -41,7 +41,7 @@ func newEnvPanel(w *window) *envPanel {
 	p.goInfo.SetHExpand(true)
 	top := gtk.NewBox(gtk.OrientationHorizontal, 6)
 	top.Append(p.goInfo)
-	top.Append(iconButton("view-refresh-symbolic", "Check again", p.load))
+	top.Append(iconButton("refresh-cw", "Check again", p.load))
 
 	p.status = gtk.NewLabel("")
 	p.status.SetXAlign(0)
@@ -93,6 +93,7 @@ func (p *envPanel) load() {
 
 func (p *envPanel) show(env toolchain.Env, err error, tools []toolchain.Status) {
 	p.env, p.tools = env, tools
+	p.w.tools.update(env, err, tools)
 	if err != nil {
 		p.goInfo.SetText(strings.TrimPrefix(err.Error(), "toolchain: "))
 	} else {

@@ -44,8 +44,8 @@ func newFindBar(w *window) *findBar {
 	f.widget.SetMarginEnd(8)
 	f.widget.Append(f.entry)
 	f.widget.Append(f.count)
-	f.widget.Append(iconButton("go-up-symbolic", "Previous match (Shift+Enter)", func() { f.step(false) }))
-	f.widget.Append(iconButton("go-down-symbolic", "Next match (Enter)", func() { f.step(true) }))
+	f.widget.Append(iconButton("arrow-up", "Previous match (Shift+Enter)", func() { f.step(false) }))
+	f.widget.Append(iconButton("arrow-down", "Next match (Enter)", func() { f.step(true) }))
 	f.replace = gtk.NewEntry()
 	f.replace.SetPlaceholderText("Replace with")
 	f.replace.SetHExpand(true)
@@ -59,7 +59,7 @@ func newFindBar(w *window) *findBar {
 	f.widget.Append(f.replace)
 	f.widget.Append(one)
 	f.widget.Append(all)
-	f.widget.Append(iconButton("window-close-symbolic", "Close (Esc)", f.hide))
+	f.widget.Append(iconButton("x", "Close (Esc)", f.hide))
 	f.widget.SetVisible(false)
 	return f
 }

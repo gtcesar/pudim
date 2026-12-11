@@ -66,9 +66,9 @@ func newGitPanel(w *window) *gitPanel {
 	g.branch.AddCSSClass("heading")
 	top := gtk.NewBox(gtk.OrientationHorizontal, 4)
 	top.Append(g.branch)
-	g.branchBtn = iconButton("pan-down-symbolic", "Switch branch or create one", g.showBranches)
+	g.branchBtn = iconButton("chevron-down", "Switch branch or create one", g.showBranches)
 	top.Append(g.branchBtn)
-	top.Append(iconButton("view-refresh-symbolic", "Reload", g.load))
+	top.Append(iconButton("refresh-cw", "Reload", g.load))
 
 	g.message = gtk.NewTextView()
 	g.message.SetWrapMode(gtk.WrapWordChar)
@@ -102,6 +102,7 @@ func newGitPanel(w *window) *gitPanel {
 	g.status.AddCSSClass("dim-label")
 
 	g.list = gtk.NewListBox()
+	g.list.AddCSSClass("goforge-list")
 	g.list.SetSelectionMode(gtk.SelectionSingle)
 	g.list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(g.rows) && !g.rows[i].header {
@@ -109,6 +110,7 @@ func newGitPanel(w *window) *gitPanel {
 		}
 	})
 	g.history = gtk.NewListBox()
+	g.history.AddCSSClass("goforge-list")
 	g.history.SetSelectionMode(gtk.SelectionSingle)
 	g.history.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(g.commits) {
@@ -129,9 +131,9 @@ func newGitPanel(w *window) *gitPanel {
 	scroll.SetChild(lists)
 
 	g.widget = gtk.NewBox(gtk.OrientationVertical, 6)
-	g.widget.SetMarginTop(6)
-	g.widget.SetMarginStart(6)
-	g.widget.SetMarginEnd(6)
+	g.widget.SetMarginTop(2)
+	g.widget.SetMarginStart(12)
+	g.widget.SetMarginEnd(8)
 	g.widget.Append(top)
 	g.widget.Append(msgFrame)
 	g.widget.Append(buttons)
@@ -284,15 +286,15 @@ func (g *gitPanel) fileRow(r gitRow) gtk.Widgetter {
 	row.Append(name)
 	// Only what Git can put back: a tracked file's unstaged change.
 	if !r.staged && !r.file.Untracked && !r.file.Conflict {
-		undo := iconButton("edit-undo-symbolic", "Discard this change…", func() { g.discard(r.file.Path) })
+		undo := iconButton("undo-2", "Discard this change…", func() { g.discard(r.file.Path) })
 		undo.SetHasFrame(false)
 		row.Append(undo)
 	}
 	var btn *gtk.Button
 	if r.staged {
-		btn = iconButton("list-remove-symbolic", "Unstage", func() { g.unstage(r.file.Path) })
+		btn = iconButton("minus", "Unstage", func() { g.unstage(r.file.Path) })
 	} else {
-		btn = iconButton("list-add-symbolic", "Stage", func() { g.stage(r.file.Path) })
+		btn = iconButton("plus", "Stage", func() { g.stage(r.file.Path) })
 	}
 	btn.SetHasFrame(false)
 	row.Append(btn)

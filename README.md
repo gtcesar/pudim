@@ -19,6 +19,9 @@ Early development. What exists today:
   list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
+- one window layout on every system: a rail that switches the sidebar, a
+  header with search and Run / Build / Test, named editor tabs, a Go panel
+  on the right, and dividers you can drag; icons are embedded (Lucide)
 - marks in the editor margin for lines added, changed or deleted since the
   last commit
 - quick fixes and rewrites from gopls at the cursor (Alt+Enter), also as

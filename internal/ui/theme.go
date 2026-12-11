@@ -53,9 +53,22 @@ func (w *window) setTheme(id string, remember bool) {
 		chrome = gtk.InterfaceColorSchemeDark
 	}
 	gtk.SettingsGetDefault().SetObjectProperty("gtk-interface-color-scheme", chrome)
+	setIconsDark(chrome == gtk.InterfaceColorSchemeDark)
 
 	if remember && w.settingsPath != "" {
 		// Failing to remember a colour scheme is not worth a dialog.
 		_ = settings.Save(w.settingsPath, settings.Settings{EditorTheme: id})
 	}
+}
+
+// lightTheme is what a first run uses on a system set to a light
+// appearance; settings.DefaultTheme is the dark counterpart.
+const lightTheme = "Adwaita"
+
+// systemPrefersDark reports the desktop's appearance as GTK sees it,
+// read before the window overrides it. Unknown counts as dark, which is
+// what the IDE used before it looked.
+func systemPrefersDark() bool {
+	scheme, ok := gtk.SettingsGetDefault().ObjectProperty("gtk-interface-color-scheme").(gtk.InterfaceColorScheme)
+	return !ok || scheme != gtk.InterfaceColorSchemeLight
 }

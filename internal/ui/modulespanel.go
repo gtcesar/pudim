@@ -37,15 +37,15 @@ func newModulesPanel(w *window) *modulesPanel {
 	m.entry.SetPlaceholderText("module/path[@version]")
 	m.entry.SetHExpand(true)
 	m.entry.ConnectActivate(m.add)
-	addBtn := iconButton("list-add-symbolic", "Add dependency (go get)", m.add)
+	addBtn := iconButton("plus", "Add dependency (go get)", m.add)
 	addRow := gtk.NewBox(gtk.OrientationHorizontal, 4)
 	addRow.Append(m.entry)
 	addRow.Append(addBtn)
 
 	actions := gtk.NewBox(gtk.OrientationHorizontal, 4)
-	actions.Append(iconButton("view-refresh-symbolic", "Reload the list", func() { m.load(false) }))
-	actions.Append(iconButton("software-update-available-symbolic", "Check for updates (uses the network)", func() { m.load(true) }))
-	actions.Append(iconButton("edit-clear-all-symbolic", "go mod tidy", m.tidy))
+	actions.Append(iconButton("refresh-cw", "Reload the list", func() { m.load(false) }))
+	actions.Append(iconButton("circle-arrow-up", "Check for updates (uses the network)", func() { m.load(true) }))
+	actions.Append(iconButton("eraser", "go mod tidy", m.tidy))
 	m.status = gtk.NewLabel("")
 	m.status.SetXAlign(0)
 	m.status.SetHExpand(true)
@@ -54,6 +54,7 @@ func newModulesPanel(w *window) *modulesPanel {
 	actions.Append(m.status)
 
 	m.list = gtk.NewListBox()
+	m.list.AddCSSClass("goforge-list")
 	m.list.SetSelectionMode(gtk.SelectionNone)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
@@ -61,9 +62,9 @@ func newModulesPanel(w *window) *modulesPanel {
 	scroll.SetChild(m.list)
 
 	m.widget = gtk.NewBox(gtk.OrientationVertical, 6)
-	m.widget.SetMarginTop(6)
-	m.widget.SetMarginStart(6)
-	m.widget.SetMarginEnd(6)
+	m.widget.SetMarginTop(2)
+	m.widget.SetMarginStart(12)
+	m.widget.SetMarginEnd(8)
 	m.widget.Append(addRow)
 	m.widget.Append(actions)
 	m.widget.Append(scroll)
@@ -177,7 +178,7 @@ func (m *modulesPanel) row(mod modules.Module) gtk.Widgetter {
 		row.Append(update)
 	}
 	if !mod.Main && !mod.Indirect {
-		remove := iconButton("user-trash-symbolic", "Remove this dependency", func() { m.remove(mod.Path) })
+		remove := iconButton("trash-2", "Remove this dependency", func() { m.remove(mod.Path) })
 		remove.SetHasFrame(false)
 		row.Append(remove)
 	}

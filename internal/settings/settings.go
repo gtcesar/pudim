@@ -29,16 +29,23 @@ func Path() (string, error) {
 // Load reads the settings at path. A missing or damaged file yields the
 // defaults: preferences are not worth refusing to start over.
 func Load(path string) Settings {
-	s := Settings{EditorTheme: DefaultTheme}
+	s, _ := Stored(path)
+	return s
+}
+
+// Stored is Load that also says whether the user has chosen a theme, so
+// a first run can follow the system's light or dark appearance instead.
+func Stored(path string) (s Settings, chosen bool) {
+	s = Settings{EditorTheme: DefaultTheme}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return s
+		return s, false
 	}
 	var read Settings
 	if json.Unmarshal(data, &read) == nil && read.EditorTheme != "" {
-		s.EditorTheme = read.EditorTheme
+		return read, true
 	}
-	return s
+	return s, false
 }
 
 // Save writes the settings to path, replacing the file in one step.

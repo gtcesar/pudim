@@ -18,7 +18,7 @@ type Entry struct {
 }
 
 // hidden names are never useful in a project tree.
-var hidden = map[string]bool{".git": true, ".DS_Store": true}
+var hidden = map[string]bool{".git": true, ".DS_Store": true, ".goforge": true}
 
 // ReadDir lists dir for a project tree: directories first, then files, each
 // group sorted case-insensitively. A symlink to a directory counts as a

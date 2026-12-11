@@ -46,7 +46,9 @@ func newFileTree(w *window) *fileTree {
 	factory := gtk.NewSignalListItemFactory()
 	factory.ConnectSetup(func(obj *coreglib.Object) {
 		row := gtk.NewBox(gtk.OrientationHorizontal, 6)
-		row.Append(gtk.NewImage())
+		img := gtk.NewImage()
+		img.SetPixelSize(16)
+		row.Append(img)
 		label := gtk.NewLabel("")
 		label.SetXAlign(0)
 		row.Append(label)
@@ -62,17 +64,17 @@ func newFileTree(w *window) *fileTree {
 		expander := item.Child().(*gtk.TreeExpander)
 		expander.SetListRow(treeRow)
 		row := expander.Child().(*gtk.Box)
-		icon := "text-x-generic-symbolic"
+		icon, tint := fileIcon(filepath.Base(path)), "dim"
 		if t.isDir[path] {
-			icon = "folder-symbolic"
+			icon, tint = "folder", "blue"
 		}
-		row.FirstChild().(*gtk.Image).SetFromIconName(icon)
+		setIcon(row.FirstChild().(*gtk.Image), icon, tint)
 		row.LastChild().(*gtk.Label).SetText(filepath.Base(path))
 	})
 
 	t.selection = gtk.NewSingleSelection(t.model)
 	view := gtk.NewListView(t.selection, &factory.ListItemFactory)
-	view.AddCSSClass("navigation-sidebar")
+	view.AddCSSClass("goforge-tree")
 	view.ConnectActivate(t.activate)
 
 	scroll := gtk.NewScrolledWindow()
@@ -81,14 +83,14 @@ func newFileTree(w *window) *fileTree {
 	scroll.SetChild(view)
 
 	bar := gtk.NewBox(gtk.OrientationHorizontal, 2)
-	bar.SetMarginTop(4)
-	bar.SetMarginStart(6)
+	bar.SetMarginStart(8)
+	bar.SetMarginBottom(2)
 	for _, b := range []*gtk.Button{
-		iconButton("document-new-symbolic", "New file", w.newFile),
-		iconButton("folder-new-symbolic", "New folder", w.newFolder),
-		iconButton("document-edit-symbolic", "Rename", w.renameSelected),
-		iconButton("user-trash-symbolic", "Move to trash", w.deleteSelected),
-		iconButton("view-refresh-symbolic", "Reload from disk", t.refreshAll),
+		iconButton("file-plus", "New file", w.newFile),
+		iconButton("folder-plus", "New folder", w.newFolder),
+		iconButton("pencil", "Rename", w.renameSelected),
+		iconButton("trash-2", "Move to trash", w.deleteSelected),
+		iconButton("refresh-cw", "Reload from disk", t.refreshAll),
 	} {
 		b.SetHasFrame(false)
 		bar.Append(b)

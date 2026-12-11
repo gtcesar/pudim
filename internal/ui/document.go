@@ -69,11 +69,13 @@ func newDocument(w *window, path, text string) *document {
 	d.name = gtk.NewLabel("")
 	d.name.SetEllipsize(pango.EllipsizeMiddle)
 	d.name.SetTooltipText(path)
-	closeBtn := gtk.NewButtonFromIconName("window-close-symbolic")
+	closeBtn := gtk.NewButton()
+	closeBtn.SetChild(newIcon("x", 12, "dim"))
 	closeBtn.SetHasFrame(false)
-	closeBtn.SetTooltipText("Close")
+	closeBtn.SetTooltipText("Close (⌘W)")
 	closeBtn.ConnectClicked(func() { w.closeDoc(d) })
-	d.tab = gtk.NewBox(gtk.OrientationHorizontal, 4)
+	d.tab = gtk.NewBox(gtk.OrientationHorizontal, 6)
+	d.tab.Append(newIcon(fileIcon(filepath.Base(path)), 14, "blue"))
 	d.tab.Append(d.name)
 	d.tab.Append(closeBtn)
 
@@ -109,7 +111,18 @@ func (d *document) title() string {
 	return filepath.Base(d.path)
 }
 
-func (d *document) updateTitle() { d.name.SetText(d.title()) }
+// maxTabChars is where a tab's name starts to be shortened.
+const maxTabChars = 30
+
+// updateTitle sets the tab's text. The label is told how wide the name
+// is: an ellipsizing label otherwise asks for no room at all, and the
+// notebook then shows nothing but the ellipsis.
+func (d *document) updateTitle() {
+	title := d.title()
+	d.name.SetText(title)
+	d.name.SetWidthChars(min(len([]rune(title)), maxTabChars))
+	d.name.SetMaxWidthChars(maxTabChars)
+}
 
 // attachLSP opens the document in gopls with its current text, which may
 // already differ from disk, and enables completion in its view.

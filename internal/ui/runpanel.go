@@ -31,16 +31,17 @@ const mcpPage = 2
 type runPanel struct {
 	w *window
 
-	toolbar  *gtk.Box
-	pkgDrop  *gtk.DropDown
-	pkgs     []string
-	configs  []runconfig.Config
-	entries  []runEntry
-	runBtn   *gtk.Button
-	stopBtn  *gtk.Button
-	buildBtn *gtk.Button
-	status   *gtk.Label
-	notice   *gtk.Label
+	toolbar   *gtk.Box
+	statusBar *gtk.Box
+	pkgDrop   *gtk.DropDown
+	pkgs      []string
+	configs   []runconfig.Config
+	entries   []runEntry
+	runBtn    *gtk.Button
+	stopBtn   *gtk.Button
+	buildBtn  *gtk.Button
+	status    *gtk.Label
+	notice    *gtk.Label
 
 	bottom      *gtk.Notebook
 	outView     *gtk.TextView
@@ -67,31 +68,31 @@ func newRunPanel(w *window) *runPanel {
 
 	p.pkgDrop = gtk.NewDropDownFromStrings(nil)
 	p.pkgDrop.SetTooltipText("What to run: a saved configuration or a main package")
-	p.runBtn = iconButton("media-playback-start-symbolic", "Run (⌘R)", func() { p.start(true) })
-	p.stopBtn = iconButton("media-playback-stop-symbolic", "Stop", p.stop)
-	p.buildBtn = iconButton("applications-engineering-symbolic", "Build (⌘B)", func() { p.start(false) })
+	p.runBtn = textButton("play", "green", "Run", "Run the program (⌘R)", func() { p.start(true) })
+	p.stopBtn = iconButton("square", "Stop the running program", p.stop)
+	p.buildBtn = textButton("hammer", "", "Build", "Build without running (⌘B)", func() { p.start(false) })
 	p.status = gtk.NewLabel("Looking for main packages…")
 	p.status.SetXAlign(0)
 	p.status.SetHExpand(true)
 	p.status.AddCSSClass("dim-label")
 
+	// toolbar holds the run controls and goes in the window's header;
+	// statusBar, along the bottom edge, says what the last run did.
 	p.toolbar = gtk.NewBox(gtk.OrientationHorizontal, 6)
-	p.toolbar.SetMarginTop(6)
-	p.toolbar.SetMarginBottom(6)
-	p.toolbar.SetMarginStart(8)
-	p.toolbar.SetMarginEnd(8)
+	p.statusBar = gtk.NewBox(gtk.OrientationHorizontal, 10)
+	p.statusBar.AddCSSClass("goforge-status")
 	p.toolbar.Append(p.pkgDrop)
-	p.toolbar.Append(iconButton("emblem-system-symbolic", "Edit run configuration: arguments, environment, working directory", p.editConfig))
+	p.toolbar.Append(iconButton("sliders-horizontal", "Edit run configuration: arguments, environment, working directory", p.editConfig))
 	p.toolbar.Append(p.runBtn)
 	p.toolbar.Append(p.stopBtn)
 	p.toolbar.Append(p.buildBtn)
-	p.toolbar.Append(p.status)
+	p.statusBar.Append(p.status)
 	p.notice = gtk.NewLabel("")
 	p.notice.AddCSSClass("warning")
 	p.notice.SetEllipsize(pango.EllipsizeEnd)
 	p.notice.SetSelectable(true)
 	p.notice.SetVisible(false)
-	p.toolbar.Append(p.notice)
+	p.statusBar.Append(p.notice)
 
 	p.outView = gtk.NewTextView()
 	p.outView.SetEditable(false)
@@ -121,13 +122,13 @@ func newRunPanel(w *window) *runPanel {
 
 	p.bottom = gtk.NewNotebook()
 	p.bottom.SetShowBorder(false)
-	p.bottom.AppendPage(outScroll, gtk.NewLabel("Output"))
+	p.bottom.AppendPage(outScroll, tabLabel("terminal", gtk.NewLabel("Output")))
 	p.problemTab = gtk.NewLabel("Problems")
-	p.bottom.AppendPage(problemScroll, p.problemTab)
+	p.bottom.AppendPage(problemScroll, tabLabel("triangle-alert", p.problemTab))
 	p.mcp = newMCPPanel(w)
-	p.bottom.AppendPage(p.mcp.widget, gtk.NewLabel("MCP"))
+	p.bottom.AppendPage(p.mcp.widget, tabLabel("plug", gtk.NewLabel("MCP")))
 	p.tests = newTestPanel(p)
-	p.bottom.AppendPage(p.tests.widget, p.tests.tab)
+	p.bottom.AppendPage(p.tests.widget, tabLabel("flask-conical", p.tests.tab))
 	p.toolbar.InsertChildAfter(p.tests.button, p.buildBtn)
 	p.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
 		if page == mcpPage {
@@ -140,13 +141,6 @@ func newRunPanel(w *window) *runPanel {
 	p.buildBtn.SetSensitive(false)
 	p.loadPackages()
 	return p
-}
-
-func iconButton(icon, tooltip string, clicked func()) *gtk.Button {
-	b := gtk.NewButtonFromIconName(icon)
-	b.SetTooltipText(tooltip)
-	b.ConnectClicked(clicked)
-	return b
 }
 
 // loadPackages finds the project's main packages off the main thread.
@@ -397,15 +391,15 @@ func (p *runPanel) showProblems(problems []problem) {
 		if err != nil {
 			rel = pr.File
 		}
-		icon := "dialog-error-symbolic"
+		icon, tint := "circle-x", "red"
 		if pr.Warning {
-			icon = "dialog-warning-symbolic"
+			icon, tint = "triangle-alert", "amber"
 		}
 		row := gtk.NewBox(gtk.OrientationHorizontal, 8)
 		row.SetMarginStart(8)
 		row.SetMarginTop(3)
 		row.SetMarginBottom(3)
-		row.Append(gtk.NewImageFromIconName(icon))
+		row.Append(newIcon(icon, 15, tint))
 		label := gtk.NewLabel(fmt.Sprintf("%s:%d  %s", rel, pr.Line, pr.Message))
 		label.SetXAlign(0)
 		label.SetEllipsize(pango.EllipsizeEnd)

@@ -38,6 +38,10 @@ type State struct {
 	// SidebarWidth and EditorHeight are the positions of the two dividers.
 	SidebarWidth int `json:"sidebarWidth,omitempty"`
 	EditorHeight int `json:"editorHeight,omitempty"`
+	// ToolsWidth is the width of the right-hand panel; ToolsHidden is
+	// set when the user has closed it.
+	ToolsWidth  int  `json:"toolsWidth,omitempty"`
+	ToolsHidden bool `json:"toolsHidden,omitempty"`
 }
 
 // MaxFiles bounds how many tabs are remembered.

@@ -45,7 +45,7 @@ func newTestPanel(p *runPanel) *testPanel {
 	t.widget = gtk.NewScrolledWindow()
 	t.widget.SetChild(t.list)
 	t.tab = gtk.NewLabel("Tests")
-	t.button = iconButton("emblem-ok-symbolic", "Run all tests (⌘T)", t.start)
+	t.button = textButton("flask-conical", "", "Test", "Run all tests (⌘T)", t.start)
 	return t
 }
 
@@ -125,18 +125,18 @@ func (t *testPanel) show(report gotest.Report) {
 	}
 
 	if report.BuildOutput != "" {
-		add("dialog-error-symbolic", "Compiler output", strings.TrimSpace(report.BuildOutput), gotest.Test{})
+		add("circle-x", "Compiler output", strings.TrimSpace(report.BuildOutput), gotest.Test{})
 	}
 	for _, f := range report.Failures() {
-		add("dialog-error-symbolic", shortPackage(f.Package)+"  "+f.Name, failureDetail(f), f)
+		add("circle-x", shortPackage(f.Package)+"  "+f.Name, failureDetail(f), f)
 	}
 	for _, pkg := range report.Packages {
 		for _, test := range pkg.Tests {
 			switch test.Status {
 			case gotest.Pass:
-				add("emblem-ok-symbolic", fmt.Sprintf("%s  %s  (%.2fs)", shortPackage(test.Package), test.Name, test.Seconds), "", test)
+				add("circle-check", fmt.Sprintf("%s  %s  (%.2fs)", shortPackage(test.Package), test.Name, test.Seconds), "", test)
 			case gotest.Skip:
-				add("media-skip-forward-symbolic", shortPackage(test.Package)+"  "+test.Name+"  skipped", "", test)
+				add("skip-forward", shortPackage(test.Package)+"  "+test.Name+"  skipped", "", test)
 			}
 		}
 	}
@@ -173,7 +173,7 @@ func shortPackage(path string) string {
 
 func testRow(icon, text, detail string) gtk.Widgetter {
 	head := gtk.NewBox(gtk.OrientationHorizontal, 8)
-	head.Append(gtk.NewImageFromIconName(icon))
+	head.Append(newIcon(icon, 15, map[string]string{"circle-x": "red", "circle-check": "green"}[icon]))
 	label := gtk.NewLabel(text)
 	label.SetXAlign(0)
 	label.SetEllipsize(pango.EllipsizeEnd)
