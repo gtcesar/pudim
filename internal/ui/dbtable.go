@@ -18,8 +18,8 @@ import (
 const dbPageRows = 200
 
 // dbTab is one open table or view: its rows a page at a time, what it is
-// made of, and the SQL that makes it. It reads; nothing here changes a
-// row yet.
+// made of, and the SQL that makes it. What it does to rows is in
+// dbedit.go.
 type dbTab struct {
 	p    *dbPanel
 	conn string
@@ -37,9 +37,32 @@ type dbTab struct {
 	where                                           *gtk.Label
 	spinner                                         *gtk.Spinner
 
+	// The filter being written, the filters in force, the pending
+	// changes' bar and a line for short messages.
+	filterCol, filterOp *gtk.DropDown
+	filterVal           *gtk.Entry
+	chips, pending      *gtk.Box
+	pendingText, note   *gtk.Label
+	addRow, delRows     *gtk.Button
+	// addTyped adds the filter being written.
+	addTyped func()
+
 	table  *database.Table
 	offset int
 	more   bool
+	// filters and order are what the rows are asked with.
+	filters []database.Filter
+	order   []database.Order
+	// rows is the page on screen as the server gave it.
+	rows *database.Page
+	// edits (by row of the page, then column), gone and added are the
+	// changes not applied yet.
+	edits map[int]map[string]database.Value
+	gone  map[int]bool
+	added []map[string]database.Value
+	// counted is the last count, until the filters change; applied is
+	// what the last apply did, said once the page is read again.
+	counted, applied string
 	// stop cancels what is being read.
 	stop context.CancelFunc
 }
@@ -72,6 +95,7 @@ func (p *dbPanel) openTable(n *dbNode) {
 
 func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, view bool) *dbTab {
 	t := &dbTab{p: p, conn: conn, ref: ref, se: se}
+	t.forget()
 	copyText := func(s string) { p.w.win.Clipboard().SetText(s) }
 
 	icon := "table"
@@ -108,7 +132,10 @@ func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, v
 	}
 	t.spinner = gtk.NewSpinner()
 	bar.Append(t.spinner)
-	refresh := iconButton("refresh-cw", "Read the table again", func() {
+	refresh := iconButton("refresh-cw", "Read the table again, stopping what is being read", func() {
+		if !t.settled() {
+			return
+		}
 		t.se.Refresh()
 		t.load()
 	})
@@ -116,22 +143,43 @@ func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, v
 	bar.Append(refresh)
 
 	t.data = newDataGrid(copyText)
+	t.data.onSort = t.sorted
+	t.data.canEdit = t.canEdit
+	t.data.onEdit = t.edited
+	t.data.onRefuse = func(why string) { t.say("Not edited: %s", why) }
+	t.data.onDelete = t.deleteRows
 	t.prev = gtk.NewButtonWithLabel("Previous")
-	t.prev.ConnectClicked(func() { t.readPage(max(t.offset-dbPageRows, 0)) })
+	t.prev.ConnectClicked(func() {
+		if t.settled() {
+			t.readPage(max(t.offset-dbPageRows, 0))
+		}
+	})
 	t.next = gtk.NewButtonWithLabel("Next")
-	t.next.ConnectClicked(func() { t.readPage(t.offset + dbPageRows) })
+	t.next.ConnectClicked(func() {
+		if t.settled() {
+			t.readPage(t.offset + dbPageRows)
+		}
+	})
 	t.where = gtk.NewLabel("")
 	t.where.AddCSSClass("dim-label")
 	t.where.SetXAlign(0)
-	t.where.SetHExpand(true)
 	t.where.SetSelectable(true)
-	pager := gtk.NewBox(gtk.OrientationHorizontal, 6)
+	t.note = gtk.NewLabel("")
+	t.note.SetXAlign(0)
+	t.note.SetHExpand(true)
+	t.note.SetEllipsize(pango.EllipsizeEnd)
+	pager := gtk.NewBox(gtk.OrientationHorizontal, 10)
 	pager.AddCSSClass("pudim-db-pager")
 	pager.Append(t.where)
+	pager.Append(t.note)
 	pager.Append(t.prev)
 	pager.Append(t.next)
 	dataPage := gtk.NewBox(gtk.OrientationVertical, 0)
+	dataPage.Append(t.newFilterBar())
+	dataPage.Append(t.chips)
+	dataPage.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	dataPage.Append(t.data.widget)
+	dataPage.Append(t.newPendingBar())
 	dataPage.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	dataPage.Append(pager)
 
@@ -197,6 +245,13 @@ func (t *dbTab) busy() context.Context {
 	return ctx
 }
 
+// idle is the end of a reading that left the page as it was.
+func (t *dbTab) idle() {
+	t.spinner.Stop()
+	t.prev.SetSensitive(t.offset > 0)
+	t.next.SetSensitive(t.more)
+}
+
 func (t *dbTab) cancel() {
 	if t.stop != nil {
 		t.stop()
@@ -229,6 +284,13 @@ func (t *dbTab) load() {
 			t.table = table
 			t.showStructure(table)
 			t.sql.SetText(ddl)
+			t.filterCol.SetModel(gtk.NewStringList(t.columnNames()))
+			why := t.locked()
+			t.addRow.SetSensitive(!se.Conn.ReadOnly && table.Kind == database.KindTable)
+			t.delRows.SetSensitive(why == "")
+			if why != "" {
+				t.say("Rows are not edited: %s", why)
+			}
 			t.readPage(0)
 		})
 	}()
@@ -237,23 +299,29 @@ func (t *dbTab) load() {
 // readPage reads the rows from offset on.
 func (t *dbTab) readPage(offset int) {
 	ctx := t.busy()
-	se, ref := t.se, t.ref
+	se, q := t.se, t.query(offset)
 	t.where.SetText("Reading…")
 	go func() {
-		page, err := se.Rows(ctx, ref, dbPageRows, offset)
+		page, err := se.Select(ctx, q)
 		glib.IdleAdd(func() {
 			if ctx.Err() != nil {
 				return
 			}
-			t.spinner.Stop()
 			if err != nil {
-				t.where.SetText(err.Error())
-				t.prev.SetSensitive(t.offset > 0)
-				t.next.SetSensitive(t.more)
+				t.idle()
+				t.where.SetText("Not read")
+				t.say("%v", err)
 				return
 			}
+			t.spinner.Stop()
 			t.offset, t.more = page.Offset, page.More
+			t.forget()
+			t.pending.SetVisible(false)
 			t.showPage(page)
+			if t.applied != "" {
+				t.say("%s", t.applied)
+				t.applied = ""
+			}
 		})
 	}()
 }
@@ -270,7 +338,8 @@ func numeric(declared string) bool {
 	return false
 }
 
-func (t *dbTab) showPage(page *database.Page) {
+// gridColumns is the headings of the page on screen.
+func (t *dbTab) gridColumns() []gridColumn {
 	declared, foreign := map[string]database.Column{}, map[string]bool{}
 	if t.table != nil {
 		for _, c := range t.table.Columns {
@@ -282,8 +351,8 @@ func (t *dbTab) showPage(page *database.Page) {
 			}
 		}
 	}
-	columns := make([]gridColumn, len(page.Columns))
-	for i, c := range page.Columns {
+	columns := make([]gridColumn, len(t.rows.Columns))
+	for i, c := range t.rows.Columns {
 		title := c.Name
 		switch {
 		case declared[c.Name].Primary > 0:
@@ -293,17 +362,12 @@ func (t *dbTab) showPage(page *database.Page) {
 		}
 		columns[i] = gridColumn{title: title, right: numeric(declared[c.Name].Type)}
 	}
-	rows := make([][]gridCell, len(page.Rows))
-	for i, r := range page.Rows {
-		row := make([]gridCell, len(r))
-		for j, c := range r {
-			row[j] = gridCell{text: c.Text, null: c.Null, dim: c.Binary}
-			if c.Cut {
-				row[j].text += "…"
-			}
-		}
-		rows[i] = row
-	}
+	return columns
+}
+
+func (t *dbTab) showPage(page *database.Page) {
+	t.rows = page
+	columns, rows := t.gridColumns(), t.gridRows()
 	t.data.set(columns, rows)
 	t.prev.SetSensitive(page.Offset > 0)
 	t.next.SetSensitive(page.More)
@@ -319,7 +383,7 @@ func (t *dbTab) showPage(page *database.Page) {
 		} else {
 			text += fmt.Sprintf(" of %d", page.Offset+len(rows))
 		}
-		if t.table != nil && t.table.PrimaryKey() == nil {
+		if t.table != nil && t.table.PrimaryKey() == nil && len(t.order) == 0 {
 			text += "  ·  no primary key: the order is the server's"
 		}
 		t.where.SetText(text)

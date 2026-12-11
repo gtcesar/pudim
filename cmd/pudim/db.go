@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -207,41 +208,96 @@ func runDB(ctx context.Context, args []string) (code int, ok bool) {
 			return se.Objects(ctx, db, schema)
 		})
 
-	case len(args) >= 3 && (args[0] == "describe" || args[0] == "ddl" || args[0] == "rows"):
-		// --limit and --offset belong to rows alone; what is left is -d
+	case len(args) >= 3 && (args[0] == "describe" || args[0] == "ddl" || args[0] == "rows" || args[0] == "count" || args[0] == "apply"):
+		// What only some of these take is read here; what is left is -d
 		// and -s, as everywhere.
-		limit, offset := 50, 0
+		q := database.Query{Limit: 50}
+		var yes, production bool
 		var rest []string
+		rows, filtered := args[0] == "rows", args[0] == "rows" || args[0] == "count"
 		for i := 3; i < len(args); i++ {
-			if args[0] == "rows" && (args[i] == "--limit" || args[i] == "--offset") && i+1 < len(args) {
+			switch a := args[i]; {
+			case rows && (a == "--limit" || a == "--offset") && i+1 < len(args):
 				n, err := strconv.Atoi(args[i+1])
 				if err != nil || n < 0 {
-					return fail(fmt.Errorf("%s wants a number, not %q", args[i], args[i+1])), true
+					return fail(fmt.Errorf("%s wants a number, not %q", a, args[i+1])), true
 				}
-				if args[i] == "--limit" {
-					limit = n
+				if a == "--limit" {
+					q.Limit = n
 				} else {
-					offset = n
+					q.Offset = n
 				}
 				i++
-				continue
+			case rows && a == "--order" && i+1 < len(args):
+				o := database.Order{Column: args[i+1]}
+				if name, ok := strings.CutSuffix(o.Column, ":desc"); ok {
+					o.Column, o.Desc = name, true
+				}
+				q.Order = append(q.Order, o)
+				i++
+			case filtered && a == "--where" && i+2 < len(args):
+				f := database.Filter{Column: args[i+1], Op: args[i+2]}
+				i += 2
+				if database.NeedsValue(f.Op) {
+					if i+1 >= len(args) {
+						return fail(fmt.Errorf("--where %s %s wants a value", f.Column, f.Op)), true
+					}
+					i++
+					f.Value = args[i]
+				}
+				q.Filters = append(q.Filters, f)
+			case args[0] == "apply" && a == "--yes":
+				yes = true
+			case args[0] == "apply" && a == "--production":
+				production = true
+			default:
+				rest = append(rest, a)
 			}
-			rest = append(rest, args[i])
 		}
 		db, schema, ok := flags(rest)
 		if !ok {
 			return 0, false
 		}
-		ref := database.Ref{Database: db, Schema: schema, Name: args[2]}
+		q.Ref = database.Ref{Database: db, Schema: schema, Name: args[2]}
+		var changes []database.Change
+		if args[0] == "apply" {
+			if err := json.NewDecoder(os.Stdin).Decode(&changes); err != nil {
+				return fail(fmt.Errorf("the changes are a JSON list on standard input: %w", err)), true
+			}
+		}
 		return with(args[1], func(se *database.Session) (any, error) {
 			switch args[0] {
 			case "ddl":
-				text, err := se.DDL(ctx, ref)
+				text, err := se.DDL(ctx, q.Ref)
 				return map[string]string{"sql": text}, err
 			case "rows":
-				return se.Rows(ctx, ref, limit, offset)
+				return se.Select(ctx, q)
+			case "count":
+				n, err := se.Count(ctx, q.Ref, q.Filters)
+				return map[string]int64{"rows": n}, err
+			case "apply":
+				// Without --yes this only says what would run. A
+				// connection to production wants to be told twice.
+				sql, err := se.Preview(ctx, q.Ref, changes)
+				if err != nil {
+					return nil, err
+				}
+				out := map[string]any{"sql": sql, "applied": false}
+				if !yes {
+					out["note"] = "nothing was changed: --yes applies this"
+					return out, nil
+				}
+				if se.Conn.Environment == database.Production && !production {
+					return nil, errors.New("this connection is production: add --production to change it")
+				}
+				done, err := se.Apply(ctx, q.Ref, changes)
+				if err != nil {
+					return nil, err
+				}
+				out["applied"], out["done"] = true, done
+				return out, nil
 			}
-			return se.Table(ctx, ref)
+			return se.Table(ctx, q.Ref)
 		})
 	}
 	return 0, false

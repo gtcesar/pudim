@@ -7,6 +7,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,6 +28,15 @@ type dialect interface {
 	// procedures and functions, and sequences, at all.
 	hasRoutines() bool
 	hasSequences() bool
+	// param is the n-th parameter of a statement, counted from one.
+	param(n int) string
+	// asText reads a column as text, for a search inside what it shows.
+	asText(column string) string
+	// like is the comparison a search uses; one that ignores case where
+	// the server has it.
+	like() string
+	// insertDefaults is the INSERT of a row with nothing given.
+	insertDefaults(table string) string
 	// readOnly is how the server is asked to refuse changes, in words
 	// for the user; "" when it cannot be asked.
 	readOnly() string
@@ -182,3 +192,38 @@ func (sqliteDialect) hasRoutines() bool     { return false }
 func (sqliteDialect) hasSequences() bool    { return false }
 func (sqlserverDialect) hasRoutines() bool  { return true }
 func (sqlserverDialect) hasSequences() bool { return true }
+
+func (mysqlDialect) param(int) string            { return "?" }
+func (mysqlDialect) asText(column string) string { return "CAST(" + column + " AS CHAR)" }
+
+// LIKE follows the column's collation, which on MySQL usually ignores
+// case already.
+func (mysqlDialect) like() string { return "LIKE" }
+func (mysqlDialect) insertDefaults(table string) string {
+	return "INSERT INTO " + table + " () VALUES ()"
+}
+
+func (postgresDialect) param(n int) string          { return "$" + strconv.Itoa(n) }
+func (postgresDialect) asText(column string) string { return column + "::text" }
+func (postgresDialect) like() string                { return "ILIKE" }
+func (postgresDialect) insertDefaults(table string) string {
+	return "INSERT INTO " + table + " DEFAULT VALUES"
+}
+
+func (sqliteDialect) param(int) string            { return "?" }
+func (sqliteDialect) asText(column string) string { return "CAST(" + column + " AS TEXT)" }
+
+// SQLite's LIKE ignores the case of ASCII letters only.
+func (sqliteDialect) like() string { return "LIKE" }
+func (sqliteDialect) insertDefaults(table string) string {
+	return "INSERT INTO " + table + " DEFAULT VALUES"
+}
+
+func (sqlserverDialect) param(n int) string { return "@p" + strconv.Itoa(n) }
+func (sqlserverDialect) asText(column string) string {
+	return "CAST(" + column + " AS NVARCHAR(MAX))"
+}
+func (sqlserverDialect) like() string { return "LIKE" }
+func (sqlserverDialect) insertDefaults(table string) string {
+	return "INSERT INTO " + table + " DEFAULT VALUES"
+}

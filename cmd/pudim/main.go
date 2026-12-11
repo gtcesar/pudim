@@ -110,7 +110,12 @@ Usage:
   {cmd} db schemas|tables|routines|sequences <id> [-d database] [-s schema]
   {cmd} db describe <id> <table> [-d database] [-s schema]
   {cmd} db ddl <id> <table> [-d database] [-s schema]      the SQL that makes it (JSON)
-  {cmd} db rows <id> <table> [--limit n] [--offset n] [-d database] [-s schema]   a page of its rows
+  {cmd} db rows <id> <table> [--limit n] [--offset n] [--order column[:desc]]... [--where column op [value]]...
+                                 a page of its rows; op is = != < <= > >= contains starts ends null notnull
+  {cmd} db count <id> <table> [--where column op [value]]...   how many rows (reads the table)
+  {cmd} db apply <id> <table> [--yes] [--production]   changes read from standard input as JSON:
+                                 [{"kind":"update|insert|delete","key":{"id":{"text":"3"}},"set":{"name":{"null":true}}}]
+                                 shows the SQL; --yes runs it, all or nothing; production wants --production too
                                columns, keys, indexes, constraints and triggers (JSON)
   {cmd} doctor                 show the Go installation and the tools the IDE uses
   {cmd} tools                  the same tools as JSON

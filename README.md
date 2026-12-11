@@ -409,10 +409,10 @@ returns transformed (encoded, hashed, cut) is not recognised.
 ## Databases
 
 Pudim is growing a database client of its own, for MySQL, MariaDB,
-PostgreSQL, SQLite and Microsoft SQL Server. Two stages of six are
-done: connections and reading what a server holds, and the explorer in
-the window. Editing data, the SQL editor and the MCP tools are the
-stages that follow ([docs/database.md](docs/database.md) keeps the
+PostgreSQL, SQLite and Microsoft SQL Server. Three stages of six are
+done: connections and reading what a server holds, the explorer in the
+window, and the data grid with filters, ordering and editing. The SQL
+editor and the MCP tools are the stages that follow ([docs/database.md](docs/database.md) keeps the
 list).
 
 In the window, **Data** in the rail opens the explorer: connections,
@@ -426,6 +426,27 @@ disconnects, reads again (F5) and imports the project's `.env`. A
 connection marked production is red, and stays labelled in every tab it
 opens.
 
+In a table's **Data** page the server does the work, a page at a time:
+
+- **Order** by clicking a heading (again for descending; more headings
+  for more columns).
+- **Filter** with the row above the grid: a column, a comparison, a
+  value, Enter. The magnifier filters by the value of the current cell.
+  Filters add up; each has an ✕.
+- **Count** counts the rows the filters keep, and only when clicked: on
+  a large table it reads all of it.
+- **Edit** a cell with a double click, Enter or F2; *Set NULL* is not
+  the same as an empty text. **Row** adds one, Delete marks the selected
+  rows. Nothing is sent yet: changed cells are amber, new rows green,
+  deleted rows struck through.
+- **Apply…** shows the SQL and sends all of it in one transaction, or
+  none of it. **Discard** forgets it. A connection marked production
+  asks for the table's name to be typed first.
+- A table is edited only if its rows can be told apart: by a primary
+  key, or a unique index over required columns. A view, a read-only
+  connection and a computed column are never edited, and the grid says
+  why.
+
 The same from the command line:
 
 ```bash
@@ -437,7 +458,17 @@ pudim db tables shop -s public
 pudim db describe shop orders
 pudim db ddl shop orders
 pudim db rows shop orders --limit 20 --offset 40
+pudim db rows shop orders --where total '>=' 100 --where note null --order total:desc
+pudim db count shop orders --where customer_id = 7
+pudim db apply shop orders < changes.json          # shows the SQL, changes nothing
+pudim db apply shop orders --yes < changes.json    # runs it, all or nothing
 ```
+
+`changes.json` is a list such as
+`[{"kind":"update","key":{"id":{"text":"3"}},"set":{"note":{"null":true}}},
+{"kind":"insert","set":{"customer_id":{"text":"7"}}},
+{"kind":"delete","key":{"id":{"text":"9"}}}]`. A connection marked
+production also wants `--production`.
 
 - **Where a connection is kept.** With the project, in
   `.pudim/db/connections.json`, which a team can commit; or with

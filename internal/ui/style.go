@@ -77,7 +77,17 @@ progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 2
 .pudim-env-staging { background-color: #d4a72c; color: #1f2328; }
 .pudim-env-development { background-color: alpha(#2da44e, 0.28); }
 columnview.pudim-grid > header > button { padding: 3px 8px; font-weight: 600; font-size: 0.92em; }
-columnview.pudim-grid > listview > row > cell { padding: 2px 8px; }
+columnview.pudim-grid > listview > row > cell { padding: 0; }
+columnview.pudim-grid > listview > row > cell > label { padding: 2px 8px; }
+.pudim-grid-current { box-shadow: inset 0 0 0 1px @theme_selected_bg_color; }
+.pudim-grid-changed { background-color: alpha(#d4a72c, 0.28); }
+.pudim-grid-new { background-color: alpha(#2da44e, 0.22); }
+.pudim-grid-gone { background-color: alpha(#cf222e, 0.20); text-decoration: line-through; }
+.pudim-db-filter { padding: 4px 10px; }
+.pudim-db-filter button, .pudim-db-filter entry, .pudim-db-filter dropdown > button { min-height: 22px; padding-top: 1px; padding-bottom: 1px; }
+.pudim-db-chip { border-radius: 10px; padding: 0 4px 0 9px; background-color: alpha(@theme_selected_bg_color, 0.22); font-size: 0.9em; }
+.pudim-db-chip button { min-height: 16px; min-width: 16px; padding: 0; }
+.pudim-db-pending { padding: 4px 10px; background-color: alpha(#d4a72c, 0.16); }
 columnview.pudim-grid > listview > row { min-height: 22px; }
 columnview.pudim-grid > listview > row:nth-child(even):not(:selected) { background-color: alpha(@theme_fg_color, 0.028); }
 .pudim-grid-null { opacity: 0.45; font-style: italic; }

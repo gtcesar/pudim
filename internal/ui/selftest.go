@@ -2028,8 +2028,10 @@ func selfTestDB(w *window, say, fail func(string, ...any), then func()) {
 		p.store.Delete("made-here")
 		p.reload()
 		os.RemoveAll(dir)
-		w.sidebar.SetVisibleChildName("files")
-		then()
+		selfTestDBEdit(w, say, fail, func() {
+			w.sidebar.SetVisibleChildName("files")
+			then()
+		})
 	}
 	root := func() *dbNode {
 		for i := uint(0); i < p.roots.NItems(); i++ {
@@ -2178,4 +2180,208 @@ func selfTestDB(w *window, say, fail func(string, ...any), then func()) {
 			})
 		})
 	})
+}
+
+// selfTestDBEdit drives what a table's tab does to rows, against a real
+// SQLite file: ordering and filtering asked of the server, counting,
+// and changes kept until they are applied in one transaction.
+func selfTestDBEdit(w *window, say, fail func(string, ...any), then func()) {
+	dir, err := os.MkdirTemp("", "pudim-selftest-dbedit")
+	if err != nil {
+		fail("db edit: %v", err)
+		then()
+		return
+	}
+	file := filepath.Join(dir, "people.db")
+	raw, err := sql.Open("sqlite3", file)
+	if err == nil {
+		for _, stmt := range []string{
+			`CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INT, note TEXT, twice INT GENERATED ALWAYS AS (age * 2) VIRTUAL)`,
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+			 INSERT INTO people (name, age, note) SELECT printf('p%03d', i), i, CASE WHEN i % 2 = 0 THEN NULL ELSE 'odd' END FROM n`,
+			`CREATE TABLE nokey (a TEXT, b TEXT)`,
+			`INSERT INTO nokey VALUES ('x', 'y')`,
+			`CREATE VIEW grown AS SELECT id, name FROM people WHERE age > 200`,
+		} {
+			if _, err = raw.Exec(stmt); err != nil {
+				break
+			}
+		}
+		raw.Close()
+	}
+	if err != nil {
+		fail("db edit: the fixture: %v", err)
+		then()
+		return
+	}
+	p := w.db
+	conn := database.Connection{ID: "selftest-edit", Name: "Selftest people", Driver: database.SQLite, File: file, Scope: database.ScopeProject}
+	if err := p.store.Save(conn); err != nil {
+		fail("db edit: %v", err)
+	}
+	p.reload()
+	done := func() {
+		closeModals()
+		for len(p.tabs) > 0 {
+			p.closeTab(p.tabs[0])
+		}
+		p.shutdown()
+		p.store.Delete("selftest-edit")
+		p.reload()
+		os.RemoveAll(dir)
+		then()
+	}
+	bad := func(f string, a ...any) { fail(f, a...); done() }
+	open := func(name string, view bool) *dbTab {
+		p.openTable(&dbNode{kind: dbTable, conn: "selftest-edit", database: "main", name: name, view: view})
+		return p.current()
+	}
+	// Connected here, not through the tree: the tree was driven above.
+	if se, err := p.store.Connect(context.Background(), "selftest-edit"); err != nil {
+		bad("db edit: %v", err)
+		return
+	} else {
+		p.sessions["selftest-edit"] = se
+	}
+	t := open("people", false)
+	if t == nil {
+		bad("db edit: the table did not open: %s", p.status.Text())
+		return
+	}
+	where := func(prefix string) func() bool {
+		return func() bool {
+			return t.rows != nil && strings.HasPrefix(t.where.Text(), prefix) && !t.spinner.Spinning()
+		}
+	}
+	marks := func(row int) string {
+		var out []string
+		for _, c := range t.data.rows[row] {
+			m := c.mark
+			if m == "" {
+				m = "-"
+			}
+			out = append(out, m)
+		}
+		return strings.Join(out, " ")
+	}
+	col := func(name string) int {
+		for i, c := range t.rows.Columns {
+			if c.Name == name {
+				return i
+			}
+		}
+		return -1
+	}
+	// Steps run one after another, each once what it waits for is true.
+	type step struct {
+		what string
+		wait func() bool
+		do   func()
+	}
+	var steps []step
+	var run func(i int)
+	run = func(i int) {
+		if i == len(steps) {
+			done()
+			return
+		}
+		waitFor("db edit "+steps[i].what, 15000, steps[i].wait, bad, func() {
+			steps[i].do()
+			run(i + 1)
+		})
+	}
+	steps = []step{
+		{"first page", where("Rows 1 to 200"), func() {
+			say("db edit: opened rows=%d first=%s editable=%q note=%q", len(t.data.rows), t.data.rows[0][1].text, t.locked(), t.note.Text())
+			// A click on a heading: the server orders, not the grid.
+			t.data.view.SortByColumn(t.data.cols[col("name")], gtk.SortDescending)
+		}},
+		{"ordered", func() bool { return where("Rows 1 to 200")() && len(t.order) == 1 && t.data.rows[0][1].text == "p300" }, func() {
+			say("db edit: heading click ordered on the server by %s desc=%v first=%s columns kept=%d", t.order[0].Column, t.order[0].Desc, t.data.rows[0][1].text, len(t.data.cols))
+			t.filterCol.SetSelected(uint(col("age")))
+			t.filterOp.SetSelected(5)
+			t.filterVal.SetText("291")
+			t.addTyped()
+		}},
+		{"filtered", where("Rows 1 to 10 of 10"), func() {
+			say("db edit: filter %+v rows=%d first=%s chips=%v", t.filters, len(t.data.rows), t.data.rows[0][1].text, t.chips.FirstChild() != nil)
+			t.data.setCurrent(1, col("note"))
+			t.filterByCell()
+		}},
+		{"filtered by a cell", where("Rows 1 to 5 of 5"), func() {
+			say("db edit: filter by the current cell filters=%d rows=%d second filter=%s %s", len(t.filters), len(t.data.rows), t.filters[1].Column, t.filters[1].Op)
+			t.count()
+		}},
+		{"counted", func() bool { return t.counted != "" }, func() {
+			say("db edit: count=%q", t.note.Text())
+			t.removeFilter(1)
+		}},
+		{"one filter again", where("Rows 1 to 10 of 10"), func() {
+			name, note, twice := col("name"), col("note"), col("twice")
+			refusal := t.data.commit(0, twice, "1", false)
+			a := t.data.commit(0, name, "Renamed", false)
+			b := t.data.commit(1, note, "", true)
+			c := t.data.commit(2, note, "odd", false) // p298 has no note: a change
+			same := t.data.commit(3, name, t.rows.Rows[3][name].Text, false)
+			say("db edit: typed %q %q %q same value=%q generated refused=%q", a, b, c, same, refusal)
+			t.insertRow()
+			t.data.commit(len(t.rows.Rows), name, "Added", false)
+			t.data.commit(len(t.rows.Rows), col("age"), "999", false)
+			t.deleteRows([]int{4})
+			say("db edit: pending=%d bar=%v %q", t.nPending(), t.pending.Visible(), t.pendingText.Text())
+			say("db edit: marks row0=%q row1 null=%v row4=%q new=%q new id=%q", marks(0), t.data.rows[1][note].null, marks(4), marks(len(t.rows.Rows)), t.data.rows[len(t.rows.Rows)][0].text)
+			// Typing back what a cell had is no change; a deleted row
+			// is not edited; the page is not left with changes on it.
+			t.data.commit(2, note, "", true)
+			gone := t.data.commit(4, name, "x", false)
+			t.next.Activate()
+			t.addFilter(database.Filter{Column: "id", Op: database.OpEqual, Value: "1"})
+			say("db edit: undone edit pending=%d deleted row refused=%q page kept=%v note=%q", t.nPending(), gone, len(t.filters) == 1 && t.offset == 0, t.note.Text())
+			// The editor itself, on a cell on screen.
+			t.data.edit(0, name)
+			if ed := t.data.editor; ed != nil && ed.entry != nil {
+				shown := ed.entry.Text()
+				ed.keep("Renamed twice", false)
+				say("db edit: editor opened with %q kept=%q", shown, t.edits[0]["name"].Text)
+			} else {
+				say("db edit: editor did not open (the cell is not on screen)")
+			}
+			t.apply()
+		}},
+		{"confirmation", func() bool { return !t.spinner.Spinning() }, func() {
+			// Closing the question is answering no.
+			say("db edit: apply asks first modals=%d still pending=%d", closeModals(), t.nPending())
+			changes, err := t.changes()
+			var kinds []string
+			for _, c := range changes {
+				kinds = append(kinds, c.Kind)
+			}
+			say("db edit: changes=%q err=%v", strings.Join(kinds, " "), err)
+			t.applyNow(changes)
+		}},
+		{"applied", func() bool { return strings.HasPrefix(t.note.Text(), "Applied") && where("Rows 1 to 10 of 10")() }, func() {
+			name := col("name")
+			var names []string
+			for _, r := range t.data.rows {
+				names = append(names, r[name].text)
+			}
+			say("db edit: %q pending=%d bar=%v rows=%q", t.note.Text(), t.nPending(), t.pending.Visible(), strings.Join(names, " "))
+			say("db edit: read back null=%v marks=%q", t.rows.Rows[1][col("note")].Null, marks(0))
+			t = open("nokey", false)
+		}},
+		{"a table with no key", where("Rows 1 to 1 of 1"), func() {
+			why := t.data.commit(0, 0, "z", false)
+			t.deleteRows([]int{0})
+			t.insertRow()
+			say("db edit: no key: edit refused=%v delete refused=%v a row can still be added=%v", strings.Contains(why, "no primary key"), len(t.gone) == 0, len(t.added) == 1)
+			t.discard()
+			t = open("grown", true)
+		}},
+		{"a view", where("Rows 1 to "), func() {
+			why := t.data.commit(0, 1, "z", false)
+			t.insertRow()
+			say("db edit: view: edit refused=%q add refused=%v", why, len(t.added) == 0)
+		}},
+	}
+	run(0)
 }

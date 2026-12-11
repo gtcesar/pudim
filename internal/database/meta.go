@@ -58,6 +58,9 @@ type Index struct {
 	Unique  bool     `json:"unique"`
 	Primary bool     `json:"primary,omitempty"`
 	Method  string   `json:"method,omitempty"`
+	// Partial says the index covers only some rows, so that being
+	// unique in it says nothing about the others.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // ForeignKey says some columns of a table point at another's.

@@ -48,64 +48,10 @@ type Page struct {
 	More bool `json:"more"`
 }
 
-// Rows reads one page of a table or a view: limit rows after the first
-// offset. The rows are in the order of the primary key when there is
-// one, so that the pages do not overlap; without one the order is the
-// server's, which it is free to change between two pages.
+// Rows reads one page of a table or a view as it is: limit rows after
+// the first offset, in the order of the primary key.
 func (se *Session) Rows(ctx context.Context, ref Ref, limit, offset int) (*Page, error) {
-	t, err := se.Table(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	if limit < 1 || limit > MaxPage {
-		limit = MaxPage
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	var order []string
-	for _, c := range t.PrimaryKey() {
-		order = append(order, se.d.quote(c))
-	}
-	db, err := se.pool(t.Database)
-	if err != nil {
-		return nil, err
-	}
-	// One more than asked, to know whether there is a next page.
-	query := "SELECT * FROM " + se.d.qualified(t.Ref) + se.d.page(order, limit+1, offset)
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	types, err := rows.ColumnTypes()
-	if err != nil {
-		return nil, err
-	}
-	page := &Page{Offset: offset}
-	for _, ct := range types {
-		page.Columns = append(page.Columns, ResultColumn{Name: ct.Name(), Type: strings.ToLower(ct.DatabaseTypeName())})
-	}
-	values := make([]any, len(types))
-	into := make([]any, len(types))
-	for i := range values {
-		into[i] = &values[i]
-	}
-	for rows.Next() {
-		if len(page.Rows) == limit {
-			page.More = true
-			break
-		}
-		if err := rows.Scan(into...); err != nil {
-			return nil, err
-		}
-		row := make([]Cell, len(values))
-		for i, v := range values {
-			row[i] = cell(v)
-		}
-		page.Rows = append(page.Rows, row)
-	}
-	return page, rows.Err()
+	return se.Select(ctx, Query{Ref: ref, Limit: limit, Offset: offset})
 }
 
 // cell writes a value the driver gave as text.

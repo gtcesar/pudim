@@ -668,8 +668,9 @@ approval for a session. The MCP tab reloads when opened or on Refresh.
 ## Databases
 
 `internal/database` is the database client's core, with no GTK. Stages
-1 and 2 of 6 (see [database.md](database.md)): connections, the
-catalogue, a table's SQL and its rows a page at a time.
+1 to 3 of 6 (see [database.md](database.md)): connections, the
+catalogue, a table's SQL, its rows a page at a time filtered and ordered
+by the server, and changes to them.
 
 **Connections** (`Store`) are JSON in two places, the project's
 `.pudim/db/connections.json` and the user's configuration directory. An
@@ -710,14 +711,29 @@ the local machine; each pooled connection is a channel of one SSH
 connection, reopened once if it dropped. The host key is checked with
 `knownhosts`; there is no "accept anyway".
 
-**Rows** (`Session.Rows`) are read a page at a time, ordered by the
-primary key when there is one, asking for one row more than the page to
-know whether another follows. Nothing is counted. A value becomes a
+**Rows** (`Session.Select`) are read a page at a time, asking for one
+row more than the page to know whether another follows. A `Query` names
+filters and an order; both are checked against the table's columns and
+written by the dialect (placeholders, how a column is read as text, the
+comparison a search uses), and a filter's value is always a parameter.
+The primary key ends every order, so pages do not overlap. Nothing is
+counted unless `Session.Count` is called. A value becomes a
 `Cell` of text, cut at `MaxCell`, so a page has a bounded size whatever
 the table holds. **The SQL of a table** (`Session.DDL`) is the server's
 own where it has one (MySQL, MariaDB, SQLite) and rebuilt from the
 catalogue where it has not (PostgreSQL, SQL Server), which the text
 says on its first line.
+
+**Changes** (`Session.Apply`) are a list of updates, inserts and deletes
+run in one transaction. A row is named by `Table.Identity`: the primary
+key, or a unique index that is not partial and whose columns are all
+required; without one, updates and deletes are refused. Each must touch
+exactly one row or everything is undone, which is also what catches a
+row somebody else changed (MySQL is opened with `ClientFoundRows` so
+that "one row" means found, not rewritten). `Session.Preview` writes the
+same statements with the values in place, for a person to read; that
+text is never run. A connection marked read-only is refused in `Apply`
+itself, besides what the server was asked.
 
 **In the window** the explorer is `dbPanel` (`dbpanel.go`), the
 connection form `dbForm` and a table's tab `dbTab`. The tree is a
@@ -728,7 +744,12 @@ hangs on `notify::expanded`. Every question to a server runs in a
 goroutine and comes back with `glib.IdleAdd`. `dataGrid`
 (`datagrid.go`) is the grid: a `GtkColumnView` over rows of text, which
 knows nothing of databases and is what the SQL editor's results will
-use too.
+use too. It offers ordering and editing without doing either: a click
+on a heading and a value typed in a cell are handed to its owner
+(`onSort`, `canEdit`, `onEdit`), and cells carry a mark (changed, new,
+gone) the owner sets. A table's pending changes live in `dbedit.go`,
+on the page they were made on; the page is not left until they are
+applied or discarded.
 
 Known limits: go-keyring runs `/usr/bin/security` on macOS by itself,
 outside `internal/process`, and the value is for a moment an argument of

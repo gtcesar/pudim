@@ -42,6 +42,10 @@ func (d mysqlDialect) connector(c *Connection, o openOptions) (driver.Connector,
 	// Dates stay as the server writes them: a viewer shows 0000-00-00 as
 	// that, and time.Time has no such day.
 	cfg.ParseTime = false
+	// An UPDATE answers with the rows it found, not the rows it had to
+	// rewrite: changing a row is checked by that number being one, and a
+	// value set to what it already was is still one row found.
+	cfg.ClientFoundRows = true
 	// What the driver would print (a connection the server closed) comes
 	// back as an error anyway; an IDE's standard error is nobody's log.
 	cfg.Logger = &mysql.NopLogger{}

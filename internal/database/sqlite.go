@@ -132,11 +132,11 @@ func (d sqliteDialect) table(ctx context.Context, q queryer, ref Ref) (*Table, e
 		}
 	}
 
-	err = each(ctx, q, `SELECT name, "unique", origin FROM pragma_index_list(?, ?) ORDER BY name`,
+	err = each(ctx, q, `SELECT name, "unique", origin, partial FROM pragma_index_list(?, ?) ORDER BY name`,
 		args, func(r *sql.Rows) error {
 			var ix Index
 			var origin string
-			if err := r.Scan(&ix.Name, &ix.Unique, &origin); err != nil {
+			if err := r.Scan(&ix.Name, &ix.Unique, &origin, &ix.Partial); err != nil {
 				return err
 			}
 			ix.Primary = origin == "pk"

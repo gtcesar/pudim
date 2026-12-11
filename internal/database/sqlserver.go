@@ -199,19 +199,19 @@ func (d sqlserverDialect) table(ctx context.Context, q queryer, ref Ref) (*Table
 
 	// Heaps (type 0) are not indexes; included columns are not part of
 	// the key.
-	err = each(ctx, q, `SELECT i.name, i.is_unique, i.is_primary_key, i.type_desc, c.name
+	err = each(ctx, q, `SELECT i.name, i.is_unique, i.is_primary_key, i.has_filter, i.type_desc, c.name
 		FROM `+sys+`indexes i
 		JOIN `+sys+`index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
 		JOIN `+sys+`columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
 		WHERE i.object_id = @p1 AND i.type > 0 AND ic.is_included_column = 0 ORDER BY i.name, ic.key_ordinal`,
 		args, func(r *sql.Rows) error {
 			var name, method, column string
-			var unique, primary bool
-			if err := r.Scan(&name, &unique, &primary, &method, &column); err != nil {
+			var unique, primary, partial bool
+			if err := r.Scan(&name, &unique, &primary, &partial, &method, &column); err != nil {
 				return err
 			}
 			if n := len(t.Indexes); n == 0 || t.Indexes[n-1].Name != name {
-				t.Indexes = append(t.Indexes, Index{Name: name, Unique: unique, Primary: primary, Method: method})
+				t.Indexes = append(t.Indexes, Index{Name: name, Unique: unique, Primary: primary, Method: method, Partial: partial})
 			}
 			ix := &t.Indexes[len(t.Indexes)-1]
 			ix.Columns = append(ix.Columns, column)

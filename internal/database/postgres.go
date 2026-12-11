@@ -182,14 +182,14 @@ func (postgresDialect) table(ctx context.Context, q queryer, ref Ref) (*Table, e
 		return nil, err
 	}
 
-	err = each(ctx, q, `SELECT i.relname, x.indisunique, x.indisprimary, am.amname,
+	err = each(ctx, q, `SELECT i.relname, x.indisunique, x.indisprimary, x.indpred IS NOT NULL, am.amname,
 			array_to_string(ARRAY(SELECT pg_get_indexdef(x.indexrelid, k, true) FROM generate_series(1, x.indnkeyatts) k), chr(31))
 		FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_am am ON am.oid = i.relam
 		WHERE x.indrelid = $1 ORDER BY i.relname`,
 		args, func(r *sql.Rows) error {
 			var ix Index
 			var columns string
-			if err := r.Scan(&ix.Name, &ix.Unique, &ix.Primary, &ix.Method, &columns); err != nil {
+			if err := r.Scan(&ix.Name, &ix.Unique, &ix.Primary, &ix.Partial, &ix.Method, &columns); err != nil {
 				return err
 			}
 			ix.Columns = split(columns)
