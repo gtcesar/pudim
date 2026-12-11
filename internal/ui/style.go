@@ -9,6 +9,7 @@ import (
 // built at different times look like parts of the same window.
 const appCSS = `
 .pudim-rail { padding: 6px 4px; }
+.pudim-flow > flowboxchild { padding: 0; }
 .pudim-rail button {
 	min-width: 58px; padding: 7px 2px; margin: 1px 0;
 	border: none; box-shadow: none; background: none; border-radius: 8px;

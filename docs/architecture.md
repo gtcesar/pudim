@@ -98,6 +98,15 @@ programmatically and prints what happened. It is the regression check for UI
 behaviour until there is a proper GUI test harness. It cannot judge
 appearance, keyboard shortcuts or the unsaved-changes dialogs.
 
+`PUDIM_TOUR=<folder> pudim open <scratch project>` is for appearance: the
+window walks through its pages, tabs and dialogs, runs the tests with
+coverage, a merge that conflicts and the debugger, and saves a PNG of
+each state in the folder (`internal/ui/tour.go`). GTK draws the pictures
+from the widgets, so it works with the display off or locked. The
+project needs a branch called `feature` that conflicts with the current
+one. Popovers and menus are not in the pictures, and nothing is clicked:
+what a click does is the self-test's to check, and a person's.
+
 gopls drives four editor features. Diagnostics arrive as notifications,
 are underlined in open documents and listed in the Problems tab, merged with
 the compiler's problems from the last build (`problemSet`: gopls is fresher,

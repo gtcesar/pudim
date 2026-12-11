@@ -310,3 +310,16 @@ func TestRunToStopAtABreakpointAndAtAPanic(t *testing.T) {
 		t.Errorf("panic: %+v", snap)
 	}
 }
+
+func TestGoroutineName(t *testing.T) {
+	for in, want := range map[string]string{
+		"* [Go 1] main.main (Thread 5)": "main.main (Thread 5)",
+		"[Go 17] runtime.gopark":        "runtime.gopark",
+		"main.main":                     "main.main",
+		"[Go":                           "[Go",
+	} {
+		if got := goroutineName(in); got != want {
+			t.Errorf("goroutineName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

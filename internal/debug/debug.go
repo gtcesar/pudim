@@ -522,7 +522,7 @@ func (s *Session) Goroutines(ctx context.Context) ([]Goroutine, error) {
 	s.mu.Unlock()
 	out := make([]Goroutine, len(res.Threads))
 	for i, t := range res.Threads {
-		out[i] = Goroutine{ID: t.ID, Name: t.Name, Current: t.ID == current}
+		out[i] = Goroutine{ID: t.ID, Name: goroutineName(t.Name), Current: t.ID == current}
 	}
 	return out, nil
 }
@@ -669,3 +669,17 @@ func (s *Session) Stop() {
 
 // Done is closed when the session has ended, by Stop or by itself.
 func (s *Session) Done() <-chan struct{} { return s.done }
+
+// goroutineName takes out of the name Delve gives a goroutine what the
+// list says already: "* [Go 1] main.main (Thread 5)" becomes
+// "main.main (Thread 5)". The star marks the current one, which
+// Goroutine.Current says, and the number is Goroutine.ID.
+func goroutineName(name string) string {
+	name = strings.TrimPrefix(name, "* ")
+	if strings.HasPrefix(name, "[Go ") {
+		if end := strings.Index(name, "] "); end > 0 {
+			name = name[end+2:]
+		}
+	}
+	return name
+}

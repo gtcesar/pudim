@@ -89,6 +89,8 @@ func Run(path string) int {
 		}
 		if selfTesting {
 			glib.IdleAdd(func() { selfTest(w) })
+		} else if tourDir != "" {
+			glib.IdleAdd(func() { tour(w) })
 		}
 	})
 	// Pass no arguments to GTK: the command line is ours.
@@ -294,7 +296,9 @@ func newWindow(app *gtk.Application, root string) *window {
 	paned.SetWideHandle(true)
 	paned.SetStartChild(side)
 	paned.SetEndChild(w.centre)
-	paned.SetPosition(250)
+	// Wide enough for the widest page, the API client with its row of
+	// buttons: narrower, the divider would jump when that page is shown.
+	paned.SetPosition(310)
 	paned.SetResizeStartChild(false)
 	paned.SetShrinkStartChild(false)
 	paned.SetShrinkEndChild(false)

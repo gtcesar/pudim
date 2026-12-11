@@ -37,25 +37,41 @@ const mcpLogRows = 200
 func newMCPPanel(w *window) *mcpPanel {
 	m := &mcpPanel{w: w, choices: map[permissions.Class]*gtk.DropDown{}}
 
-	rules := gtk.NewBox(gtk.OrientationHorizontal, 12)
+	// A flow box, so that the classes take a second line where the
+	// window is too narrow for one: nine of them do not fit in most.
+	rules := gtk.NewFlowBox()
+	rules.SetSelectionMode(gtk.SelectionNone)
+	rules.SetMinChildrenPerLine(3)
+	rules.SetMaxChildrenPerLine(uint(len(permissions.Classes)))
+	rules.SetColumnSpacing(12)
+	rules.SetRowSpacing(4)
+	rules.AddCSSClass("pudim-flow")
 	for _, class := range permissions.Classes {
 		label := gtk.NewLabel(string(class))
 		drop := gtk.NewDropDownFromStrings([]string{"allow", "ask", "deny"})
 		drop.SetTooltipText("Whether MCP clients may " + permissions.Describe(class))
 		drop.NotifyProperty("selected", func() { m.chosen(class) })
 		m.choices[class] = drop
+		label.SetHExpand(true)
+		label.SetXAlign(1)
 		pair := gtk.NewBox(gtk.OrientationHorizontal, 4)
 		pair.Append(label)
 		pair.Append(drop)
-		rules.Append(pair)
+		rules.Insert(pair, -1)
 	}
-	rules.Append(iconButton("refresh-cw", "Reload permissions and activity", m.reload))
+	// Children of a flow box take the focus by default, which would put
+	// an extra stop before every dropdown.
+	for child := rules.FirstChild(); child != nil; child = gtk.BaseWidget(child).NextSibling() {
+		gtk.BaseWidget(child).SetFocusable(false)
+	}
+	state := gtk.NewBox(gtk.OrientationHorizontal, 8)
+	state.Append(iconButton("refresh-cw", "Reload permissions and activity", m.reload))
 	m.status = gtk.NewLabel("")
 	m.status.SetXAlign(0)
 	m.status.SetHExpand(true)
 	m.status.SetEllipsize(pango.EllipsizeEnd)
 	m.status.AddCSSClass("dim-label")
-	rules.Append(m.status)
+	state.Append(m.status)
 
 	m.list = gtk.NewListBox()
 	m.list.SetSelectionMode(gtk.SelectionNone)
@@ -68,6 +84,7 @@ func newMCPPanel(w *window) *mcpPanel {
 	m.widget.SetMarginStart(6)
 	m.widget.SetMarginEnd(6)
 	m.widget.Append(rules)
+	m.widget.Append(state)
 	m.widget.Append(scroll)
 
 	var err error

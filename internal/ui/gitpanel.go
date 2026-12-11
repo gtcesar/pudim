@@ -647,7 +647,7 @@ func (g *gitPanel) mergeBranch(name string) {
 		case err != nil:
 			showError(&g.w.win.Window, "Could not merge "+name, err)
 		case res.Outcome == git.Conflicted:
-			g.status.SetText(fmt.Sprintf("%d files in conflict", len(res.Conflicts)))
+			g.status.SetText(conflictCount(len(res.Conflicts)))
 			// The first one, so that the way on is in front.
 			if len(res.Conflicts) > 0 {
 				g.w.openFile(filepath.Join(g.state.Root, filepath.FromSlash(res.Conflicts[0])))
@@ -953,4 +953,12 @@ func (g *gitPanel) doPush() {
 		}
 		g.status.SetText("Pushed to " + g.state.Upstream)
 	})
+}
+
+// conflictCount says how many files a merge left in conflict.
+func conflictCount(n int) string {
+	if n == 1 {
+		return "1 file in conflict"
+	}
+	return fmt.Sprintf("%d files in conflict", n)
 }
