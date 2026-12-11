@@ -120,7 +120,31 @@ Open). It is built for the architecture of the machine that builds it.
 It was run on the Mac that built it, where every library it loaded was
 its own; it was not tried on a Mac without Homebrew, where GTK's
 translations and the fonts' cache, which GTK looks for under Homebrew's
-folder, are not there. There is no installer for Linux or Windows yet.
+folder, are not there.
+
+### Ubuntu and Debian package
+
+On the machine the package is for (written for Ubuntu 26.04):
+
+```bash
+sudo apt install golang-go gcc pkg-config dpkg-dev libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev
+```
+
+```bash
+packaging/linux/build-deb.sh
+```
+
+It writes `dist/pudim_<version>_<arch>.deb` and says how to install it
+(`sudo apt install ./dist/pudim_….deb`). The package carries the
+program, its menu entry and its icons; GTK, GtkSourceView and VTE are
+its dependencies, and Go is recommended, not carried. The first build
+compiles the GTK bindings and takes ten minutes or more.
+
+**This script has not been run yet**: it was written on a Mac, where
+only its syntax could be checked and where everything of Pudim that
+does not touch GTK was compiled for Linux. If the build fails on a
+symbol of GtkSourceView, the system's is older than the one the
+bindings were made for. There is no installer for Windows yet.
 
 ## Using it with an AI agent
 
