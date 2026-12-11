@@ -74,7 +74,8 @@ breakpoint through the IDE, under permissions you set per project.
   `modules`, `project inspect`. Run `pudim` with no arguments for the list
 
 Not there yet: multiple cursors, merge and conflict handling, installers,
-and an API client (in progress). See
+and the window for the [API client](#api-client), which so far works from
+the command line. See
 [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Building (macOS)
@@ -117,6 +118,50 @@ claude mcp add pudim -- /path/to/bin/pudim mcp serve /path/to/your/project
 
 By default reading is allowed and everything else asks. See and change
 that with `pudim mcp permissions`, or in the MCP tab of the window.
+
+## API client
+
+Requests to HTTP APIs are kept with the project, one small JSON file per
+request under `.pudim/api/`, so they can be committed and reviewed like
+code. This first stage is the engine and the command line; the window
+and the MCP tools come next.
+
+```bash
+pudim api new collection shop
+pudim api new request shop/users/list GET '{{base}}/users?page={{page}}'
+pudim api env new local
+pudim api env set local base http://localhost:8080
+pudim api env set local page 1
+pudim api env secret local token      # the value is read from standard input
+pudim api send shop/users/list -e local
+```
+
+- **Requests:** GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS; query
+  parameters, headers, cookies; JSON, XML, text, form, multipart and file
+  bodies; a timeout per request.
+- **Authentication:** Basic, Bearer and API key, set on a request, a
+  folder or the collection and inherited downwards.
+- **Variables:** `{{name}}` anywhere in a request, from the project, the
+  collection, the environment and `-v name=value`, the later winning.
+  `{{$timestamp}}`, `{{$isoTimestamp}}` and `{{$uuid}}` are computed when
+  sending. A request with an undefined variable is not sent.
+- **Secrets:** the shared environment file lists a secret's name only.
+  Its value is in `.pudim/local/`, which Git ignores, in a file only you
+  can read. It is a file, not the system keychain.
+- **Protected environments:** in one created with `--protected`,
+  anything but GET, HEAD and OPTIONS needs `--yes`.
+- **History:** what was sent from this machine, without headers or
+  bodies and with secrets replaced by their names.
+
+`pudim api send` writes the body to standard output and the status to
+standard error, and exits with 1 for a response from 400 up, so it fits
+in a script. Project-wide TLS options (extra certificate authorities, a
+client certificate, skipping verification) and following redirects are
+set in `.pudim/api/settings.json`.
+
+Known limitations: no cookie jar between requests; a file to upload has
+to be inside the project; no OAuth 2.0, GraphQL, WebSocket, tests,
+runner or import from other tools yet.
 
 ## Name
 

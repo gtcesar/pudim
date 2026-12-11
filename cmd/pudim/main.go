@@ -67,6 +67,19 @@ Usage:
   {cmd} modules list [-u]      list dependencies (JSON); -u also checks for updates
   {cmd} modules get <mod[@v]>  add a dependency or change its version (@none removes)
   {cmd} modules tidy           add missing and drop unused requirements
+  {cmd} api list               collections, folders and requests of the API client (JSON)
+  {cmd} api show <id>          a saved request (JSON); an id is collection/folder/request
+  {cmd} api new collection <name>
+  {cmd} api new request <id> <METHOD> <URL>
+  {cmd} api send <id> [-e env] [-v name=value]... [-i] [-o file] [--json] [--yes]
+                                 send it: body to stdout, status to stderr; exit 1 from 400 up
+  {cmd} api delete <id> [--yes]  a request; --yes for a folder or collection
+  {cmd} api env list           environments; secrets by name only (JSON)
+  {cmd} api env new <name> [--protected]
+  {cmd} api env set <env> <name> <value>
+  {cmd} api env secret <env> <name>   read a secret's value from standard input
+  {cmd} api env unset <env> <name>
+  {cmd} api history [-n N]     requests sent from this machine (JSON); "history clear" forgets them
   {cmd} doctor                 show the Go installation and the tools the IDE uses
   {cmd} tools                  the same tools as JSON
   {cmd} tools install <name>[@version]   go install gopls, dlv or govulncheck
@@ -148,6 +161,11 @@ func run(args []string) int {
 		}
 		res, err := runner.Run(ctx, runner.Config{Dir: ".", Package: pkg, Args: progArgs}, printOutput, nil)
 		return exitCode(ctx, res, err)
+
+	case len(args) >= 2 && args[0] == "api":
+		if code, ok := runAPI(ctx, args[1:]); ok {
+			return code
+		}
 
 	case len(args) >= 1 && args[0] == "debug":
 		if code, ok := runDebug(ctx, args[1:]); ok {

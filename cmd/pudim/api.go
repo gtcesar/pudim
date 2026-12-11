@@ -1,0 +1,326 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/workspace"
+)
+
+// runAPI handles "pudim api ...". ok is false when the arguments match
+// no command, and the caller prints the usage.
+func runAPI(ctx context.Context, args []string) (code int, ok bool) {
+	root, err := workspace.FindRoot(".")
+	if err != nil {
+		root = "."
+	}
+	store := apiclient.Open(root)
+	done := func(err error) (int, bool) {
+		if err != nil {
+			return fail(err), true
+		}
+		return 0, true
+	}
+
+	switch {
+	case len(args) == 1 && args[0] == "list":
+		tree, err := store.Tree()
+		if err != nil {
+			return fail(err), true
+		}
+		if tree == nil {
+			tree = []*apiclient.Node{}
+		}
+		return printJSON(tree), true
+
+	case len(args) == 2 && args[0] == "show":
+		req, err := store.Request(args[1])
+		if err != nil {
+			return fail(err), true
+		}
+		return printJSON(req), true
+
+	case len(args) == 3 && args[0] == "new" && args[1] == "collection":
+		return done(store.CreateCollection(apiclient.Collection{Name: args[2]}))
+
+	case len(args) == 5 && args[0] == "new" && args[1] == "request":
+		return done(store.SaveRequest(args[2], &apiclient.Request{Method: args[3], URL: args[4]}))
+
+	case len(args) >= 2 && args[0] == "delete":
+		yes := len(args) == 3 && args[2] == "--yes"
+		if len(args) > 2 && !yes {
+			return 0, false
+		}
+		// A request is one file; anything else takes what is inside
+		// with it, so it has to be asked for twice.
+		if _, err := store.Request(args[1]); err != nil && !yes {
+			return fail(fmt.Errorf("%s is not a request; add --yes to delete a folder or a collection with everything in it", args[1])), true
+		}
+		return done(store.Delete(args[1]))
+
+	case len(args) >= 2 && args[0] == "send":
+		return apiSend(ctx, store, args[1:])
+
+	case len(args) == 2 && args[0] == "env" && args[1] == "list":
+		return apiEnvList(store), true
+
+	case len(args) >= 3 && len(args) <= 4 && args[0] == "env" && args[1] == "new":
+		if len(args) == 4 && args[3] != "--protected" {
+			return 0, false
+		}
+		if _, err := store.Environment(args[2]); err == nil {
+			return fail(fmt.Errorf("the environment %q already exists", args[2])), true
+		}
+		return done(store.SaveEnvironment(apiclient.Environment{Name: args[2], Protected: len(args) == 4}))
+
+	case len(args) == 5 && args[0] == "env" && args[1] == "set":
+		env, err := store.Environment(args[2])
+		if err != nil {
+			return fail(err), true
+		}
+		for _, s := range env.Secrets {
+			if s == args[3] {
+				return fail(fmt.Errorf("%s is a secret of %s; use \"api env secret\"", args[3], args[2])), true
+			}
+		}
+		if env.Variables == nil {
+			env.Variables = map[string]string{}
+		}
+		env.Variables[args[3]] = args[4]
+		return done(store.SaveEnvironment(env))
+
+	case len(args) == 4 && args[0] == "env" && args[1] == "secret":
+		// The value comes from standard input, never from an argument:
+		// arguments end up in the shell's history and in the process
+		// list.
+		value, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && err != io.EOF {
+			return fail(err), true
+		}
+		value = strings.TrimRight(value, "\r\n")
+		if value == "" {
+			return fail(fmt.Errorf("no value on standard input")), true
+		}
+		return done(store.SetSecret(args[2], args[3], value))
+
+	case len(args) == 4 && args[0] == "env" && args[1] == "unset":
+		env, err := store.Environment(args[2])
+		if err != nil {
+			return fail(err), true
+		}
+		if _, ok := env.Variables[args[3]]; ok {
+			delete(env.Variables, args[3])
+			return done(store.SaveEnvironment(env))
+		}
+		return done(store.RemoveSecret(args[2], args[3]))
+
+	case len(args) == 2 && args[0] == "history" && args[1] == "clear":
+		return done(store.ClearHistory())
+
+	case len(args) >= 1 && args[0] == "history":
+		n := 30
+		if len(args) == 3 && args[1] == "-n" {
+			if n, err = strconv.Atoi(args[2]); err != nil || n < 1 {
+				return 0, false
+			}
+		} else if len(args) != 1 {
+			return 0, false
+		}
+		entries, err := store.History(n)
+		if err != nil {
+			return fail(err), true
+		}
+		if entries == nil {
+			entries = []apiclient.HistoryEntry{}
+		}
+		return printJSON(entries), true
+	}
+	return 0, false
+}
+
+type envInfo struct {
+	Name      string            `json:"name"`
+	Protected bool              `json:"protected,omitempty"`
+	Variables map[string]string `json:"variables,omitempty"`
+	// Secrets says, by name, whether this machine has a value. The
+	// values are never printed.
+	Secrets map[string]bool `json:"secrets,omitempty"`
+}
+
+func apiEnvList(store *apiclient.Store) int {
+	envs, err := store.Environments()
+	if err != nil {
+		return fail(err)
+	}
+	out := []envInfo{}
+	for _, e := range envs {
+		set, err := store.SecretsSet(e.Name)
+		if err != nil {
+			return fail(err)
+		}
+		out = append(out, envInfo{Name: e.Name, Protected: e.Protected, Variables: e.Variables, Secrets: set})
+	}
+	return printJSON(out)
+}
+
+// sendReport is what "api send --json" prints.
+type sendReport struct {
+	ID         string              `json:"id"`
+	Method     string              `json:"method"`
+	URL        string              `json:"url"`
+	Status     string              `json:"status"`
+	StatusCode int                 `json:"statusCode"`
+	Millis     int64               `json:"millis"`
+	Size       int64               `json:"size"`
+	Truncated  bool                `json:"truncated,omitempty"`
+	Headers    map[string][]string `json:"headers"`
+	// Body is the text of the response; a body that is not text is
+	// left out and BodyOmitted says why.
+	Body        string `json:"body,omitempty"`
+	BodyOmitted string `json:"bodyOmitted,omitempty"`
+}
+
+// apiSend handles "api send <id> [-e env] [-v name=value]... [-i]
+// [-o file] [--json] [--yes]". The body goes to standard output and the
+// status line to standard error, so the output can be piped. The exit
+// status is 0 for a response below 400 and 1 otherwise.
+func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, bool) {
+	id, env, outFile := args[0], "", ""
+	vars := map[string]string{}
+	var showHeaders, asJSON, yes bool
+	for i := 1; i < len(args); i++ {
+		switch {
+		case args[i] == "-e" && i+1 < len(args):
+			i++
+			env = args[i]
+		case args[i] == "-o" && i+1 < len(args):
+			i++
+			outFile = args[i]
+		case args[i] == "-v" && i+1 < len(args):
+			i++
+			name, value, found := strings.Cut(args[i], "=")
+			if !found || name == "" {
+				return 0, false
+			}
+			vars[name] = value
+		case args[i] == "-i":
+			showHeaders = true
+		case args[i] == "--json":
+			asJSON = true
+		case args[i] == "--yes":
+			yes = true
+		default:
+			return 0, false
+		}
+	}
+
+	req, err := store.Request(id)
+	if err != nil {
+		return fail(err), true
+	}
+	scope, err := store.Scope(id, env, vars)
+	if err != nil {
+		return fail(err), true
+	}
+	prepared, err := store.Prepare(id, req, scope)
+	if err != nil {
+		return fail(err), true
+	}
+	if scope.Protected && !prepared.ReadOnly() && !yes {
+		return fail(fmt.Errorf("%s is a protected environment and %s changes things there; add --yes to send it",
+			env, prepared.Method)), true
+	}
+	sender, err := store.NewSender()
+	if err != nil {
+		return fail(err), true
+	}
+	res, sendErr := sender.Send(ctx, prepared)
+	if len(prepared.Missing) == 0 {
+		// Only what actually left is history.
+		if err := store.Record(id, scope, prepared, res, sendErr); err != nil {
+			fmt.Fprintln(os.Stderr, "warning: the history was not written:", err)
+		}
+	}
+	if sendErr != nil {
+		return fail(fmt.Errorf("%s", prepared.Redact(scope, sendErr))), true
+	}
+
+	code := 0
+	if res.StatusCode >= 400 {
+		code = 1
+	}
+	if asJSON {
+		report := sendReport{ID: id, Method: prepared.Method, URL: prepared.DisplayURL, Status: res.Status,
+			StatusCode: res.StatusCode, Millis: res.Duration.Milliseconds(), Size: res.Size,
+			Truncated: res.Truncated, Headers: res.Header}
+		if utf8.Valid(res.Body) {
+			report.Body = string(res.Body)
+		} else {
+			report.BodyOmitted = "not text; use -o to save it"
+		}
+		if rc := printJSON(report); rc != 0 {
+			return rc, true
+		}
+		return code, true
+	}
+
+	fmt.Fprintf(os.Stderr, "%s %s\n%s %s  %d ms  %d bytes\n", prepared.Method, prepared.DisplayURL,
+		res.Proto, res.Status, res.Duration.Milliseconds(), res.Size)
+	if showHeaders {
+		for _, name := range sortedKeys(res.Header) {
+			for _, v := range res.Header[name] {
+				fmt.Fprintf(os.Stderr, "%s: %s\n", name, v)
+			}
+		}
+	}
+	if res.Truncated {
+		fmt.Fprintf(os.Stderr, "warning: the body was cut at %d bytes\n", apiclient.MaxResponseBytes)
+	}
+	if outFile != "" {
+		if err := os.WriteFile(outFile, res.Body, 0o644); err != nil {
+			return fail(err), true
+		}
+		return code, true
+	}
+	body := res.Body
+	if res.ContentType() == "application/json" || strings.HasSuffix(res.ContentType(), "+json") {
+		// Indented for reading; the bytes are the server's otherwise.
+		var buf strings.Builder
+		var raw json.RawMessage
+		if json.Unmarshal(body, &raw) == nil {
+			enc := json.NewEncoder(&buf)
+			enc.SetIndent("", "  ")
+			enc.SetEscapeHTML(false)
+			if enc.Encode(raw) == nil {
+				body = []byte(buf.String())
+			}
+		}
+	}
+	os.Stdout.Write(body)
+	if len(body) > 0 && body[len(body)-1] != '\n' {
+		fmt.Println()
+	}
+	return code, true
+}
+
+func sortedKeys(h map[string][]string) []string {
+	keys := make([]string, 0, len(h))
+	for k := range h {
+		keys = append(keys, k)
+	}
+	// Few enough that an insertion sort keeps the import list short.
+	for i := 1; i < len(keys); i++ {
+		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
+			keys[j], keys[j-1] = keys[j-1], keys[j]
+		}
+	}
+	return keys
+}

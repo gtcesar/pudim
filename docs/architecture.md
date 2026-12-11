@@ -7,6 +7,7 @@ cmd/pudim          one binary: `open`, `run`, `build`, `modules`, `project inspe
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 assets             artwork: icon, wordmark, mascot, splash; embedded where the IDE uses it
+internal/apiclient saved HTTP requests, environments, variables and sending them
 internal/product   the product's names and identifiers, and the move from the earlier name
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runconfig named run configurations; env values kept local
@@ -651,3 +652,49 @@ Not built yet: talking to a running IDE window over local IPC so the UI
 shows MCP activity as it happens and can draw the confirmation itself
 (which would remove the limit above), per-client rules, and remembering an
 approval for a session. The MCP tab reloads when opened or on Refresh.
+
+## API client
+
+`internal/apiclient` follows the split of the run configurations: what is
+shared says everything but the secrets.
+
+```
+.pudim/api/settings.json                          project defaults, TLS
+.pudim/api/environments/<name>.json               variables; secrets by name
+.pudim/api/collections/<c>/collection.json        variables, authentication
+.pudim/api/collections/<c>/<folder>/folder.json   authentication (optional)
+.pudim/api/collections/<c>/<folder>/<request>.json
+.pudim/local/api-secrets.json                     values, mode 0600, ignored
+.pudim/local/api-history.jsonl                    what was sent, ignored
+```
+
+One request per file keeps diffs small and lets two people edit
+different requests without a conflict. An id is the path under
+`collections/` with slashes, and `CheckID` is the only door: names with
+no dots in front, no separators, no reserved words.
+
+Sending is three steps so that each front end can put its own check in
+the middle: `Scope` merges the variables, `Prepare` builds the request,
+`Sender.Send` sends it. Between the last two a front end looks at
+`Scope.Protected` and `Prepared.ReadOnly` and decides whether to ask.
+
+Decisions that are easy to undo by accident:
+
+- **Secrets are never searched for to hide them in a URL.** The URL is
+  built a second time with the secrets' names in place of their values
+  (`Prepared.DisplayURL`); escaping changes a value and a search would
+  miss it. `Scope.Redact` (a search) is only for text that comes from
+  elsewhere, such as a network error.
+- **A declared secret with no value on this machine hides a variable of
+  the same name from a wider scope,** so the request fails as undefined
+  instead of sending something else as the token.
+- **Variables in the query part of a URL are escaped as they go in;**
+  before the question mark they are not, which is what lets `{{base}}`
+  hold an address.
+- **Uploads are read only from inside the project.** Request files come
+  with the repository; a cloned one must not be able to post a file from
+  the user's home.
+- **History holds no headers and no bodies.**
+
+Not done: the window, the MCP tools (with a network permission class of
+their own), tests and the runner, Go route discovery, import and export.
