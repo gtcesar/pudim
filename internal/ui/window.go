@@ -143,6 +143,7 @@ type window struct {
 	actionMenu  *gtk.Popover
 	actionCount int
 	findBar     *findBar
+	conflicts   *conflictBar
 	sidebar     *gtk.Stack
 	// sideTitle names the sidebar page shown; rail holds the buttons
 	// that choose it, by page name.
@@ -223,6 +224,9 @@ func newWindow(app *gtk.Application, root string) *window {
 		glib.IdleAdd(func() {
 			w.outline.refresh()
 			w.showCursor()
+			if w.conflicts != nil {
+				w.conflicts.refresh()
+			}
 		})
 	})
 
@@ -274,6 +278,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.notebook.SetVExpand(true)
 	editor := gtk.NewBox(gtk.OrientationVertical, 0)
 	editor.Append(w.findBar.widget)
+	w.conflicts = newConflictBar(w)
+	editor.Append(w.conflicts.widget)
 	editor.Append(w.notebook)
 	w.centre = gtk.NewStack()
 	w.centre.AddNamed(w.newWelcome(), "welcome")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,6 +39,13 @@ type gitPanel struct {
 	commits   []git.CommitInfo
 	history   *gtk.ListBox
 	branchBtn *gtk.Button
+	mergeBtn  *gtk.Button
+	// merge is the merge that stopped half way, if any, read with the
+	// status; mergeBar says so and offers to finish or abort it.
+	merge       git.MergeState
+	mergeBar    *gtk.Box
+	mergeLabel  *gtk.Label
+	mergeFinish *gtk.Button
 	// remote holds Fetch, Pull and Push; pushing is set while the push
 	// plan is being worked out or its confirmation is open.
 	remote                     *gtk.Box
@@ -73,6 +81,26 @@ func newGitPanel(w *window) *gitPanel {
 	top.Append(g.branch)
 	g.branchBtn = iconButton("chevron-down", "Switch branch or create one", g.showBranches)
 	top.Append(g.branchBtn)
+	g.mergeBtn = iconButton("git-merge", "Merge another branch into this one", g.showMerge)
+	top.Append(g.mergeBtn)
+
+	g.mergeLabel = gtk.NewLabel("")
+	g.mergeLabel.SetXAlign(0)
+	g.mergeLabel.SetWrap(true)
+	g.mergeFinish = gtk.NewButtonWithLabel("Finish merge")
+	g.mergeFinish.AddCSSClass("suggested-action")
+	g.mergeFinish.SetTooltipText("Commit the merge, once no file is in conflict")
+	g.mergeFinish.ConnectClicked(g.finishMerge)
+	abort := gtk.NewButtonWithLabel("Abort")
+	abort.SetTooltipText("Give the merge up and put the files back as they were before it")
+	abort.ConnectClicked(g.abortMerge)
+	mergeButtons := gtk.NewBox(gtk.OrientationHorizontal, 6)
+	mergeButtons.Append(g.mergeFinish)
+	mergeButtons.Append(abort)
+	g.mergeBar = gtk.NewBox(gtk.OrientationVertical, 4)
+	g.mergeBar.Append(g.mergeLabel)
+	g.mergeBar.Append(mergeButtons)
+	g.mergeBar.SetVisible(false)
 	top.Append(iconButton("refresh-cw", "Reload", g.load))
 
 	// The remote: what Fetch learns is shown as counts on Pull and Push.
@@ -142,6 +170,11 @@ func newGitPanel(w *window) *gitPanel {
 	g.list.SetSelectionMode(gtk.SelectionSingle)
 	g.list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(g.rows) && !g.rows[i].header {
+			// A file in conflict is resolved in the editor.
+			if r := g.rows[i]; r.file.Conflict {
+				g.w.openFile(filepath.Join(g.state.Root, filepath.FromSlash(r.file.Path)))
+				return
+			}
 			g.showDiff(g.rows[i])
 		}
 	})
@@ -174,6 +207,7 @@ func newGitPanel(w *window) *gitPanel {
 	g.widget.SetMarginEnd(8)
 	g.widget.Append(top)
 	g.widget.Append(g.remote)
+	g.widget.Append(g.mergeBar)
 	g.widget.Append(msgFrame)
 	g.widget.Append(buttons)
 	g.widget.Append(g.status)
@@ -218,13 +252,18 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 		st, statusErr = git.GetStatus(ctx, g.w.root)
 		var branches []git.Branch
 		var commits []git.CommitInfo
+		var merge git.MergeState
 		if statusErr == nil {
+			merge, _ = git.GetMergeState(ctx, g.w.root)
 			branches, _ = git.Branches(ctx, g.w.root)
 			commits, _ = git.Log(ctx, g.w.root, historyRows, "")
 		}
 		glib.IdleAdd(func() {
 			g.busy = false
+			g.merge = merge
 			g.show(st, statusErr)
+			g.showMergeState()
+			g.w.conflicts.refresh()
 			g.showHistory(branches, commits)
 			if statusErr == nil {
 				g.w.showBranch(st.Branch)
@@ -361,7 +400,26 @@ func (g *gitPanel) fileRow(r gitRow) gtk.Widgetter {
 }
 
 func (g *gitPanel) stage(path string) {
-	g.call("Staging", func(ctx context.Context) error { return git.Stage(ctx, g.state.Root, path) }, nil)
+	do := func() {
+		g.call("Staging", func(ctx context.Context) error { return git.Stage(ctx, g.state.Root, path) }, nil)
+	}
+	// Staging is how Git is told a conflict is resolved: not by accident
+	// while the markers are still in the file.
+	full := filepath.Join(g.state.Root, filepath.FromSlash(path))
+	if data, err := os.ReadFile(full); err == nil && len(git.Conflicts(string(data))) > 0 {
+		choose(&g.w.win.Window, filepath.Base(path)+" still has conflict markers",
+			"Staging it tells Git the conflict is resolved, and the markers would be committed as they are.",
+			[]string{"Cancel", "Open the file", "Stage anyway"}, func(choice int) {
+				switch choice {
+				case 1:
+					g.w.openFile(full)
+				case 2:
+					do()
+				}
+			})
+		return
+	}
+	do()
 }
 
 func (g *gitPanel) unstage(path string) {
@@ -506,6 +564,159 @@ func (g *gitPanel) filesChanged() {
 			g.w.reloadIfUnmodified(d.path)
 		}
 	}
+}
+
+// showMergeState shows or hides the line about a merge that stopped.
+func (g *gitPanel) showMergeState() {
+	m := g.merge
+	g.mergeBar.SetVisible(m.InProgress)
+	g.mergeBtn.SetSensitive(!m.InProgress && g.state.Branch != "")
+	if !m.InProgress {
+		return
+	}
+	switch n := len(m.Conflicts); n {
+	case 0:
+		g.mergeLabel.SetText("Merging " + m.Other + ": every conflict is resolved")
+	case 1:
+		g.mergeLabel.SetText("Merging " + m.Other + ": 1 file in conflict. Open it (marked !) to resolve.")
+	default:
+		g.mergeLabel.SetText(fmt.Sprintf("Merging %s: %d files in conflict. Open them (marked !) to resolve.", m.Other, n))
+	}
+	g.mergeFinish.SetSensitive(len(m.Conflicts) == 0)
+}
+
+// showMerge lists the other branches; choosing one merges it into the
+// current one.
+func (g *gitPanel) showMerge() {
+	pop := gtk.NewPopover()
+	pop.SetParent(g.mergeBtn)
+	pop.ConnectClosed(func() { glib.IdleAdd(pop.Unparent) })
+	head := gtk.NewLabel("Merge into " + g.state.Branch + ":")
+	head.SetXAlign(0)
+	head.AddCSSClass("dim-label")
+	list := gtk.NewListBox()
+	list.SetSelectionMode(gtk.SelectionNone)
+	var others []string
+	for _, b := range g.branches {
+		if b.Current {
+			continue
+		}
+		others = append(others, b.Name)
+		label := gtk.NewLabel(b.Name)
+		label.SetXAlign(0)
+		label.SetMarginTop(3)
+		label.SetMarginBottom(3)
+		list.Append(label)
+	}
+	list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
+		i := row.Index()
+		pop.Popdown()
+		if i >= 0 && i < len(others) {
+			g.mergeBranch(others[i])
+		}
+	})
+	box := gtk.NewBox(gtk.OrientationVertical, 6)
+	box.Append(head)
+	if len(others) == 0 {
+		none := gtk.NewLabel("There is no other local branch")
+		none.SetXAlign(0)
+		box.Append(none)
+	} else {
+		box.Append(list)
+	}
+	pop.SetChild(box)
+	pop.Popup()
+}
+
+// mergeBranch merges a branch into the current one. Unsaved edits are
+// saved first: the merge rewrites files, and a buffer that differs from
+// its file would be in the way of reading the result.
+func (g *gitPanel) mergeBranch(name string) {
+	for _, d := range g.w.docs {
+		if d.buf.Modified() && !g.w.save(d) {
+			return
+		}
+	}
+	var res git.MergeResult
+	g.call("Merging "+name, func(ctx context.Context) (err error) {
+		res, err = git.Merge(ctx, g.state.Root, name)
+		return err
+	}, func(err error) {
+		g.filesChanged()
+		switch {
+		case err != nil:
+			showError(&g.w.win.Window, "Could not merge "+name, err)
+		case res.Outcome == git.Conflicted:
+			g.status.SetText(fmt.Sprintf("%d files in conflict", len(res.Conflicts)))
+			// The first one, so that the way on is in front.
+			if len(res.Conflicts) > 0 {
+				g.w.openFile(filepath.Join(g.state.Root, filepath.FromSlash(res.Conflicts[0])))
+				g.w.conflicts.move(1)
+			}
+		case res.Outcome == git.UpToDate:
+			g.status.SetText(name + " has nothing this branch lacks")
+		case res.Outcome == git.FastForward:
+			g.status.SetText("Moved forward to " + name + " (" + res.Commit + ")")
+		default:
+			g.status.SetText("Merged " + name + " (" + res.Commit + ")")
+		}
+	})
+}
+
+func (g *gitPanel) finishMerge() {
+	hash := ""
+	g.call("Finishing the merge", func(ctx context.Context) (err error) {
+		hash, err = git.FinishMerge(ctx, g.state.Root)
+		return err
+	}, func(err error) {
+		if err != nil {
+			showError(&g.w.win.Window, "Could not finish the merge", err)
+			return
+		}
+		g.status.SetText("Merge committed (" + hash + ")")
+	})
+}
+
+// abortMerge asks first: resolutions made so far are lost with it.
+func (g *gitPanel) abortMerge() {
+	choose(&g.w.win.Window, "Abort the merge of "+g.merge.Other+"?",
+		"The files go back to how they were before the merge. What you resolved so far is lost.",
+		[]string{"Keep merging", "Abort the merge"}, func(choice int) {
+			if choice == 1 {
+				g.doAbortMerge()
+			}
+		})
+}
+
+func (g *gitPanel) doAbortMerge() {
+	// The files that were in conflict when the merge stopped: what was
+	// done to them in the editor since is part of what is given up.
+	var conflicted []string
+	for _, f := range g.merge.Conflicts {
+		conflicted = append(conflicted, filepath.Join(g.state.Root, filepath.FromSlash(f)))
+	}
+	for _, d := range g.w.docs {
+		if len(git.Conflicts(d.text())) > 0 || g.w.conflicts.inMerge(d) {
+			conflicted = append(conflicted, d.path)
+		}
+	}
+	g.call("Aborting the merge", func(ctx context.Context) error { return git.AbortMerge(ctx, g.state.Root) },
+		func(err error) {
+			if err == nil {
+				for _, path := range conflicted {
+					if d := g.w.find(path); d != nil {
+						// Unsaved or not: the abort was asked for knowing it.
+						d.buf.SetModified(false)
+					}
+				}
+			}
+			g.filesChanged()
+			if err != nil {
+				showError(&g.w.win.Window, "Could not abort the merge", err)
+				return
+			}
+			g.status.SetText("Merge aborted")
+		})
 }
 
 // switchTo checks out a branch. Git refuses if uncommitted changes would

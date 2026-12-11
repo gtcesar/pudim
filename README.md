@@ -741,8 +741,45 @@ helper or your ssh agent must already work, as they do in a terminal. If
 they do not, the operation fails with Git's message instead of hanging.
 Credentials embedded in a remote URL are removed from everything shown.
 
-Not there yet: merging or rebasing diverged branches, resolving
-conflicts, choosing among several remotes, tags, and force push (which
+## Merging branches
+
+The merge button beside the branch name lists the other local branches;
+choosing one merges it into the current one. It ends in one of four
+ways: nothing to do, the branch moved forward, a merge commit was made,
+or it **stopped at conflicts**.
+
+When it stops, the Git page says how many files are in conflict and
+marks them `!`; the first opens in the editor, and a bar above it does
+the work:
+
+- this branch's lines are green, the other branch's blue;
+- ↑ and ↓ go from conflict to conflict;
+- **Keep mine**, **Keep theirs** and **Keep both** replace the conflict
+  the cursor is in, and Undo takes that back. You can also just edit;
+- with none left, **Mark as resolved** saves the file and tells Git.
+
+**Finish merge** commits once no file is in conflict; **Abort** puts
+every file back as it was before the merge, after asking. Staging a
+file that still has markers asks first.
+
+```bash
+pudim git merge feature            # JSON; exit status 1 when it stops at conflicts
+pudim git merge --status
+pudim git conflicts cart.go        # each conflict's lines and sides (JSON)
+pudim git resolve cart.go theirs 2 # one conflict; without the number, all
+pudim git merge --continue         # or --abort
+```
+
+MCP clients can read the state of a merge and a file's conflicts with
+`git_conflicts`; they cannot merge or resolve.
+
+Known limitations: only local branches are merged (fetch first, then
+merge the tracking branch from a terminal); no rebase, no cherry-pick;
+a file deleted on one side and changed on the other has no markers and
+is resolved by staging or removing it; the sides are not shown side by
+side.
+
+Not there yet: rebasing, choosing among several remotes, tags, and force push (which
 will need its own confirmation). MCP clients get no fetch, pull or push
 tool: `git_status` reports ahead and behind, and that is all.
 

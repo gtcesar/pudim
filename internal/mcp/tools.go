@@ -157,6 +157,15 @@ func (s *Server) registerTools() {
 	}, s.goSymbols)
 
 	register(s, &sdk.Tool{
+		Name: "git_conflicts",
+		Description: "Whether a Git merge stopped half way, which files are still in conflict and, with path, " +
+			"the conflicts marked in that file: the lines of each side and where the markers are. Read-only.",
+		Annotations: readOnly("Merge conflicts"),
+	}, permissions.Read, func(in conflictsInput) request {
+		return request{Summary: "read the state of the merge", Params: map[string]any{"path": in.Path}}
+	}, s.gitConflicts)
+
+	register(s, &sdk.Tool{
 		Name: "git_log",
 		Description: "List recent commits reachable from HEAD, newest first: id, author, date and subject " +
 			"line. With path, only commits that changed that file.",
@@ -541,6 +550,56 @@ func (s *Server) goPlaces(ctx context.Context, in placeInput, find func(ctx cont
 		out.References = append(out.References, r)
 	}
 	return outcome[*referencesOutput]{Result: out}, nil
+}
+
+type conflictsInput struct {
+	Path string `json:"path,omitempty" jsonschema:"a file whose conflicts to list, absolute or relative to the workspace root"`
+}
+
+type conflictsOutput struct {
+	Merging   bool           `json:"merging" jsonschema:"a merge stopped and waits to be finished or aborted"`
+	Other     string         `json:"other,omitempty" jsonschema:"the branch being merged in"`
+	Files     []string       `json:"files" jsonschema:"files still in conflict, relative to the repository root"`
+	Conflicts []git.Conflict `json:"conflicts,omitempty" jsonschema:"the conflicts of path; ours is the current branch, theirs the one merged in"`
+	Truncated bool           `json:"truncated,omitempty"`
+}
+
+// maxConflicts and maxConflictSide bound a reply about one file.
+const (
+	maxConflicts    = 100
+	maxConflictSide = 8000
+)
+
+func (s *Server) gitConflicts(ctx context.Context, in conflictsInput) (outcome[*conflictsOutput], error) {
+	var none outcome[*conflictsOutput]
+	state, err := git.GetMergeState(ctx, s.root)
+	if err != nil {
+		return none, err
+	}
+	out := &conflictsOutput{Merging: state.InProgress, Other: state.Other, Files: state.Conflicts}
+	if in.Path != "" {
+		path, err := s.resolve(in.Path)
+		if err != nil {
+			return none, err
+		}
+		found, err := git.FileConflicts(ctx, s.root, path)
+		if err != nil {
+			return none, err
+		}
+		if out.Truncated = len(found) > maxConflicts; out.Truncated {
+			found = found[:maxConflicts]
+		}
+		for i := range found {
+			for _, side := range []*string{&found[i].Ours, &found[i].Theirs} {
+				if len(*side) > maxConflictSide {
+					*side = strings.ToValidUTF8((*side)[:maxConflictSide], "") + "\n…"
+					out.Truncated = true
+				}
+			}
+		}
+		out.Conflicts = found
+	}
+	return outcome[*conflictsOutput]{Result: out}, nil
 }
 
 type gitLogInput struct {

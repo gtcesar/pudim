@@ -343,6 +343,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"go_tools":   true,
 		"go_symbols": true, "find_files": true,
 		"git_log":       true,
+		"git_conflicts": true,
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run":          false,
 		"debug_breakpoints": false, "debug_run_to_breakpoint": false,
@@ -940,6 +941,58 @@ func TestGoImplementationsAndHints(t *testing.T) {
 	} {
 		if res := h.call(t, "go_hints", bad, nil); !res.IsError {
 			t.Errorf("go_hints %v was accepted", bad)
+		}
+	}
+}
+
+func TestGitConflictsOverMCP(t *testing.T) {
+	root := program(t, "")
+	ctx := context.Background()
+	gitDo := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.test", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.test",
+			"GIT_CONFIG_GLOBAL="+filepath.Join(t.TempDir(), "none"), "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil && args[0] != "merge" {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	file := filepath.Join(root, "notes.txt")
+	write := func(body, message string) {
+		os.WriteFile(file, []byte(body), 0o644)
+		gitDo("add", "-A")
+		gitDo("commit", "-q", "-m", message)
+	}
+	gitDo("init", "-q", "-b", "main")
+	write("one\ntwo\n", "base")
+	gitDo("switch", "-q", "-c", "feature")
+	write("one\nTWO theirs\n", "theirs")
+	gitDo("switch", "-q", "main")
+	write("one\ntwo mine\n", "mine")
+
+	h := connect(t, root)
+	var out conflictsOutput
+	if res := h.call(t, "git_conflicts", nil, &out); res.IsError || out.Merging || len(out.Files) != 0 {
+		t.Fatalf("before the merge: %s %+v", resultText(res), out)
+	}
+	gitDo("merge", "--no-edit", "feature")
+	out = conflictsOutput{}
+	res := h.call(t, "git_conflicts", map[string]any{"path": "notes.txt"}, &out)
+	if res.IsError || !out.Merging || out.Other != "feature" || len(out.Files) != 1 || out.Files[0] != "notes.txt" || len(out.Conflicts) != 1 {
+		t.Fatalf("during the merge: %s %+v", resultText(res), out)
+	}
+	if c := out.Conflicts[0]; c.Ours != "two mine\n" || c.Theirs != "TWO theirs\n" || c.Start != 2 || c.End != 6 {
+		t.Errorf("conflict = %+v", c)
+	}
+	if res := h.call(t, "git_conflicts", map[string]any{"path": "../outside.txt"}, nil); !res.IsError {
+		t.Error("a path outside the root was accepted")
+	}
+	// Nothing here merges or resolves.
+	tools, _ := h.ListTools(ctx, nil)
+	for _, tool := range tools.Tools {
+		if strings.Contains(tool.Name, "merge") || strings.Contains(tool.Name, "resolve") {
+			t.Errorf("%s: MCP must not change the repository", tool.Name)
 		}
 	}
 }

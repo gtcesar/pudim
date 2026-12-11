@@ -107,6 +107,9 @@ func newDocument(w *window, path, text string) *document {
 		}
 		d.scheduleFolds()
 		d.scheduleHints(w)
+		if w.conflicts != nil && w.current() == d {
+			w.conflicts.schedule()
+		}
 		w.outline.schedule()
 		w.scheduleChangeMarks(d)
 	})

@@ -65,6 +65,13 @@ Usage:
   {cmd} git branches           local branches (JSON)
   {cmd} git switch <branch>    check out a branch; never forces
   {cmd} git branch <name>      create a branch here and switch to it
+  {cmd} git merge <branch>     merge a local branch into this one; stops at conflicts (JSON)
+  {cmd} git merge --status | --abort | --continue
+                             a merge that stopped: what is left, give it up, commit it
+  {cmd} git conflicts <file>   the conflicts marked in a file (JSON)
+  {cmd} git resolve <file> ours|theirs|both [n]
+                             keep one side, or both, of conflict n (all without n);
+                             the file is staged when none is left
   {cmd} git log [-n N] [file]  recent commits (JSON)
   {cmd} git show <commit>      a commit's message and diff
   {cmd} git remotes            configured remotes, credentials removed (JSON)
@@ -477,6 +484,63 @@ func run(args []string) int {
 		}
 		return 0
 
+	case len(args) == 3 && args[0] == "git" && args[1] == "merge":
+		switch args[2] {
+		case "--status":
+			state, err := git.GetMergeState(ctx, ".")
+			if err != nil {
+				return fail(err)
+			}
+			return printJSON(state)
+		case "--abort":
+			if err := git.AbortMerge(ctx, "."); err != nil {
+				return fail(err)
+			}
+			return 0
+		case "--continue":
+			hash, err := git.FinishMerge(ctx, ".")
+			if err != nil {
+				return fail(err)
+			}
+			fmt.Println(hash)
+			return 0
+		}
+		res, err := git.Merge(ctx, ".", args[2])
+		if err != nil {
+			return fail(err)
+		}
+		printJSON(res)
+		if res.Outcome == git.Conflicted {
+			return 1
+		}
+		return 0
+
+	case len(args) == 3 && args[0] == "git" && args[1] == "conflicts":
+		found, err := git.FileConflicts(ctx, ".", absPath(args[2]))
+		if err != nil {
+			return fail(err)
+		}
+		if found == nil {
+			found = []git.Conflict{}
+		}
+		return printJSON(found)
+
+	case (len(args) == 4 || len(args) == 5) && args[0] == "git" && args[1] == "resolve":
+		index := -1
+		if len(args) == 5 {
+			n, err := strconv.Atoi(args[4])
+			if err != nil || n < 1 {
+				return fail(errors.New("git resolve: the conflict is a number, counted from 1"))
+			}
+			index = n - 1
+		}
+		left, err := git.ResolveFile(ctx, ".", absPath(args[2]), index, git.Side(args[3]))
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Printf("%d conflicts left in %s\n", left, args[2])
+		return 0
+
 	case len(args) >= 2 && args[0] == "git" && args[1] == "log":
 		rest, n := args[2:], 0
 		if len(rest) >= 2 && rest[0] == "-n" {
@@ -776,6 +840,15 @@ func showLog(dir string, n int) int {
 		}
 	}
 	return 0
+}
+
+// absPath is a path given on the command line, from where the command
+// was run and not from the repository's root.
+func absPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // cutLast cuts s around the last sep: a file name may hold one too.

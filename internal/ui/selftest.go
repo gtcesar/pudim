@@ -831,7 +831,9 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 		selfTestTerm(w, say, fail, func() {
 			selfTestNavigate(w, say, fail, func() {
 				selfTestRefinements(w, say, fail, func() {
-					selfTestRemote(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+					selfTestRemote(w, say, fail, func() {
+						selfTestMerge(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+					})
 				})
 			})
 		})
@@ -1348,6 +1350,95 @@ func selfTestDebugMore(w *window, say, fail func(string, ...any), then func()) {
 					say("debug: the test ran to its end pass=%v only that test=%v goroutines cleared=%v", strings.Contains(out, "PASS"), !strings.Contains(out, "TestNever"), g.routines.RowAtIndex(0) == nil)
 					os.RemoveAll(dir)
 					then()
+				})
+			})
+		})
+	})
+}
+
+// selfTestMerge merges a branch that conflicts with this one, resolves
+// the conflict in the editor and finishes; then another, and aborts it.
+func selfTestMerge(w *window, say, fail func(string, ...any), then func()) {
+	g, b := w.git, w.conflicts
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	file := filepath.Join(w.root, "mergedemo.txt")
+	commit := func(text, message string) {
+		os.WriteFile(file, []byte(text), 0o644)
+		git.Stage(ctx, w.root, file)
+		git.Commit(ctx, w.root, message)
+	}
+	// Two branches change the same line, twice over.
+	diverge := func(branch, theirs, ours string) {
+		git.CreateBranch(ctx, w.root, branch)
+		commit(theirs, branch+" work")
+		git.Switch(ctx, w.root, "main")
+		commit(ours, "main work")
+	}
+	commit("one\ntwo\nthree\n", "merge demo")
+	diverge("feature-merge", "one\nTWO theirs\nthree\n", "one\ntwo mine\nthree\n")
+	idle := func() bool { return !g.busy }
+	tagged := func(d *document, line int, name string) bool {
+		iter, ok := d.buf.IterAtLine(line - 1)
+		tag := d.buf.TagTable().Lookup(name)
+		return ok && tag != nil && iter.HasTag(tag)
+	}
+	g.load()
+	waitFor("git status", 15000, idle, fail, func() {
+		g.mergeBranch("feature-merge")
+		waitFor("the merge to stop", 30000, idle, fail, func() {
+			d := w.current()
+			if d == nil || d.path != file {
+				fail("merge: the file in conflict was not opened")
+				then()
+				return
+			}
+			say("merge: stopped=%v bar=%q finish enabled=%v merge button=%v opened the file=%v cursor line=%d",
+				g.merge.InProgress, g.mergeLabel.Text(), g.mergeFinish.Sensitive(), g.mergeBtn.Sensitive(), d.path == file,
+				d.buf.IterAtMark(d.buf.GetInsert()).Line()+1)
+			b.refresh()
+			say("merge: editor bar=%v %q mine painted=%v theirs painted=%v resolved shown=%v enabled=%v",
+				b.widget.Visible(), b.label.Text(), tagged(d, 3, "conflict-ours"), tagged(d, 5, "conflict-theirs"),
+				b.resolved.Visible(), b.resolved.Sensitive())
+			b.keep(git.Both)
+			say("merge: keep both text=%q modified=%v bar=%q resolved enabled=%v paint gone=%v", d.text(), d.buf.Modified(), b.label.Text(),
+				b.resolved.Sensitive(), !tagged(d, 2, "conflict-ours"))
+			b.markResolved()
+			waitFor("marking as resolved", 15000, idle, fail, func() {
+				say("merge: resolved conflicts left=%d finish enabled=%v editor bar=%v", len(g.merge.Conflicts), g.mergeFinish.Sensitive(), b.widget.Visible())
+				g.finishMerge()
+				waitFor("finishing the merge", 15000, idle, fail, func() {
+					subject := ""
+					if len(g.commits) > 0 {
+						subject = g.commits[0].Subject
+					}
+					say("merge: finished in progress=%v bar hidden=%v last commit=%q status=%q", g.merge.InProgress, !g.mergeBar.Visible(), subject, g.status.Text())
+					// A second one, given up.
+					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					defer cancel()
+					git.CreateBranch(ctx, w.root, "feature-abort")
+					os.WriteFile(file, []byte("ONE theirs\ntwo mine\nTWO theirs\nthree\n"), 0o644)
+					git.Stage(ctx, w.root, file)
+					git.Commit(ctx, w.root, "abort work")
+					git.Switch(ctx, w.root, "main")
+					os.WriteFile(file, []byte("one mine\ntwo mine\nTWO theirs\nthree\n"), 0o644)
+					git.Stage(ctx, w.root, file)
+					git.Commit(ctx, w.root, "main again")
+					w.reloadIfUnmodified(file)
+					g.mergeBranch("feature-abort")
+					waitFor("the second merge to stop", 30000, idle, fail, func() {
+						stopped := g.merge.InProgress && len(g.merge.Conflicts) == 1
+						b.keep(git.Theirs)
+						g.doAbortMerge()
+						waitFor("aborting", 15000, idle, fail, func() {
+							data, _ := os.ReadFile(file)
+							say("merge: second stopped=%v aborted in progress=%v file back=%v editor back=%v bar hidden=%v status=%q",
+								stopped, g.merge.InProgress, string(data) == "one mine\ntwo mine\nTWO theirs\nthree\n",
+								d.text() == string(data), !b.widget.Visible(), g.status.Text())
+							w.closeDoc(d)
+							then()
+						})
+					})
 				})
 			})
 		})
