@@ -753,11 +753,12 @@ running process, no conditional breakpoints, no list of goroutines.
 
 ## Versioning
 
-`v0.1.0` is the first tag, `v0.2.0` the API client and `v0.3.0` the
-database explorer. `0.x` means the IDE is still changing shape;
+`v0.1.0` is the first tag, `v0.2.0` the API client, `v0.3.0` the
+database explorer and `v0.4.0` the rest of the database client: the
+data grid, the SQL console, files in and out, and its MCP tools. `0.x` means the IDE is still changing shape;
 `1.0.0` is for when the daily editing flow is complete and stable on the
 three systems. A build made from a tag is given its number at build time
-(`-ldflags "-X main.version=0.3.0"`); any other build reports the
+(`-ldflags "-X main.version=0.4.0"`); any other build reports the
 version it is heading to with `-dev+<commit>`, and `.dirty` when the tree
 had uncommitted changes. The commit comes from what the go command
 records in the binary, not from a number typed by hand. `pudim version`
