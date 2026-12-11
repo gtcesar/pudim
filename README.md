@@ -16,9 +16,22 @@ can do too, because all three sit on the same code. An AI agent such as
 Claude or Codex can inspect a project, run its tests or stop at a
 breakpoint through the IDE, under permissions you set per project.
 
-> **Status: early development, version 0.4.** Pudim is developed and tested
-> on macOS (Apple Silicon). Linux and Windows are planned and
-> have not been tried yet. Expect rough edges.
+> **Status: early development, version 0.5.** Pudim is developed and tested
+> on macOS (Apple Silicon), and the
+> [releases](https://github.com/gtcesar/pudim/releases) carry a disk
+> image for it. Linux and Windows are planned and have not been tried
+> yet. Expect rough edges.
+
+## A look at it
+
+| | |
+|---|---|
+| ![The editor on a Go file, with the project tree, the types of the variables written in grey beside the lines and the Go panel on the right](docs/screenshots/editor.png) **Editor**: gopls, with types and parameter names beside the lines | ![The Tests tab with one failed test and the coverage of each file, and the editor painting in green the lines the tests ran](docs/screenshots/tests-coverage.png) **Tests**: results, and coverage painted in the editor |
+| ![The debugger paused at a breakpoint with a condition: goroutines, call stack and variables under the editor](docs/screenshots/debugger.png) **Debugger**: Delve, paused at a breakpoint with a condition | ![A merge with a conflict: the bar above the editor offers to keep mine, theirs or both, and the two sides are tinted](docs/screenshots/merge.png) **Git**: a merge, and its conflict resolved in the editor |
+| ![The API client: a collection of requests, a GET with a parameter and its JSON answer, 200 OK](docs/screenshots/api-client.png) **API client**: collections, environments, the answer | ![The database explorer: the tables of a connection in the sidebar and the rows of one in a grid](docs/screenshots/database.png) **Databases**: the tree of a connection and a table's rows |
+
+The pictures are made by Pudim itself: `PUDIM_TOUR=<folder> pudim open
+<project>` walks through its own screens and saves each one.
 
 ## What it does
 

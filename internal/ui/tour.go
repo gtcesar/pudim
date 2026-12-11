@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
+	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/product"
 	"github.com/gtcesar/pudim/internal/runner"
 )
@@ -58,6 +61,9 @@ func tour(w *window) {
 		w.app.Quit()
 		return
 	}
+	// Wide enough for every page to show whole, the API client and the
+	// Go panel side by side being the widest.
+	w.win.SetDefaultSize(1560, 900)
 	type step struct {
 		name string
 		wait uint
@@ -143,6 +149,11 @@ func tour(w *window) {
 		)
 	}
 	steps = append(steps,
+		step{"17-api-response", 5000, func() { tourAPI(w) }},
+		step{"18-db-table", 9000, func() { tourDB(w) }},
+		step{"18-db-closed", 300, func() { w.rail[sidePages[0].name].SetActive(true) }},
+	)
+	steps = append(steps,
 		step{"16-minimap-and-spaces", 2500, func() {
 			w.openFileAt(file("shapes/shapes.go"), 22, 1, false)
 			w.setMinimap(true)
@@ -172,4 +183,97 @@ func tour(w *window) {
 		})
 	}
 	run(0)
+}
+
+// tourAPI opens the API client on a request that has an answer: a
+// small server of the tour's own gives it one.
+func tourAPI(w *window) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fmt.Println("tour: api:", err)
+		return
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/customers", func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "application/json")
+		rw.Header().Set("X-Request-Id", "7f3a9c12")
+		fmt.Fprint(rw, `{"page":1,"total":3,"customers":[{"id":1,"name":"Ana Souza","email":"ana@example.com","city":"Recife"},`+
+			`{"id":2,"name":"Bruno Lima","email":"bruno@example.com","city":"Curitiba"},`+
+			`{"id":3,"name":"Carla Dias","email":"carla@example.com","city":"Manaus"}]}`)
+	})
+	// The server lives as long as the tour: the program ends with it.
+	go http.Serve(listener, mux)
+
+	a := w.api
+	w.rail["api"].SetActive(true)
+	store := a.store
+	store.CreateCollection(apiclient.Collection{Name: "shop"})
+	store.SaveRequest("shop/customers/list", &apiclient.Request{Method: "GET", URL: "{{base}}/customers"})
+	store.SaveRequest("shop/customers/create", &apiclient.Request{Method: "POST", URL: "{{base}}/customers"})
+	store.SaveRequest("shop/health", &apiclient.Request{Method: "GET", URL: "{{base}}/health"})
+	store.SaveEnvironment(apiclient.Environment{Name: "local", Variables: map[string]string{"base": "http://" + listener.Addr().String()}})
+	a.reload()
+	a.open("shop/customers/list")
+	for i, name := range a.envNames {
+		if name == "local" {
+			a.envDrop.SetSelected(uint(i + 1))
+		}
+	}
+	if t := a.current(); t != nil {
+		t.params.rows[0].name.SetText("page")
+		t.params.rows[0].value.SetText("1")
+		t.send()
+	}
+}
+
+// tourDB opens the first saved connection, its tables and the first of
+// them, the way clicks on the arrows and a double click would. Each
+// read is given time rather than waited for: a picture of what is
+// there by then is what the tour is after.
+func tourDB(w *window) {
+	p := w.db
+	w.rail["db"].SetActive(true)
+	later := func(ms uint, run func()) {
+		glib.TimeoutAdd(ms, func() bool { run(); return false })
+	}
+	expand := func(n *dbNode) {
+		if row := p.rowOf(n); row != nil {
+			row.SetExpanded(true)
+		}
+	}
+	child := func(n *dbNode, label string) *dbNode {
+		for _, c := range n.children {
+			if c.label == label {
+				return c
+			}
+		}
+		return nil
+	}
+	later(800, func() {
+		if p.roots.NItems() == 0 {
+			fmt.Println("tour: db: the project has no saved connection")
+			return
+		}
+		conn := p.nodes[p.roots.String(0)]
+		if conn == nil {
+			return
+		}
+		expand(conn)
+		later(2500, func() {
+			tables := child(conn, "Tables")
+			if tables == nil {
+				fmt.Println("tour: db: no tables")
+				return
+			}
+			expand(tables)
+			later(2000, func() {
+				if len(tables.children) == 0 {
+					return
+				}
+				first := tables.children[0]
+				expand(first)
+				p.openTable(first)
+			})
+		})
+	})
 }
