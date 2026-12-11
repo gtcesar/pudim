@@ -32,6 +32,16 @@ type Config struct {
 	Args []string
 	// Env holds extra KEY=VALUE entries added to the inherited environment.
 	Env []string
+	// WorkDir is the directory the program runs in; empty means Dir. The
+	// build always happens in Dir.
+	WorkDir string
+}
+
+func (c Config) workDir() string {
+	if c.WorkDir != "" {
+		return c.WorkDir
+	}
+	return c.Dir
 }
 
 func (c Config) pkg() string {
@@ -164,7 +174,7 @@ func Run(ctx context.Context, cfg Config, onOutput func(Output), onStart func())
 	if onStart != nil {
 		onStart()
 	}
-	run, err := process.Run(ctx, process.Spec{Name: bin, Args: cfg.Args, Dir: cfg.Dir, Env: cfg.env()},
+	run, err := process.Run(ctx, process.Spec{Name: bin, Args: cfg.Args, Dir: cfg.workDir(), Env: cfg.env()},
 		func(l process.Line) {
 			if onOutput != nil {
 				onOutput(Output{Stage: StageRun, Line: l})

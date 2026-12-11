@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
 	"goforge/internal/process"
+	"goforge/internal/runconfig"
 	"goforge/internal/runner"
 	"goforge/internal/search"
 	"goforge/internal/ui"
@@ -33,6 +35,8 @@ const usage = `GoForge IDE — Built in Go. Built for Go.
 Usage:
   goforge open <path>            open a project directory, or a file in its project
   goforge run [pkg] [-- args]    build and run a main package of the project here
+  goforge run -c <name> [-- args] run a saved configuration; extra args are appended
+  goforge run --list             list saved run configurations (JSON, no env values)
   goforge build [pkg]            check that a package compiles
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
@@ -70,6 +74,42 @@ func run(args []string) int {
 	switch {
 	case len(args) == 2 && args[0] == "open":
 		return ui.Run(args[1])
+
+	case len(args) == 2 && args[0] == "run" && args[1] == "--list":
+		configs, err := runconfig.LoadShared(".")
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(describeConfigs(configs))
+
+	case len(args) >= 3 && args[0] == "run" && args[1] == "-c":
+		if len(args) > 3 && args[3] != "--" {
+			break
+		}
+		configs, err := runconfig.Load(".")
+		if err != nil {
+			return fail(err)
+		}
+		c, ok := runconfig.Find(configs, args[2])
+		if !ok {
+			return fail(fmt.Errorf("no run configuration called %q; see goforge run --list", args[2]))
+		}
+		root, err := filepath.Abs(".")
+		if err != nil {
+			return fail(err)
+		}
+		rc, err := c.Runner(root)
+		if err != nil {
+			return fail(err)
+		}
+		if len(args) > 4 {
+			rc.Args = append(rc.Args, args[4:]...)
+		}
+		if unset := c.Unset(); len(unset) > 0 {
+			fmt.Fprintf(os.Stderr, "goforge: no value on this machine for: %s\n", strings.Join(unset, ", "))
+		}
+		res, err := runner.Run(ctx, rc, printOutput, nil)
+		return exitCode(ctx, res, err)
 
 	case len(args) >= 1 && args[0] == "run":
 		pkg, progArgs, ok := splitRunArgs(args[1:])
@@ -397,4 +437,27 @@ func runTests(ctx context.Context, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// configInfo is a run configuration as shown to the outside: environment
+// variables by name only.
+type configInfo struct {
+	Name    string   `json:"name"`
+	Package string   `json:"package"`
+	Args    []string `json:"args,omitempty"`
+	WorkDir string   `json:"workDir,omitempty"`
+	Env     []string `json:"env,omitempty"`
+}
+
+func describeConfigs(configs []runconfig.Config) []configInfo {
+	out := make([]configInfo, 0, len(configs))
+	for _, c := range configs {
+		info := configInfo{Name: c.Name, Package: c.Package, Args: c.Args, WorkDir: c.WorkDir}
+		for k := range c.Env {
+			info.Env = append(info.Env, k)
+		}
+		sort.Strings(info.Env)
+		out = append(out, info)
+	}
+	return out
 }

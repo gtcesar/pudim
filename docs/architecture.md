@@ -7,6 +7,7 @@ cmd/goforge        one binary: `open`, `run`, `build`, `modules`, `project inspe
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 internal/lsp       gopls client, JSON-RPC over stdio
+internal/runconfig named run configurations; env values kept local
 internal/runner    build and run main packages; parse compiler diagnostics
 internal/git       status, diff, stage and commit through the git command
 internal/gotest    run go test -json and build a report of the results
@@ -159,6 +160,40 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Run configurations
+
+A run configuration names a main package with arguments, a working
+directory and environment variables. `internal/runconfig` stores it in two
+files:
+
+- `.goforge/run.json` is meant to be committed. It has everything except
+  the values of environment variables: only their names.
+- `.goforge/local/run-env.json` (mode 0600) has the values. The directory
+  carries its own `.gitignore` containing `*`, so it stays out of version
+  control whatever the project's ignore rules say.
+
+The split exists because a run environment is where database passwords and
+API keys end up, and the rule is that credentials are never written to
+shareable files. Someone who clones the project gets the configuration and
+a notice listing the variables that have no value on their machine.
+
+`run.json` arrives with the repository, so it is validated like outside
+input: an entry whose package is not a pattern inside the project, whose
+working directory leaves it, or whose variable names are malformed is
+dropped on load. The working directory is checked again with symbolic links
+resolved when a run starts.
+
+Arguments are split shell-style (quotes and backslashes) with nothing
+expanded. The environment also applies to the build step.
+
+Over MCP, `run_config_list` reads only the committed file and returns
+variable names, never values. `app_run` accepts a configuration name and
+then runs with its environment; that needs the execute permission, under
+which the program could read those values anyway.
+
+Not built yet: build flags and tags per configuration, running several
+programs at once, and compound configurations.
+
 ## Git
 
 `internal/git` drives the `git` command for the everyday loop: status
@@ -281,7 +316,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |

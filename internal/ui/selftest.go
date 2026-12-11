@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"goforge/internal/gotest"
 	"goforge/internal/permissions"
+	"goforge/internal/runconfig"
 	"goforge/internal/settings"
 	"os"
 	"path/filepath"
@@ -101,7 +102,9 @@ func selfTest(w *window) {
 							selfTestSearch(w, say, fail, func() {
 								selfTestFiles(w, say)
 								selfTestGit(w, say, fail, func() {
-									selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
+									selfTestTests(w, say, fail, func() {
+										selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+									})
 								})
 							})
 						})
@@ -136,15 +139,7 @@ func waitFor(what string, timeout int, cond func() bool, fail func(string, ...an
 func selfTestRun(w *window, say, fail func(string, ...any)) {
 	p := w.run
 	idle := func() bool { return !p.running() }
-	pick := func(pkg string) bool {
-		for i, name := range p.pkgs {
-			if name == pkg {
-				p.pkgDrop.SetSelected(uint(i))
-				return true
-			}
-		}
-		return false
-	}
+	pick := p.selectEntry
 
 	waitFor("main packages", 60000, func() bool { return len(p.pkgs) > 0 }, fail, func() {
 		say("packages=%v", p.pkgs)
@@ -614,5 +609,30 @@ func selfTestGit(w *window, say, fail func(string, ...any), then func()) {
 				})
 			})
 		})
+	})
+}
+
+// selfTestRunConfig saves a configuration, runs it and deletes it. The
+// root program of the scratch project prints how many arguments it got.
+func selfTestRunConfig(w *window, say, fail func(string, ...any), then func()) {
+	p := w.run
+	c := runconfig.Config{Name: "with args", Package: ".", Args: []string{"x", "y z"}, WorkDir: "internal",
+		Env: map[string]string{"GREETING": "self-test-secret", "NOT_SET": ""}}
+	err := p.saveConfig("", c)
+	entry, _ := p.selectedEntry()
+	shared, _ := os.ReadFile(filepath.Join(w.root, ".goforge", "run.json"))
+	say("run config: saved err=%v entries=%d selected=%q shared file has the name=%v has the value=%v",
+		err, len(p.entries), entry.label, strings.Contains(string(shared), "GREETING"), strings.Contains(string(shared), "self-test-secret"))
+	say("run config: saving a second one with the same name: %v", p.saveConfig("", c))
+
+	p.start(true)
+	waitFor("configured run", 120000, func() bool { return !p.running() }, fail, func() {
+		out := p.outputText()
+		say("run config: status=%q printed argument count 3=%v warned about the unset variable=%v",
+			p.status.Text(), strings.Contains(out, "\n3\n") || strings.HasPrefix(out, "3\n"), strings.Contains(out, "NOT_SET"))
+		err := p.deleteConfig("with args")
+		os.RemoveAll(filepath.Join(w.root, ".goforge"))
+		say("run config: deleted err=%v entries=%d", err, len(p.entries))
+		then()
 	})
 }

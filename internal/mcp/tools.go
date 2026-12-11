@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
 	"goforge/internal/process"
+	"goforge/internal/runconfig"
 	"goforge/internal/runner"
 	"goforge/internal/search"
 	"goforge/internal/workspace"
@@ -76,6 +78,15 @@ func (s *Server) registerTools() {
 	}, s.gitDiff)
 
 	register(s, &sdk.Tool{
+		Name: "run_config_list",
+		Description: "List the project's saved run configurations: name, main package, arguments, working " +
+			"directory and the names of the environment variables each one sets. Values are never returned.",
+		Annotations: readOnly("List run configurations"),
+	}, permissions.Read, func(struct{}) request {
+		return request{Summary: "list the run configurations"}
+	}, s.runConfigList)
+
+	register(s, &sdk.Tool{
 		Name: "build_execute",
 		Description: "Compile a package of the project to check that it builds, without keeping the binary. " +
 			"Returns the compiler's diagnostics as structured problems. Needs the 'build' permission.",
@@ -92,12 +103,15 @@ func (s *Server) registerTools() {
 		Annotations: &sdk.ToolAnnotations{Title: "Run a program"},
 	}, permissions.Execute, func(in runInput) request {
 		summary := "run " + pkgLabel(in.Package)
+		if in.Config != "" {
+			summary = fmt.Sprintf("run the configuration %q, with its environment variables,", in.Config)
+		}
 		if len(in.Args) > 0 {
 			// The user sees the arguments before approving; the log keeps
 			// only how many there were, since arguments can carry secrets.
 			summary += fmt.Sprintf(" with arguments %q", in.Args)
 		}
-		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "argCount": len(in.Args)}}
+		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "config": in.Config, "argCount": len(in.Args)}}
 	}, s.appRun)
 
 	register(s, &sdk.Tool{
@@ -339,6 +353,7 @@ func (s *Server) buildExecute(ctx context.Context, in buildInput) (outcome[*buil
 type runInput struct {
 	Dir            string   `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
 	Package        string   `json:"package,omitempty" jsonschema:"main package relative to dir, such as . or ./cmd/server; defaults to ."`
+	Config         string   `json:"config,omitempty" jsonschema:"name of a saved run configuration (see run_config_list) to use instead of dir and package; args are appended to its own"`
 	Args           []string `json:"args,omitempty" jsonschema:"command-line arguments for the program"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"stop the program after this long; default 60, maximum 600"`
 }
@@ -358,12 +373,32 @@ const (
 
 func (s *Server) appRun(ctx context.Context, in runInput) (outcome[*runOutput], error) {
 	var none outcome[*runOutput]
-	dir, err := s.resolve(in.Dir)
-	if err != nil {
-		return none, err
-	}
-	if err := runner.CheckPackage(in.Package, false); err != nil {
-		return none, err
+	var rc runner.Config
+	if in.Config != "" {
+		if in.Dir != "" || in.Package != "" {
+			return none, errors.New("config cannot be combined with dir or package")
+		}
+		configs, err := runconfig.Load(s.root)
+		if err != nil {
+			return none, err
+		}
+		c, ok := runconfig.Find(configs, in.Config)
+		if !ok {
+			return none, fmt.Errorf("no run configuration called %q", in.Config)
+		}
+		if rc, err = c.Runner(s.root); err != nil {
+			return none, err
+		}
+		rc.Args = append(rc.Args, in.Args...)
+	} else {
+		dir, err := s.resolve(in.Dir)
+		if err != nil {
+			return none, err
+		}
+		if err := runner.CheckPackage(in.Package, false); err != nil {
+			return none, err
+		}
+		rc = runner.Config{Dir: dir, Package: in.Package, Args: in.Args}
 	}
 	timeout := defaultRunTimeout
 	switch {
@@ -378,8 +413,7 @@ func (s *Server) appRun(ctx context.Context, in runInput) (outcome[*runOutput], 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var text tail
-	res, err := runner.Run(runCtx, runner.Config{Dir: dir, Package: in.Package, Args: in.Args},
-		func(o runner.Output) { text.add(o.Text) }, nil)
+	res, err := runner.Run(runCtx, rc, func(o runner.Output) { text.add(o.Text) }, nil)
 
 	timedOut := errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
 	if err != nil && !timedOut {
@@ -471,6 +505,36 @@ func (s *Server) testRun(ctx context.Context, in testInput) (outcome[*testOutput
 		out.Failures = out.Failures[:maxFailures]
 	}
 	return outcome[*testOutput]{Result: out, Failed: !out.OK}, nil
+}
+
+type runConfigInfo struct {
+	Name    string   `json:"name"`
+	Package string   `json:"package"`
+	Args    []string `json:"args"`
+	WorkDir string   `json:"workDir,omitempty"`
+	Env     []string `json:"env" jsonschema:"names of the environment variables the configuration sets; values are not exposed"`
+}
+
+type runConfigListOutput struct {
+	Configurations []runConfigInfo `json:"configurations"`
+}
+
+func (s *Server) runConfigList(context.Context, struct{}) (outcome[*runConfigListOutput], error) {
+	// LoadShared: the file with the values is not even opened.
+	configs, err := runconfig.LoadShared(s.root)
+	if err != nil {
+		return outcome[*runConfigListOutput]{}, err
+	}
+	out := &runConfigListOutput{Configurations: []runConfigInfo{}}
+	for _, c := range configs {
+		info := runConfigInfo{Name: c.Name, Package: c.Package, Args: append([]string{}, c.Args...), WorkDir: c.WorkDir, Env: []string{}}
+		for k := range c.Env {
+			info.Env = append(info.Env, k)
+		}
+		sort.Strings(info.Env)
+		out.Configurations = append(out.Configurations, info)
+	}
+	return outcome[*runConfigListOutput]{Result: out}, nil
 }
 
 type moduleGetInput struct {

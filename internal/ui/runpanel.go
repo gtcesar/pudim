@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"goforge/internal/process"
+	"goforge/internal/runconfig"
 	"goforge/internal/runner"
 )
 
@@ -32,6 +34,8 @@ type runPanel struct {
 	toolbar  *gtk.Box
 	pkgDrop  *gtk.DropDown
 	pkgs     []string
+	configs  []runconfig.Config
+	entries  []runEntry
 	runBtn   *gtk.Button
 	stopBtn  *gtk.Button
 	buildBtn *gtk.Button
@@ -62,7 +66,7 @@ func newRunPanel(w *window) *runPanel {
 	p := &runPanel{w: w}
 
 	p.pkgDrop = gtk.NewDropDownFromStrings(nil)
-	p.pkgDrop.SetTooltipText("Main package to run")
+	p.pkgDrop.SetTooltipText("What to run: a saved configuration or a main package")
 	p.runBtn = iconButton("media-playback-start-symbolic", "Run (⌘R)", func() { p.start(true) })
 	p.stopBtn = iconButton("media-playback-stop-symbolic", "Stop", p.stop)
 	p.buildBtn = iconButton("applications-engineering-symbolic", "Build (⌘B)", func() { p.start(false) })
@@ -77,6 +81,7 @@ func newRunPanel(w *window) *runPanel {
 	p.toolbar.SetMarginStart(8)
 	p.toolbar.SetMarginEnd(8)
 	p.toolbar.Append(p.pkgDrop)
+	p.toolbar.Append(iconButton("emblem-system-symbolic", "Edit run configuration: arguments, environment, working directory", p.editConfig))
 	p.toolbar.Append(p.runBtn)
 	p.toolbar.Append(p.stopBtn)
 	p.toolbar.Append(p.buildBtn)
@@ -152,7 +157,7 @@ func (p *runPanel) loadPackages() {
 		pkgs, err := runner.MainPackages(ctx, p.w.root)
 		glib.IdleAdd(func() {
 			p.pkgs = pkgs
-			p.pkgDrop.SetModel(gtk.NewStringList(pkgs))
+			p.loadConfigs()
 			switch {
 			case err != nil:
 				p.status.SetText("Not a Go project")
@@ -178,7 +183,7 @@ func (p *runPanel) setNotice(text string) {
 func (p *runPanel) running() bool { return p.cancel != nil }
 
 func (p *runPanel) setRunning(running bool) {
-	p.runBtn.SetSensitive(!running && len(p.pkgs) > 0)
+	p.runBtn.SetSensitive(!running && len(p.entries) > 0)
 	p.buildBtn.SetSensitive(!running)
 	if p.tests != nil {
 		p.tests.button.SetSensitive(!running)
@@ -187,11 +192,11 @@ func (p *runPanel) setRunning(running bool) {
 	p.pkgDrop.SetSensitive(!running)
 }
 
-// selectedPackage is the package chosen in the dropdown; "./..." when the
+// selectedPackage is the package of the dropdown's choice; "./..." when the
 // project has no main package, which is still buildable.
 func (p *runPanel) selectedPackage() string {
-	if i := int(p.pkgDrop.Selected()); i >= 0 && i < len(p.pkgs) {
-		return p.pkgs[i]
+	if e, ok := p.selectedEntry(); ok {
+		return e.pkg
 	}
 	return "./..."
 }
@@ -199,7 +204,7 @@ func (p *runPanel) selectedPackage() string {
 // start builds, and if run is set also runs, the selected package. Modified
 // documents are saved first: what runs must be what is on screen.
 func (p *runPanel) start(run bool) {
-	if p.running() || (run && len(p.pkgs) == 0) {
+	if p.running() || (run && len(p.entries) == 0) {
 		return
 	}
 	for _, d := range p.w.docs {
@@ -209,7 +214,19 @@ func (p *runPanel) start(run bool) {
 	}
 
 	cfg := runner.Config{Dir: p.w.root, Package: p.selectedPackage()}
+	var unset []string
+	if e, ok := p.selectedEntry(); ok && e.config != nil && run {
+		var err error
+		if cfg, err = e.config.Runner(p.w.root); err != nil {
+			p.status.SetText(err.Error())
+			return
+		}
+		unset = e.config.Unset()
+	}
 	p.clear()
+	if len(unset) > 0 {
+		p.appendLine("No value on this computer for: "+strings.Join(unset, ", ")+" (set them with the gear button)", "info")
+	}
 	p.bottom.SetCurrentPage(0)
 	p.status.SetText("Building " + cfg.Package + "…")
 

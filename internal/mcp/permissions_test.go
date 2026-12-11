@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"goforge/internal/permissions"
+	"goforge/internal/runconfig"
 )
 
 // marker is the file the test program creates when it really runs. Checking
@@ -334,7 +336,8 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 	want := map[string]bool{
 		"project_inspect": true, "module_list": true, "search_text": true, // read-only
 		"git_status": true, "git_diff": true,
-		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
+		"run_config_list": true,
+		"build_execute":   false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
 	for _, tool := range res.Tools {
@@ -671,5 +674,60 @@ func TestGitToolsReadOnlyAndConfined(t *testing.T) {
 	out, _ := exec.Command("git", "-C", root, "status", "--porcelain").Output()
 	if !strings.Contains(string(out), " M main.go") || strings.Contains(string(out), "A ") {
 		t.Errorf("repository state after read-only tools: %q", out)
+	}
+}
+
+func TestRunConfigurationsOverMCP(t *testing.T) {
+	root := program(t, "\tfmt.Println(\"args:\", os.Args[1:], \"mode:\", os.Getenv(\"APP_MODE\"))\n\twd, _ := os.Getwd()\n\tfmt.Println(\"wd:\", wd)")
+	os.MkdirAll(filepath.Join(root, "data"), 0o755)
+	h := connect(t, root)
+	err := runconfig.Save(h.root, []runconfig.Config{{
+		Name: "dev", Package: ".", Args: []string{"serve"}, WorkDir: "data",
+		Env: map[string]string{"APP_MODE": "development", "API_SECRET": "s3cret-value"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var list struct {
+		Configurations []struct {
+			Name, Package, WorkDir string
+			Args, Env              []string
+		}
+	}
+	res := h.call(t, "run_config_list", nil, &list)
+	if res.IsError || len(list.Configurations) != 1 {
+		t.Fatalf("run_config_list: %s %+v", resultText(res), list)
+	}
+	c := list.Configurations[0]
+	if c.Name != "dev" || len(c.Env) != 2 || c.Env[0] != "API_SECRET" || c.Env[1] != "APP_MODE" {
+		t.Errorf("configuration = %+v", c)
+	}
+	if raw, _ := json.Marshal(res.StructuredContent); strings.Contains(string(raw), "s3cret-value") || strings.Contains(string(raw), "development") {
+		t.Fatalf("run_config_list returned a value: %s", raw)
+	}
+
+	// Listing is a read; running still needs execute.
+	if res := h.call(t, "app_run", map[string]any{"config": "dev"}, nil); !res.IsError || ran(root) {
+		t.Fatal("a configuration ran without the execute permission")
+	}
+	h.store.Set(h.root, permissions.Execute, permissions.Allow)
+	var out runResult
+	if res := h.call(t, "app_run", map[string]any{"config": "dev", "args": []string{"--extra"}}, &out); res.IsError {
+		t.Fatalf("app_run with a configuration: %s", resultText(res))
+	}
+	for _, want := range []string{"args: [serve --extra]", "mode: development", "wd: " + filepath.Join(h.root, "data")} {
+		if !strings.Contains(out.Output, want) {
+			t.Errorf("output %q lacks %q", out.Output, want)
+		}
+	}
+	for _, bad := range []map[string]any{
+		{"config": "nope"},
+		{"config": "dev", "package": "."},
+		{"config": "dev", "dir": "data"},
+	} {
+		if res := h.call(t, "app_run", bad, nil); !res.IsError {
+			t.Errorf("app_run %v was accepted", bad)
+		}
 	}
 }
