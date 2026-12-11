@@ -47,6 +47,8 @@ Usage:
   goforge symbols <file.go>      the declarations in a file (JSON)
   goforge symbols -w <name>      find declarations by name in the project (JSON)
   goforge references <file>:<line>:<col>   where the symbol there is used (JSON)
+  goforge actions <file>:<line>:<col>   fixes and rewrites gopls offers there
+  goforge actions <file>:<line>:<col> --apply "<title>"   apply one of them
   goforge rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
   goforge git status             branch and changed files (JSON)
   goforge git diff [--staged] <file>
@@ -254,6 +256,33 @@ func run(args []string) int {
 			return fail(err)
 		}
 		return printJSON(syms)
+
+	case (len(args) == 2 || len(args) == 4 && args[2] == "--apply") && args[0] == "actions":
+		file, line, col, err := parsePlace(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		title := ""
+		if len(args) == 4 {
+			title = args[3]
+		}
+		actions, plan, err := lsp.PlanActions(ctx, ".", file, line, col, title)
+		if err != nil {
+			return fail(err)
+		}
+		if title == "" {
+			for _, a := range actions {
+				fmt.Printf("%s\t%s\n", a.Kind, a.Title)
+			}
+			return 0
+		}
+		for _, r := range plan {
+			if err := r.Write(); err != nil {
+				return fail(fmt.Errorf("%w (files listed above were already changed)", err))
+			}
+			fmt.Printf("%s\t%d\n", r.Path, r.Edits)
+		}
+		return 0
 
 	case len(args) == 2 && args[0] == "references":
 		file, line, col, err := parsePlace(args[1])

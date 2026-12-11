@@ -129,6 +129,8 @@ type Diagnostic struct {
 	Severity int    `json:"severity"`
 	Source   string `json:"source"`
 	Message  string `json:"message"`
+	// Raw is the diagnostic exactly as the server sent it.
+	Raw json.RawMessage `json:"-"`
 }
 
 // Location is a place in a file.
@@ -296,7 +298,26 @@ type FileEdit struct {
 // Known limitation: a rename that needs files or directories moved, such
 // as renaming a package, is refused rather than half applied.
 func (c *Client) Rename(ctx context.Context, path string, pos Position, newName string) ([]FileEdit, error) {
-	var res *struct {
+	var raw json.RawMessage
+	err := c.Call(ctx, "textDocument/rename", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"position":     pos,
+		"newName":      newName,
+	}, &raw)
+	if err != nil {
+		return nil, err
+	}
+	return parseWorkspaceEdit(raw)
+}
+
+// parseWorkspaceEdit reads a WorkspaceEdit in either of its two shapes
+// into per-file edits, in the order the server gave. An edit that creates,
+// renames or deletes files is refused rather than half applied.
+func parseWorkspaceEdit(raw json.RawMessage) ([]FileEdit, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var res struct {
 		Changes         map[string][]TextEdit `json:"changes"`
 		DocumentChanges []struct {
 			Kind         string `json:"kind"` // set on create, rename and delete operations
@@ -306,12 +327,7 @@ func (c *Client) Rename(ctx context.Context, path string, pos Position, newName 
 			Edits []TextEdit `json:"edits"`
 		} `json:"documentChanges"`
 	}
-	err := c.Call(ctx, "textDocument/rename", map[string]any{
-		"textDocument": map[string]any{"uri": FileURI(path)},
-		"position":     pos,
-		"newName":      newName,
-	}, &res)
-	if err != nil || res == nil {
+	if err := json.Unmarshal(raw, &res); err != nil {
 		return nil, err
 	}
 	byPath := map[string][]TextEdit{}
@@ -325,7 +341,7 @@ func (c *Client) Rename(ctx context.Context, path string, pos Position, newName 
 	}
 	for _, dc := range res.DocumentChanges {
 		if dc.Kind != "" {
-			return nil, errors.New("lsp: this rename moves files, which is not supported yet")
+			return nil, errors.New("lsp: this change creates or moves files, which is not supported yet")
 		}
 		add(dc.TextDocument.URI, dc.Edits)
 	}

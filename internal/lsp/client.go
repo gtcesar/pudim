@@ -117,9 +117,14 @@ func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 				"codeAction": map[string]any{
 					"codeActionLiteralSupport": map[string]any{
 						"codeActionKind": map[string]any{
-							"valueSet": []string{"source.organizeImports"},
+							"valueSet": []string{"quickfix", "refactor", "refactor.extract", "refactor.inline",
+								"refactor.rewrite", "source", "source.organizeImports", "source.fixAll"},
 						},
 					},
+					// Actions may arrive without their edit, to be asked
+					// for only if chosen.
+					"dataSupport":    true,
+					"resolveSupport": map[string]any{"properties": []string{"edit"}},
 				},
 				// Plain text: the editor shows hovers without a markdown
 				// renderer.
@@ -278,11 +283,22 @@ func (c *Client) readLoop(r io.Reader) {
 		case msg.Method == "textDocument/publishDiagnostics":
 			if c.onDiagnostics != nil {
 				var p struct {
-					URI         string       `json:"uri"`
-					Diagnostics []Diagnostic `json:"diagnostics"`
+					URI         string            `json:"uri"`
+					Diagnostics []json.RawMessage `json:"diagnostics"`
 				}
 				if json.Unmarshal(msg.Params, &p) == nil {
-					c.onDiagnostics(PathFromURI(p.URI), p.Diagnostics)
+					diags := make([]Diagnostic, 0, len(p.Diagnostics))
+					for _, raw := range p.Diagnostics {
+						var d Diagnostic
+						if json.Unmarshal(raw, &d) == nil {
+							// Kept whole: the server wants its own
+							// diagnostic back, fields we do not model
+							// included, when asked how to fix it.
+							d.Raw = raw
+							diags = append(diags, d)
+						}
+					}
+					c.onDiagnostics(PathFromURI(p.URI), diags)
 				}
 			}
 		case msg.Method != "":

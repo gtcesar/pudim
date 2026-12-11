@@ -19,6 +19,8 @@ Early development. What exists today:
   list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
+- quick fixes and rewrites from gopls at the cursor (Alt+Enter), also as
+  `goforge actions`
 - the window reopens as it was left: tabs, cursors, sidebar page, size
 - replace: in the file from the find bar, and across the project from the
   Search page (asks first) or with `goforge replace`

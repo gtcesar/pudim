@@ -98,8 +98,12 @@ type window struct {
 	env      *envPanel
 	outline  *outlinePanel
 	goTo     *gotoDialog // nil unless the prompt is open
-	findBar  *findBar
-	sidebar  *gtk.Stack
+	// actionMenu is the Alt+Enter menu while it is up, with how many
+	// actions it lists.
+	actionMenu  *gtk.Popover
+	actionCount int
+	findBar     *findBar
+	sidebar     *gtk.Stack
 	// sidePane divides sidebar and editor, split the editor and the
 	// bottom panel; their positions are part of the session.
 	sidePane *gtk.Paned
@@ -247,6 +251,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.addAction("goto-anything", w.showGoto, "<Meta>p", "<Control>p")
 	w.addAction("show-outline", func() { w.sidebar.SetVisibleChildName("outline") }, "<Meta><Shift>o", "<Control><Shift>o")
 	w.addAction("rename-symbol", w.renameSymbol, "F2")
+	w.addAction("code-actions", w.showActions, "<Alt>Return")
 	w.addAction("find", w.findBar.show, "<Meta>f", "<Control>f")
 	w.addAction("find-next", func() { w.findBar.step(true) }, "<Meta>g", "<Control>g")
 	w.addAction("find-previous", func() { w.findBar.step(false) }, "<Meta><Shift>g", "<Control><Shift>g")

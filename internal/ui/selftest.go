@@ -524,8 +524,10 @@ func selfTestSearch(w *window, say, fail func(string, ...any), then func()) {
 				say("project search with a bad pattern: matches=%d status=%q", len(s.matches), s.status.Text())
 				s.regex.SetActive(false)
 				selfTestReplace(w, say, fail, func() {
-					selfTestSession(w, say)
-					then()
+					selfTestActions(w, say, fail, func() {
+						selfTestSession(w, say)
+						then()
+					})
 				})
 			})
 		})
@@ -930,4 +932,72 @@ func selfTestSession(w *window, say func(string, ...any)) {
 	say("session: after closing all tabs the file had %d; restored %d tabs, front=%q sidebar=%q, util.go cursor=%d:%d, dialogs=%d",
 		afterClose, opened, filepath.Base(cur.path), w.sidebar.VisibleChildName(), at.Line()+1, at.LineIndex()+1, closeModals())
 	w.sidebar.SetVisibleChildName("files")
+}
+
+// selfTestActions types a use of an undeclared name into main.go, waits
+// for gopls to complain, and applies the quick fix it offers.
+func selfTestActions(w *window, say, fail func(string, ...any), then func()) {
+	mainGo := filepath.Join(w.root, "main.go")
+	w.openFile(mainGo)
+	d := w.find(mainGo)
+	original := d.text()
+	wasModified := d.buf.Modified()
+	at := strings.Index(original, "func main() {")
+	if at < 0 {
+		fail("actions: main.go has no func main")
+		return
+	}
+	d.buf.Insert(d.buf.IterAtOffset(at+len("func main() {")), "\n\tundeclaredThing = 1")
+	place := func() bool {
+		i := strings.Index(d.text(), "undeclaredThing")
+		d.buf.PlaceCursor(d.buf.IterAtOffset(i + 3))
+		return true
+	}
+	complained := func() bool {
+		for _, dg := range w.diags[mainGo] {
+			if strings.Contains(dg.Message, "undeclaredThing") {
+				return true
+			}
+		}
+		return false
+	}
+	waitFor("a diagnostic for the undeclared name", 30000, complained, fail, func() {
+		place()
+		w.codeActions(func(_ *document, actions []lsp.CodeAction, err error) {
+			var names []string
+			var fix *lsp.CodeAction
+			for i, a := range actions {
+				names = append(names, a.Title)
+				if a.Kind == "quickfix" && fix == nil {
+					fix = &actions[i]
+				}
+			}
+			say("actions: at the undeclared name: err=%v first=%q of %d, any that only browse=%v",
+				err, strings.Join(names[:min(len(names), 1)], ""), len(names), strings.Contains(strings.Join(names, "|"), "Browse"))
+			if fix == nil {
+				fail("actions: no quick fix among %v", names)
+				return
+			}
+			w.planAction(d, *fix, func(plan []lsp.Rewrite, err error) {
+				if err != nil {
+					fail("actions: %v", err)
+					return
+				}
+				summary, err := w.applyRewrites(plan)
+				say("actions: applied %q: %s err=%v, declares it now=%v", fix.Title, summary, err, strings.Contains(d.text(), "undeclaredThing := "))
+				w.showActions()
+				// The fix is in; the menu now has nothing about that name.
+				place()
+				waitFor("the menu", 10000, func() bool { return w.actionMenu != nil }, fail, func() {
+					say("actions: menu shown with %d entries, visible=%v", w.actionCount, w.actionMenu.Visible())
+					w.actionMenu.Popdown()
+					say("actions: menu dismissed=%v", w.actionMenu == nil)
+					d.replaceText(original)
+					d.buf.SetModified(wasModified)
+					d.view.GrabFocus()
+					then()
+				})
+			})
+		})
+	})
 }

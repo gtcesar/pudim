@@ -160,6 +160,32 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Code actions
+
+Alt+Enter asks gopls what it can do at the cursor or selection: fix a
+diagnostic ("Create variable y"), rewrite what is there ("Fill P",
+"Extract variable"), or tidy the file ("Organize Imports"). Fixes come
+first in the menu.
+
+- Diagnostics are kept exactly as the server sent them (`Diagnostic.Raw`)
+  and handed back with the request, since fixes hang off them.
+- Many actions arrive without their edit; `Client.Edits` asks for it with
+  `codeAction/resolve` only when the action is chosen.
+- Only actions that change code are listed. gopls also offers ones that
+  open a browser page or another view (documentation, assembly, free
+  symbols); this editor has nowhere to show those. Actions that create or
+  move files, such as "Add test for f", are refused when chosen.
+- Applying goes through `PlanRewrites` and the same path as rename: open
+  tabs change in place as one undoable step, and a confirmation comes
+  first if a file that is not open would be rewritten.
+
+`goforge actions <file>:<line>:<col>` lists them and `--apply "<title>"`
+applies one; it starts its own gopls and waits up to four seconds for the
+diagnostics a fix depends on. Not offered over MCP, which writes no source.
+
+Known limitations: no light-bulb hint that actions exist at a place, and
+the menu is opened by keyboard only.
+
 ## Session
 
 `internal/session` remembers, per project, which files were open and
