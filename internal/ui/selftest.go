@@ -99,6 +99,7 @@ func selfTest(w *window) {
 					selfTestHoverAndTheme(w, say, fail, func() {
 						selfTestFolding(w, say, fail, func() {
 							selfTestSearch(w, say, fail, func() {
+								selfTestFiles(w, say)
 								selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
 							})
 						})
@@ -514,4 +515,48 @@ func selfTestSearch(w *window, say, fail func(string, ...any), then func()) {
 			})
 		})
 	})
+}
+
+// selfTestFiles creates, renames and deletes inside a "scratchdir" folder
+// of the project, which it removes for good at the end.
+func selfTestFiles(w *window, say func(string, ...any)) {
+	shown := func(path string) bool { _, row := w.tree.rowOf(path); return row != nil }
+	onDisk := func(path string) bool { _, err := os.Lstat(path); return err == nil }
+	dir := filepath.Join(w.root, "scratchdir")
+	os.RemoveAll(dir)
+	w.tree.refreshAll()
+
+	// A slash in the name creates the folder on the way.
+	path, err := w.createIn(w.root, "scratchdir/note.go", false)
+	d := w.current()
+	say("files: created err=%v on disk=%v folder row=%v file row=%v selected=%v opened=%q",
+		err, onDisk(path), shown(dir), shown(path), w.tree.selected() == path, filepath.Base(d.path))
+
+	_, err = w.createIn(w.root, "scratchdir/note.go", false)
+	_, err2 := w.createIn(w.root, "../escaped.go", false)
+	say("files: creating it again: %v; creating outside: %v; outside on disk=%v", err, err2, onDisk(filepath.Join(filepath.Dir(w.root), "escaped.go")))
+
+	// Rename with unsaved text in the tab: the tab follows, the text stays.
+	d.buf.SetText("package scratchdir\n\n// unsaved\n")
+	renamed, err := w.renamePath(path, "renamed.go")
+	say("files: renamed err=%v tab=%q path follows=%v unsaved text kept=%v old row=%v new row=%v old on disk=%v",
+		err, d.title(), d.path == renamed, strings.Contains(d.text(), "// unsaved"), shown(path), shown(renamed), onDisk(path))
+	_, err = w.renamePath(renamed, "sub/x.go")
+	say("files: renaming into another folder is refused: %v", err)
+
+	// Another program adds a file and removes nothing: refresh shows it
+	// and leaves the expanded folder expanded.
+	extern := filepath.Join(dir, "external.txt")
+	os.WriteFile(extern, []byte("hi"), 0o644)
+	before := shown(extern)
+	w.syncWithDisk()
+	say("files: external file shown before refresh=%v after=%v renamed row still shown=%v", before, shown(extern), shown(renamed))
+
+	// Rename the folder: the open tab inside it follows.
+	moved, err := w.renamePath(dir, "scratchdir2")
+	say("files: folder renamed err=%v tab path=%q", err, w.relative(d.path))
+
+	err = w.deletePath(moved, false)
+	say("files: folder deleted err=%v on disk=%v row=%v tab closed=%v", err, onDisk(moved), shown(moved), w.find(d.path) == nil)
+	say("files: deleting the project root: %v", w.deletePath(w.root, false))
 }

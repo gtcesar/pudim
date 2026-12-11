@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -84,4 +86,52 @@ func closeModals() int {
 		}
 	}
 	return n
+}
+
+// prompt asks for one line of text. done is called with the trimmed text
+// only if the user confirms with something in the field.
+func prompt(parent *gtk.Window, message, initial, action string, done func(text string)) {
+	dlg := gtk.NewWindow()
+	dlg.SetTransientFor(parent)
+	dlg.SetModal(true)
+	dlg.SetResizable(false)
+	dlg.SetTitle("GoForge")
+
+	title := gtk.NewLabel(message)
+	title.AddCSSClass("title-4")
+	title.SetXAlign(0)
+	entry := gtk.NewEntry()
+	entry.SetText(initial)
+	entry.SetWidthChars(40)
+
+	confirm := func() {
+		text := strings.TrimSpace(entry.Text())
+		if text == "" {
+			return
+		}
+		dlg.Close()
+		done(text)
+	}
+	entry.ConnectActivate(confirm)
+	cancel := gtk.NewButtonWithLabel("Cancel")
+	cancel.ConnectClicked(dlg.Close)
+	ok := gtk.NewButtonWithLabel(action)
+	ok.AddCSSClass("suggested-action")
+	ok.ConnectClicked(confirm)
+	buttons := gtk.NewBox(gtk.OrientationHorizontal, 8)
+	buttons.SetHAlign(gtk.AlignEnd)
+	buttons.Append(cancel)
+	buttons.Append(ok)
+
+	box := gtk.NewBox(gtk.OrientationVertical, 12)
+	box.SetMarginTop(20)
+	box.SetMarginBottom(16)
+	box.SetMarginStart(20)
+	box.SetMarginEnd(20)
+	box.Append(title)
+	box.Append(entry)
+	box.Append(buttons)
+	dlg.SetChild(box)
+	dlg.Present()
+	entry.GrabFocus()
 }

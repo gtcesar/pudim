@@ -158,6 +158,31 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## File operations
+
+Creating, renaming and deleting go through `internal/workspace`
+(`CreateFile`, `CreateDir`, `Rename`, `Remove`), which holds the rules:
+every path is checked against the project root with symbolic links
+resolved, names are validated, nothing is ever overwritten, and the root
+itself cannot be renamed or removed. There is no CLI or MCP front end for
+these on purpose: a shell already does it, and agents writing files need a
+permission class that does not exist yet.
+
+In the window, delete means the system trash (GIO), after confirmation;
+only if the trash is unavailable is permanent deletion offered, in a second
+dialog that says so. Renaming moves open tabs with it, unsaved edits
+included, and tells gopls. It does not update references in code.
+
+The tree re-reads the directories it has shown after each operation and
+whenever the window regains focus, changing only the rows that differ so
+expanded folders stay expanded. At the same moment tabs without unsaved
+edits reload if their file changed on disk. There is no continuous file
+watching.
+
+Limitations: no drag and drop or move between folders, no multi-selection,
+and a symbolic link that points outside the project cannot be renamed or
+deleted from the tree.
+
 ## Search
 
 Find in file is GtkSourceView's search context: one settings object shared

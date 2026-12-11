@@ -119,7 +119,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.notebook.SetScrollable(true)
 	w.notebook.SetShowBorder(false)
 
-	w.tree = newFileTree(root, w.openFile)
+	w.tree = newFileTree(w)
 
 	// The sidebar switches between tools; each page other than the file
 	// tree loads its data only when first shown.
@@ -207,6 +207,13 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.addAction("run", func() { w.run.start(true) }, "<Meta>r", "<Control>r")
 	w.addAction("build", func() { w.run.start(false) }, "<Meta>b", "<Control>b")
 
+	// Coming back from another program is when the disk is most likely to
+	// have changed under the IDE.
+	w.win.NotifyProperty("is-active", func() {
+		if w.win.IsActive() {
+			w.syncWithDisk()
+		}
+	})
 	w.win.ConnectCloseRequest(w.onCloseRequest)
 	app.ConnectShutdown(func() {
 		w.run.shutdown()
@@ -403,7 +410,7 @@ func (w *window) reloadIfUnmodified(path string) {
 		return
 	}
 	text, err := workspace.ReadTextFile(path)
-	if err != nil {
+	if err != nil || text == d.text() {
 		return
 	}
 	d.replaceText(text)

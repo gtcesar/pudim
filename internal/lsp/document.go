@@ -73,9 +73,20 @@ func (c *Client) DidClose(path string) error {
 // the editor, such as go.mod after "go get". Without it the server keeps
 // working from what it last read.
 func (c *Client) DidChangeWatchedFiles(paths ...string) error {
-	changes := make([]map[string]any, len(paths))
-	for i, p := range paths {
-		changes[i] = map[string]any{"uri": FileURI(p), "type": 2} // 2 = changed
+	return c.FilesChanged(nil, paths, nil)
+}
+
+// FilesChanged tells the server which files were created, changed or
+// deleted on disk.
+func (c *Client) FilesChanged(created, changed, deleted []string) error {
+	var changes []map[string]any
+	for kind, paths := range map[int][]string{1: created, 2: changed, 3: deleted} {
+		for _, p := range paths {
+			changes = append(changes, map[string]any{"uri": FileURI(p), "type": kind})
+		}
+	}
+	if len(changes) == 0 {
+		return nil
 	}
 	return c.Notify("workspace/didChangeWatchedFiles", map[string]any{"changes": changes})
 }
