@@ -37,6 +37,8 @@ Usage:
   goforge run -c <name> [-- args] run a saved configuration; extra args are appended
   goforge run --list             list saved run configurations (JSON, no env values)
   goforge build [pkg]            check that a package compiles
+  goforge debug [pkg] --break <file:line>... [-- args]
+                                 run under dlv to the first stop; print stack and variables (JSON)
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
   goforge replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
@@ -135,6 +137,11 @@ func run(args []string) int {
 		}
 		res, err := runner.Run(ctx, runner.Config{Dir: ".", Package: pkg, Args: progArgs}, printOutput, nil)
 		return exitCode(ctx, res, err)
+
+	case len(args) >= 1 && args[0] == "debug":
+		if code, ok := runDebug(ctx, args[1:]); ok {
+			return code
+		}
 
 	case (len(args) == 1 || len(args) == 2) && args[0] == "build":
 		res, err := runner.Build(ctx, runner.Config{Dir: ".", Package: arg(1, "")}, "", printOutput)

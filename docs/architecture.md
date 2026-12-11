@@ -291,6 +291,20 @@ Known limitations: the outline has no filter and does not highlight the
 declaration the cursor is in; the go-to prompt has no keyboard movement
 from the entry into the list beyond Tab, Enter opens the first result.
 
+## Debugger
+
+`internal/debug` speaks the Debug Adapter Protocol to `dlv dap` over a
+local TCP connection. Like gopls, dlv is a long-lived protocol server, so
+the package owns its process (own process group; `Stop` disconnects, then
+kills what is left) instead of using `internal/process`. The debug binary
+is built in a private temporary folder, never in the project.
+
+`Start` builds and loads the program, `SetBreakpoints` and `Run` follow,
+and events (stopped, output, exited, terminated) arrive in order on one
+goroutine. `RunToStop` is the one-shot form used by `goforge debug`.
+`Evaluate` can call functions of the program, so it is for the person at
+the keyboard and must not be offered to MCP clients.
+
 ## Brand, splash and terminal
 
 `internal/ui/brand` holds the TIBRAS logotype and pennant and the Go

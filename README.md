@@ -103,6 +103,23 @@ The status line shows the Git branch, the cursor's line and column, the Go
 version in use and the machine (OS, architecture, CPUs). A splash is shown
 while the first window is built; `GOFORGE_NO_SPLASH=1` turns it off.
 
+## Debugging (first stage)
+
+`internal/debug` runs a program under Delve (`dlv dap`): breakpoints,
+continue, step over/in/out, pause, the call stack, variables and
+expressions. Today it is reachable from the command line only; the
+editor's breakpoints and the Debug tab come next.
+
+```bash
+goforge tools install dlv
+goforge debug ./cmd/server --break main.go:42 -- --port 8080
+```
+
+That runs to the first stop and prints the stack and the innermost
+frame's variables as JSON; the program's own output goes to stderr. Not
+there yet: debugging tests, attaching to a running process, conditional
+breakpoints and a list of goroutines.
+
 ## Versioning
 
 GoForge has had no release yet. Builds report `0.1.0-dev+<commit>`, with
