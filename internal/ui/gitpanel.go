@@ -38,6 +38,11 @@ type gitPanel struct {
 	commits   []git.CommitInfo
 	history   *gtk.ListBox
 	branchBtn *gtk.Button
+	// remote holds Fetch, Pull and Push; pushing is set while the push
+	// plan is being worked out or its confirmation is open.
+	remote                     *gtk.Box
+	fetchBtn, pullBtn, pushBtn *gtk.Button
+	pushing                    bool
 	// loaded is set once the page has been shown; busy while a git command
 	// started here is running.
 	loaded bool
@@ -69,6 +74,24 @@ func newGitPanel(w *window) *gitPanel {
 	g.branchBtn = iconButton("chevron-down", "Switch branch or create one", g.showBranches)
 	top.Append(g.branchBtn)
 	top.Append(iconButton("refresh-cw", "Reload", g.load))
+
+	// The remote: what Fetch learns is shown as counts on Pull and Push.
+	remoteBtn := func(label, tip string, run func()) *gtk.Button {
+		b := gtk.NewButtonWithLabel(label)
+		b.AddCSSClass("goforge-compact")
+		b.SetTooltipText(tip)
+		b.SetHExpand(true)
+		b.ConnectClicked(run)
+		return b
+	}
+	g.fetchBtn = remoteBtn("Fetch", "See what the remote has; changes no file", g.fetch)
+	g.pullBtn = remoteBtn("Pull", "Bring the remote's commits into this branch (fast-forward only)", g.pull)
+	g.pushBtn = remoteBtn("Push", "Send this branch's commits to the remote; asks first, never forces", g.push)
+	g.remote = gtk.NewBox(gtk.OrientationHorizontal, 4)
+	g.remote.SetHomogeneous(true)
+	g.remote.Append(g.fetchBtn)
+	g.remote.Append(g.pullBtn)
+	g.remote.Append(g.pushBtn)
 
 	g.message = gtk.NewTextView()
 	g.message.SetWrapMode(gtk.WrapWordChar)
@@ -150,6 +173,7 @@ func newGitPanel(w *window) *gitPanel {
 	g.widget.SetMarginStart(12)
 	g.widget.SetMarginEnd(8)
 	g.widget.Append(top)
+	g.widget.Append(g.remote)
 	g.widget.Append(msgFrame)
 	g.widget.Append(buttons)
 	g.widget.Append(g.status)
@@ -227,6 +251,7 @@ func (g *gitPanel) show(st git.Status, err error) {
 	usable := err == nil
 	g.commit.SetSensitive(usable)
 	g.message.SetSensitive(usable)
+	g.remote.SetSensitive(false)
 	switch {
 	case errors.Is(err, git.ErrNotRepo):
 		g.branch.SetText("No repository")
@@ -245,10 +270,21 @@ func (g *gitPanel) show(st git.Status, err error) {
 	if name == "" {
 		name = "detached HEAD"
 	}
-	if st.Ahead > 0 || st.Behind > 0 {
-		name += fmt.Sprintf("  ↑%d ↓%d", st.Ahead, st.Behind)
-	}
 	g.branch.SetText(name)
+	g.branch.SetTooltipText("")
+	if st.Upstream != "" {
+		g.branch.SetTooltipText("Tracks " + st.Upstream)
+	}
+	// The counts are as of the last fetch.
+	count := func(label, arrow string, n int) string {
+		if n > 0 {
+			return fmt.Sprintf("%s %s%d", label, arrow, n)
+		}
+		return label
+	}
+	g.pullBtn.SetLabel(count("Pull", "↓", st.Behind))
+	g.pushBtn.SetLabel(count("Push", "↑", st.Ahead))
+	g.remote.SetSensitive(st.Branch != "")
 
 	var staged, changes []git.File
 	for _, f := range st.Files {
@@ -582,4 +618,128 @@ func (g *gitPanel) diffForCurrent() {
 			}
 		})
 	}()
+}
+
+// fetch asks the remotes what they have. No file changes.
+func (g *gitPanel) fetch() {
+	g.call("Fetching", func(ctx context.Context) error {
+		_, err := git.Fetch(ctx, g.state.Root)
+		return err
+	}, func(err error) {
+		if err != nil {
+			showError(&g.w.win.Window, "Fetch failed", err)
+			return
+		}
+		g.status.SetText(remoteSummary(g.state))
+	})
+}
+
+// remoteSummary says where the branch stands against its upstream.
+func remoteSummary(st git.Status) string {
+	switch {
+	case st.Upstream == "":
+		return "Fetched; this branch is not on the remote yet"
+	case st.Ahead == 0 && st.Behind == 0:
+		return "Up to date with " + st.Upstream
+	}
+	return fmt.Sprintf("%d to push, %d to pull (%s)", st.Ahead, st.Behind, st.Upstream)
+}
+
+// pull fast-forwards the branch. Git refuses when uncommitted changes
+// would be overwritten or the histories have diverged; nothing is lost
+// either way, and the refusal is shown.
+func (g *gitPanel) pull() {
+	g.call("Pulling", func(ctx context.Context) error {
+		_, err := git.Pull(ctx, g.state.Root)
+		return err
+	}, func(err error) {
+		// Files may have changed even on an error that came late.
+		g.filesChanged()
+		if err != nil {
+			showError(&g.w.win.Window, "Pull failed", err)
+			return
+		}
+		g.status.SetText(remoteSummary(g.state))
+	})
+}
+
+// push shows what would be sent and where, and sends it only on a yes:
+// a push leaves this computer and cannot be taken back from here.
+func (g *gitPanel) push() {
+	if g.busy || g.pushing {
+		return
+	}
+	g.pushing = true
+	g.status.SetText("Checking what to push…")
+	root := g.state.Root
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		plan, err := git.PlanPush(ctx, root)
+		glib.IdleAdd(func() {
+			switch {
+			case err != nil:
+				g.pushing = false
+				g.status.SetText("")
+				showError(&g.w.win.Window, "Cannot push", err)
+			case plan.Count == 0 && !plan.SetUpstream:
+				g.pushing = false
+				g.status.SetText("Nothing to push")
+			default:
+				message, detail := pushQuestion(plan)
+				choose(&g.w.win.Window, message, detail, []string{"Cancel", "Push"}, func(choice int) {
+					g.pushing = false
+					if choice == 1 {
+						g.doPush()
+					} else {
+						g.status.SetText("Push cancelled")
+					}
+				})
+			}
+		})
+	}()
+}
+
+// pushQuestion words the confirmation for a push.
+func pushQuestion(plan git.PushPlan) (message, detail string) {
+	commits := fmt.Sprintf("%d commits", plan.Count)
+	if plan.Count == 1 {
+		commits = "1 commit"
+	}
+	message = fmt.Sprintf("Push %s to %s/%s?", commits, plan.Remote, plan.Target)
+	var b strings.Builder
+	b.WriteString(plan.URL + "\n")
+	if plan.SetUpstream {
+		fmt.Fprintf(&b, "\nFirst push of %s: it will be created on the remote and tracked from now on.\n", plan.Branch)
+	}
+	const shown = 8
+	if len(plan.Commits) > 0 {
+		b.WriteString("\n")
+	}
+	for i, c := range plan.Commits {
+		if i == shown {
+			break
+		}
+		fmt.Fprintf(&b, "%s  %s\n", c.Short, c.Subject)
+	}
+	if plan.Count > shown {
+		fmt.Fprintf(&b, "… and %d more\n", plan.Count-min(shown, len(plan.Commits)))
+	}
+	b.WriteString("\nOthers will be able to see what you push. The push is never forced.")
+	return message, b.String()
+}
+
+// doPush sends the branch. Only push, after the confirmation, and the
+// self-test call it.
+func (g *gitPanel) doPush() {
+	g.call("Pushing", func(ctx context.Context) error {
+		_, err := git.Push(ctx, g.state.Root)
+		return err
+	}, func(err error) {
+		if err != nil {
+			showError(&g.w.win.Window, "Push failed", err)
+			return
+		}
+		g.status.SetText("Pushed to " + g.state.Upstream)
+	})
 }

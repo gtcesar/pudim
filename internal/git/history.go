@@ -118,8 +118,7 @@ func Log(ctx context.Context, dir string, n int, path string) ([]CommitInfo, err
 	if _, err := run(ctx, root, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return nil, nil
 	}
-	// %x1f separates fields: it cannot appear in a subject line by accident.
-	args := []string{"log", fmt.Sprintf("--max-count=%d", n), "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s"}
+	args := []string{"log", fmt.Sprintf("--max-count=%d", n), "--format=" + logFormat}
 	if path != "" {
 		rel, err := inside(root, path)
 		if err != nil {
@@ -131,6 +130,14 @@ func Log(ctx context.Context, dir string, n int, path string) ([]CommitInfo, err
 	if err != nil {
 		return nil, err
 	}
+	return parseLog(out), nil
+}
+
+// logFormat separates fields with %x1f, which cannot appear in a subject
+// line by accident.
+const logFormat = "%H%x1f%h%x1f%an%x1f%aI%x1f%s"
+
+func parseLog(out string) []CommitInfo {
 	var commits []CommitInfo
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.SplitN(line, "\x1f", 5)
@@ -138,7 +145,7 @@ func Log(ctx context.Context, dir string, n int, path string) ([]CommitInfo, err
 			commits = append(commits, CommitInfo{f[0], f[1], f[2], f[3], f[4]})
 		}
 	}
-	return commits, nil
+	return commits
 }
 
 var commitID = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)

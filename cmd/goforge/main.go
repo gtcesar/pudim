@@ -57,6 +57,10 @@ Usage:
   goforge git branch <name>      create a branch here and switch to it
   goforge git log [-n N] [file]  recent commits (JSON)
   goforge git show <commit>      a commit's message and diff
+  goforge git remotes            configured remotes, credentials removed (JSON)
+  goforge git fetch              download what the remotes have; changes no file
+  goforge git pull               fast-forward the branch to its upstream; never merges
+  goforge git push [--plan]      push the branch, never forced; --plan only shows what would go (JSON)
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
   goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
   goforge modules tidy           add missing and drop unused requirements
@@ -396,6 +400,36 @@ func run(args []string) int {
 			return fail(err)
 		}
 		fmt.Print(out)
+		return 0
+
+	case len(args) == 2 && args[0] == "git" && args[1] == "remotes":
+		remotes, err := git.Remotes(ctx, ".")
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(remotes)
+
+	case len(args) == 3 && args[0] == "git" && args[1] == "push" && args[2] == "--plan":
+		plan, err := git.PlanPush(ctx, ".")
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(plan)
+
+	case len(args) == 2 && args[0] == "git" && (args[1] == "fetch" || args[1] == "pull" || args[1] == "push"):
+		op := map[string]func(context.Context, string) (string, error){"fetch": git.Fetch, "pull": git.Pull, "push": git.Push}[args[1]]
+		out, err := op(ctx, ".")
+		if out != "" {
+			fmt.Fprintln(os.Stderr, out)
+		}
+		if err != nil {
+			// The output above already says why, unless the error is
+			// one of ours.
+			if err.Error() != out {
+				return fail(err)
+			}
+			return 1
+		}
 		return 0
 
 	case len(args) == 2 && args[0] == "git" && args[1] == "status":

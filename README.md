@@ -103,6 +103,36 @@ The status line shows the Git branch, the cursor's line and column, the Go
 version in use and the machine (OS, architecture, CPUs). A splash is shown
 while the first window is built; `GOFORGE_NO_SPLASH=1` turns it off.
 
+## Git remotes
+
+The Git page has **Fetch**, **Pull** and **Push** under the branch name.
+Pull and Push show how many commits are waiting (`Pull ↓2`, `Push ↑1`),
+as of the last fetch.
+
+- **Fetch** asks the remotes what they have. It changes no file.
+- **Pull** fast-forwards the branch to its upstream and nothing else: it
+  never creates a merge commit and never rebases. If the histories have
+  diverged, or an uncommitted change would be overwritten, it refuses and
+  says so; nothing is lost.
+- **Push** first shows where the commits would go and which ones, and
+  sends them only after you confirm. It is never forced: if the remote
+  has commits you lack, it is refused and you are told to pull. A first
+  push creates the branch on the remote (`origin`, or the only remote)
+  and starts tracking it.
+
+The same from the command line: `goforge git fetch`, `goforge git pull`,
+`goforge git push`, `goforge git push --plan` and `goforge git remotes`.
+
+GoForge never asks for a password and stores none: Git's credential
+helper or your ssh agent must already work, as they do in a terminal. If
+they do not, the operation fails with Git's message instead of hanging.
+Credentials embedded in a remote URL are removed from everything shown.
+
+Not there yet: merging or rebasing diverged branches, resolving
+conflicts, choosing among several remotes, tags, and force push (which
+will need its own confirmation). MCP clients get no fetch, pull or push
+tool: `git_status` reports ahead and behind, and that is all.
+
 ## Debugging
 
 GoForge debugs with Delve (`goforge tools install dlv`).

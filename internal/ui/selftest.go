@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"goforge/internal/debug"
+	"goforge/internal/git"
 	"goforge/internal/gotest"
 	"goforge/internal/lsp"
 	"goforge/internal/permissions"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -746,7 +748,9 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 	say("env: loaded before the tab is shown=%v", p.loaded)
 	if selfTestTermDone == false {
 		selfTestTermDone = true
-		selfTestTerm(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+		selfTestTerm(w, say, fail, func() {
+			selfTestRemote(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+		})
 		return
 	}
 	w.run.bottom.SetCurrentPage(envPage)
@@ -1184,6 +1188,49 @@ func selfTestDebug(w *window, say, fail func(string, ...any), then func()) {
 								then()
 							})
 						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// selfTestRemote pushes, fetches and pulls against the project's remote,
+// when the scratch project was given one. The confirmation before a push
+// is skipped here; its wording is checked instead.
+func selfTestRemote(w *window, say, fail func(string, ...any), then func()) {
+	g := w.git
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	remotes, _ := git.Remotes(ctx, w.root)
+	if len(remotes) == 0 {
+		say("remote: skipped, the project has no remote")
+		then()
+		return
+	}
+	idle := func() bool { return !g.busy }
+	g.load()
+	waitFor("git status", 15000, idle, fail, func() {
+		// A context of its own: the one above ended with the function.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		plan, err := git.PlanPush(ctx, w.root)
+		message, detail := pushQuestion(plan)
+		say("remote: buttons enabled=%v plan err=%v first push=%v question=%q names the address=%v lists commits=%v",
+			g.remote.Sensitive(), err, plan.SetUpstream, message, strings.Contains(detail, remotes[0].URL), plan.Count > 0 && strings.Contains(detail, plan.Commits[0].Short))
+		g.doPush()
+		waitFor("push", 30000, idle, fail, func() {
+			say("remote: pushed upstream=%q ahead=%d status=%q push label=%q", g.state.Upstream, g.state.Ahead, g.status.Text(), g.pushBtn.Label())
+			g.fetch()
+			waitFor("fetch", 30000, idle, fail, func() {
+				say("remote: fetched status=%q", g.status.Text())
+				g.pull()
+				waitFor("pull", 30000, idle, fail, func() {
+					say("remote: pulled status=%q pull label=%q", g.status.Text(), g.pullBtn.Label())
+					g.push()
+					waitFor("push with nothing to send", 15000, func() bool { return !g.pushing }, fail, func() {
+						say("remote: nothing to push status=%q", g.status.Text())
+						then()
 					})
 				})
 			})

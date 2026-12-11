@@ -291,6 +291,21 @@ Known limitations: the outline has no filter and does not highlight the
 declaration the cursor is in; the go-to prompt has no keyboard movement
 from the entry into the list beyond Tab, Enter opens the first result.
 
+## Git remotes
+
+`internal/git/remote.go` holds `Fetch`, `Pull`, `PlanPush` and `Push`.
+The rules are in the functions, not in the front ends: pull is
+`--ff-only`, push names full refs on both sides and has no force option,
+and prompts are impossible (`GIT_TERMINAL_PROMPT=0`, ssh in batch mode
+unless the user configured their own ssh command), so a missing
+credential is an error rather than a hang. Everything these functions
+return passes through `Redact`, which strips the user part of URLs.
+
+`PlanPush` exists so a front end can show what a push would do before
+doing it; the window asks, the CLI treats the typed command as the
+answer. Nothing here is exposed to MCP: a push leaves the machine with
+the user's credentials, which an agent should not trigger.
+
 ## Debugger
 
 `internal/debug` speaks the Debug Adapter Protocol to `dlv dap` over a

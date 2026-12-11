@@ -31,6 +31,7 @@ func choose(parent *gtk.Window, message, detail string, labels []string, done fu
 	title.SetWrap(true)
 	title.SetMaxWidthChars(60)
 	box.Append(title)
+	var detailLabel *gtk.Label
 	if detail != "" {
 		body := gtk.NewLabel(detail)
 		body.SetXAlign(0)
@@ -38,9 +39,11 @@ func choose(parent *gtk.Window, message, detail string, labels []string, done fu
 		body.SetMaxWidthChars(60)
 		body.SetSelectable(true)
 		box.Append(body)
+		detailLabel = body
 	}
 
 	choice := -1
+	var first *gtk.Button
 	buttons := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	buttons.SetHAlign(gtk.AlignEnd)
 	buttons.SetMarginTop(8)
@@ -49,6 +52,9 @@ func choose(parent *gtk.Window, message, detail string, labels []string, done fu
 		if i == len(labels)-1 {
 			b.AddCSSClass("suggested-action")
 			dlg.SetDefaultWidget(b)
+		}
+		if i == 0 {
+			first = b
 		}
 		b.ConnectClicked(func() {
 			choice = i
@@ -68,6 +74,15 @@ func choose(parent *gtk.Window, message, detail string, labels []string, done fu
 		return false
 	})
 	dlg.Present()
+	// Focus goes to the first button, the one that does nothing. Left to
+	// GTK it lands on the selectable text, which then shows up fully
+	// selected; and it must be moved after the window is presented.
+	if first != nil {
+		dlg.SetFocus(first)
+	}
+	if detailLabel != nil {
+		detailLabel.SelectRegion(0, 0)
+	}
 }
 
 // showError reports a failure the user needs to know about.
