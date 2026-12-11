@@ -74,7 +74,7 @@ breakpoint through the IDE, under permissions you set per project.
   `modules`, `project inspect`. Run `pudim` with no arguments for the list
 
 Not there yet: multiple cursors, merge and conflict handling, installers,
-and Go route discovery, MCP tools and imports for the [API client](#api-client). See
+and MCP tools and imports for the [API client](#api-client). See
 [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Building (macOS)
@@ -191,6 +191,51 @@ pudim api run shop -e ci --json > report.json
 
 Values kept from a response live in memory only: for the run, or
 in the window until the environment changes or the window closes.
+
+### Working with the Go code
+
+Pudim reads the project's Go source for the HTTP routes it registers,
+so the requests do not have to be typed in.
+
+```bash
+pudim api routes                       # method, path, handler, file:line
+pudim api routes import shop           # a request for each route the collection lacks
+pudim api handler shop/users/GET\ users\ id    # where the function that answers it is
+pudim api code shop/users/GET\ users\ id --lang curl -e local
+pudim api code shop --lang gotest -e local -o api_test.go
+```
+
+- **Routes** are found in the syntax tree, with nothing compiled or
+  run, so it works on a project that does not build. Recognised:
+  `net/http` (including `"GET /users/{id}"` patterns), chi, gin, echo,
+  fiber, gorilla/mux, httprouter and routers written in their manner,
+  with group prefixes followed through variables, through
+  `Group`/`Route` literals and into functions that receive the router.
+- **Requests from routes:** the address under `{{base}}`, each path
+  parameter as a variable, the query parameters the handler reads, and a
+  JSON skeleton of the struct it decodes the body into. They go in a
+  folder per first path segment. Importing again only adds what is new,
+  whatever the existing requests were renamed to. When the code says
+  where it listens, a new collection's `base` is set to it.
+- **To the handler:** from a request, the link button (or
+  `api handler`) opens the function that answers it.
+- **Code from requests:** a Go program with `net/http`, a curl command,
+  or a Go test — the requests of a collection in order, their checks as
+  assertions, values kept from one response used by the next, depending
+  on nothing but the standard library. Secrets are never written into
+  the code: it reads them from the environment (`{{token}}` is
+  `TOKEN`), and a test missing one is skipped.
+
+In the window, **Go routes** at the top of the API page lists them, and
+the two small buttons next to Save show a request as code and jump to
+its handler.
+
+What route discovery does not see: a path built while the program runs;
+a router that one function builds and returns for another to mount; a
+prefix the framework adds by itself (such as `/api` for a routes file);
+routes registered from a table or by reflection. A handler's query
+parameters and body are read only when it uses the framework's usual
+calls directly.
 
 Known limitations: no cookie jar between requests; a run takes the
 requests in tree order and one at a time, with no data file, repeat

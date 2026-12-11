@@ -8,6 +8,7 @@ internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 assets             artwork: icon, wordmark, mascot, splash; embedded where the IDE uses it
 internal/apiclient saved HTTP requests, environments, variables and sending them
+internal/goroutes  the HTTP routes a project's Go code registers, read from its syntax
 internal/product   the product's names and identifiers, and the move from the earlier name
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runconfig named run configurations; env values kept local
@@ -726,5 +727,32 @@ the history or a report. They are never written to disk. A protected
 environment refuses the whole run before the first request unless
 writes were allowed, since half a run is worse than none.
 
+`internal/goroutes` finds routes with `go/parser` alone: no type
+checking, no `go list`, no build. That was chosen over `go/packages`
+because it has to work on a project that does not compile or whose
+dependencies are not downloaded, and because it is two orders of
+magnitude quicker (148 routes in 185 files in 40 ms on a real project).
+The cost is that a route is recognised by its shape, a call to a method
+named like a router's with a path as first argument, not by the
+receiver's type; requiring the path to start with a slash and a handler
+to follow is what keeps `cache.Get(key)` and `http.Get(url)` out.
+Prefixes are an environment of expression to prefix, extended at
+assignments and at `Group`/`Route` literals, and carried into functions
+that receive a router by re-reading until no new prefix is learnt.
+`goroutes` imports `apiclient` (to write requests), never the reverse.
+
+A request is linked to its handler by matching its method and path
+against the routes each time (`goroutes.Find`), not by storing the
+handler in the request: a stored location would go stale with the next
+edit, and a request typed by hand would have none.
+
+`apiclient.Code` writes a request as Go, a Go test or curl. It resolves
+the request as `Prepare` does but against a scope where secrets stay
+references, which is what guarantees no secret value reaches generated
+code: the value is never in the text to begin with. Go output goes
+through `go/format`, so code that does not parse is an error rather than
+a file. The unit test compiles and runs a generated test against a
+server, because parsing proves little.
+
 Not done: the MCP tools (with a network permission class of their own),
-Go route discovery, import and export.
+import and export.

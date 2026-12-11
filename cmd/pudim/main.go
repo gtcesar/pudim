@@ -75,6 +75,11 @@ Usage:
                                  send it: body to stdout, status and checks to stderr; exit 1 if a check fails
   {cmd} api run <id> [-e env] [-v name=value]... [--stop] [--json] [--junit file] [--yes]
                                  send every request of a collection or folder in order and check them
+  {cmd} api routes [--json]    the HTTP routes the project's Go code registers, and their handlers
+  {cmd} api routes import <collection>   add a request for each route the collection has none for
+  {cmd} api handler <id>       where the Go function that answers a request is (file:line)
+  {cmd} api code <id> [--lang go|gotest|curl] [-e env] [-o file]
+                                 the request as code; gotest also takes a folder or a collection
   {cmd} api delete <id> [--yes]  a request; --yes for a folder or collection
   {cmd} api env list           environments; secrets by name only (JSON)
   {cmd} api env new <name> [--protected]

@@ -179,74 +179,82 @@ func jsonText(v any) string {
 	return string(out)
 }
 
-// jsonAt walks a path such as data.items[0].name or ["odd.key"][2]. A
-// leading "$" or "$." is accepted and means nothing. length after an
-// array is its number of elements.
-func jsonAt(doc any, path string) (any, bool, error) {
+// splitPath reads a path such as data.items[0].name or ["odd.key"][2]
+// into its steps: a string for a key, an int for a position. A leading
+// "$" or "$." is accepted and means nothing.
+func splitPath(path string) ([]any, error) {
 	path = strings.TrimPrefix(strings.TrimSpace(path), "$")
-	cur := doc
+	var steps []any
 	for path != "" {
 		switch {
 		case path[0] == '.':
 			path = path[1:]
 			if path == "" {
-				return nil, false, fmt.Errorf("the path ends in a dot")
+				return nil, fmt.Errorf("the path ends in a dot")
 			}
-			continue
 		case path[0] == '[':
 			end := strings.IndexByte(path, ']')
 			if end < 0 {
-				return nil, false, fmt.Errorf("a [ in the path is not closed")
+				return nil, fmt.Errorf("a [ in the path is not closed")
 			}
 			inside := path[1:end]
 			path = path[end+1:]
 			if len(inside) >= 2 && (inside[0] == '"' || inside[0] == '\'') && inside[len(inside)-1] == inside[0] {
-				obj, ok := cur.(map[string]any)
-				if !ok {
-					return nil, false, nil
-				}
-				if cur, ok = obj[inside[1:len(inside)-1]]; !ok {
-					return nil, false, nil
-				}
+				steps = append(steps, inside[1:len(inside)-1])
 				continue
 			}
 			i, err := strconv.Atoi(inside)
 			if err != nil {
-				return nil, false, fmt.Errorf("[%s] in the path is not a position", inside)
+				return nil, fmt.Errorf("[%s] in the path is not a position", inside)
 			}
-			list, ok := cur.([]any)
-			if !ok {
-				return nil, false, nil
-			}
-			if i < 0 {
-				i += len(list) // [-1] is the last
-			}
-			if i < 0 || i >= len(list) {
-				return nil, false, nil
-			}
-			cur = list[i]
+			steps = append(steps, i)
 		default:
 			end := strings.IndexAny(path, ".[")
 			if end < 0 {
 				end = len(path)
 			}
-			key := path[:end]
+			steps = append(steps, path[:end])
 			path = path[end:]
-			switch v := cur.(type) {
-			case map[string]any:
-				next, ok := v[key]
-				if !ok {
-					return nil, false, nil
-				}
-				cur = next
-			case []any:
-				if key != "length" {
+		}
+	}
+	return steps, nil
+}
+
+// jsonAt finds the value at a path. A negative position counts from the
+// end, and length after an array is its number of elements.
+func jsonAt(doc any, path string) (any, bool, error) {
+	steps, err := splitPath(path)
+	if err != nil {
+		return nil, false, err
+	}
+	cur := doc
+	for _, step := range steps {
+		switch v := cur.(type) {
+		case map[string]any:
+			key, isKey := step.(string)
+			next, ok := v[key]
+			if !isKey || !ok {
+				return nil, false, nil
+			}
+			cur = next
+		case []any:
+			i, isPos := step.(int)
+			if !isPos {
+				if step != "length" {
 					return nil, false, nil
 				}
 				cur = json.Number(strconv.Itoa(len(v)))
-			default:
+				continue
+			}
+			if i < 0 {
+				i += len(v) // [-1] is the last
+			}
+			if i < 0 || i >= len(v) {
 				return nil, false, nil
 			}
+			cur = v[i]
+		default:
+			return nil, false, nil
 		}
 	}
 	return cur, true, nil

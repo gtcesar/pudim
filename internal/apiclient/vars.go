@@ -151,6 +151,17 @@ func (sc *Scope) masked() *Scope {
 	return out
 }
 
+// forCode returns the scope generated code is written from: a secret is
+// left as a reference to its name, and so is every name in kept — the
+// values earlier responses of a run fill in.
+func (sc *Scope) forCode(kept map[string]bool) *Scope {
+	out := sc.masked()
+	for name := range kept {
+		delete(out.values, name)
+	}
+	return out
+}
+
 // Redact replaces every secret value found in text with its name in
 // braces. It is for text this package did not build, such as an error
 // from the network; for a request's URL use Prepared.DisplayURL, which

@@ -1544,9 +1544,11 @@ func selfTestAPI(w *window, say, fail func(string, ...any), then func()) {
 						say("api: opening a file brings the editor back: centre=%s sidebar=%s", w.centre.VisibleChildName(),
 							w.sidebar.VisibleChildName())
 						selfTestAPIRun(w, say, fail, func() {
-							store.Delete("demo")
-							store.Delete("flow")
-							done()
+							selfTestAPIGo(w, say, fail, func() {
+								store.Delete("demo")
+								store.Delete("flow")
+								done()
+							})
 						})
 					})
 				})
@@ -1633,6 +1635,90 @@ func selfTestAPIRun(w *window, say, fail func(string, ...any), then func()) {
 					then()
 				})
 			})
+		})
+	})
+}
+
+// selfTestAPIGo covers the routes found in the project's Go code: the
+// list, turning them into requests, a request as code, and going from a
+// request to its handler.
+func selfTestAPIGo(w *window, say, fail func(string, ...any), then func()) {
+	a := w.api
+	source := filepath.Join(w.root, "web", "routes.go")
+	os.MkdirAll(filepath.Dir(source), 0o755)
+	os.WriteFile(source, []byte(`package web
+
+import "net/http"
+
+func Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /users/{id}", show)
+	mux.HandleFunc("POST /users", create)
+}
+
+func show(w http.ResponseWriter, r *http.Request) {}
+
+func create(w http.ResponseWriter, r *http.Request) {
+	_ = r.URL.Query().Get("notify")
+}
+
+func Serve() { http.ListenAndServe(":8099", nil) }
+`), 0o644)
+	w.sidebar.SetVisibleChildName("api")
+	w.showCentre()
+	d := a.showRoutes()
+	waitFor("api go routes", 15000, func() bool { return d.found != nil }, fail, func() {
+		rows := 0
+		for child := d.list.FirstChild(); child != nil; child = gtk.BaseWidget(child).NextSibling() {
+			rows++
+		}
+		say("api go: routes=%d rows=%d listen=%v summary=%q", len(d.found.Routes), rows, d.found.Listen, d.summary.Text())
+		d.importInto("found")
+		ids, _ := a.store.RequestIDs("found")
+		c, _ := a.store.Collection("found")
+		say("api go: imported %v base=%q summary=%q", ids, c.Variables["base"], d.summary.Text())
+		d.importInto("found")
+		again, _ := a.store.RequestIDs("found")
+		say("api go: importing again leaves %d request(s)", len(again))
+		d.win.Close()
+
+		a.open("found/users/GET users id")
+		t := a.current()
+		if t == nil {
+			fail("api go: the imported request did not open")
+			then()
+			return
+		}
+		code := t.showCode()
+		text := func() string {
+			start, end := code.buf.Bounds()
+			return code.buf.Text(start, end, false)
+		}
+		program := text()
+		code.lang.SetSelected(2)
+		curl := text()
+		code.lang.SetSelected(1)
+		test := text()
+		say("api go: url=%q; as Go=%v, as curl=%q, as a test=%v", t.url.Text(), strings.Contains(program, `http.NewRequest("GET"`),
+			strings.TrimSpace(curl), strings.Contains(test, "func TestGETUsersId(t *testing.T)"))
+		code.win.Close()
+
+		a.lastRoute = nil
+		t.goToHandler()
+		waitFor("api go handler", 15000, func() bool { return a.lastRoute != nil }, fail, func() {
+			doc := w.current()
+			at := ""
+			if doc != nil {
+				at = fmt.Sprintf("%s line %d", filepath.Base(doc.path), doc.buf.IterAtMark(doc.buf.GetInsert()).Line()+1)
+			}
+			say("api go: handler=%s centre=%s at %s", a.lastRoute.Handler, w.centre.VisibleChildName(), at)
+			if doc != nil && doc.path == source {
+				w.closeDoc(doc)
+			}
+			a.closeTab(t)
+			a.store.Delete("found")
+			a.reload()
+			os.RemoveAll(filepath.Dir(source))
+			then()
 		})
 	})
 }

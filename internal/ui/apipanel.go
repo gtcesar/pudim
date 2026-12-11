@@ -9,6 +9,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/goroutes"
 )
 
 // apiPanel is the API client in the window: a sidebar page with the
@@ -37,11 +38,13 @@ type apiPanel struct {
 	env       string
 	// runtime holds the variables responses set in this window. They
 	// are never written anywhere.
-	runtime  map[string]string
-	tabs     []*apiTab
-	run      *apiRunPage // nil until a collection is run
-	notebook *gtk.Notebook
-	pages    *gtk.Stack // "empty" or "tabs"
+	runtime map[string]string
+	tabs    []*apiTab
+	run     *apiRunPage // nil until a collection is run
+	// lastRoute is the route the last "go to handler" found.
+	lastRoute *goroutes.Route
+	notebook  *gtk.Notebook
+	pages     *gtk.Stack // "empty" or "tabs"
 }
 
 type apiRow struct {
@@ -136,6 +139,8 @@ func (a *apiPanel) build() {
 	space := gtk.NewBox(gtk.OrientationHorizontal, 0)
 	space.SetHExpand(true)
 	bar.Append(space)
+	bar.Append(textButton("file-code", "", "Go routes", "Find the HTTP routes in the project's Go code and turn them into requests",
+		func() { a.showRoutes() }))
 	envLabel := gtk.NewLabel("Environment")
 	envLabel.AddCSSClass("dim-label")
 	bar.Append(envLabel)

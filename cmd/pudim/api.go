@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/goroutes"
 	"github.com/gtcesar/pudim/internal/workspace"
 )
 
@@ -72,6 +73,35 @@ func runAPI(ctx context.Context, args []string) (code int, ok bool) {
 
 	case len(args) >= 2 && args[0] == "run":
 		return apiRun(ctx, store, args[1:])
+
+	case len(args) >= 1 && args[0] == "routes":
+		return apiRoutes(store, root, args[1:])
+
+	case len(args) >= 2 && args[0] == "code":
+		return apiCode(store, args[1:])
+
+	case len(args) == 2 && args[0] == "handler":
+		// Where the Go function that answers a request is.
+		req, err := store.Request(args[1])
+		if err != nil {
+			return fail(err), true
+		}
+		found, err := goroutes.Discover(root)
+		if err != nil {
+			return fail(err), true
+		}
+		route, ok := goroutes.Find(found.Routes, req.Method, req.URL)
+		if !ok {
+			return fail(fmt.Errorf("no route in the Go code answers %s %s", strings.ToUpper(req.Method), req.URL)), true
+		}
+		file, line := route.HandlerFile, route.HandlerLine
+		if file == "" {
+			// The handler itself was not found; where the route is
+			// registered is the next best place.
+			file, line = route.File, route.Line
+		}
+		fmt.Printf("%s:%d\t%s %s\t%s\n", file, line, route.Method, route.Path, route.Handler)
+		return 0, true
 
 	case len(args) == 2 && args[0] == "env" && args[1] == "list":
 		return apiEnvList(store), true
@@ -428,5 +458,88 @@ func apiRun(ctx context.Context, store *apiclient.Store, args []string) (int, bo
 	if !report.Passed {
 		return 1, true
 	}
+	return 0, true
+}
+
+// apiRoutes handles "api routes [--json]", which lists the HTTP routes
+// the project's Go code registers, and "api routes import <collection>",
+// which adds a request for each route the collection has none for.
+func apiRoutes(store *apiclient.Store, root string, args []string) (int, bool) {
+	asJSON := len(args) == 1 && args[0] == "--json"
+	importing := len(args) == 2 && args[0] == "import"
+	if len(args) != 0 && !asJSON && !importing {
+		return 0, false
+	}
+	found, err := goroutes.Discover(root)
+	if err != nil {
+		return fail(err), true
+	}
+	for _, name := range found.Unparsed {
+		fmt.Fprintf(os.Stderr, "warning: %s has syntax errors and was read in part\n", name)
+	}
+	switch {
+	case importing:
+		done, err := goroutes.Import(store, args[1], found.Routes, found.Listen)
+		if err != nil {
+			return fail(err), true
+		}
+		for _, id := range done.Created {
+			fmt.Println(id)
+		}
+		fmt.Fprintf(os.Stderr, "%d request(s) created in %s; %d route(s) already had one\n", len(done.Created), args[1], done.Existing)
+	case asJSON:
+		if found.Routes == nil {
+			found.Routes = []goroutes.Route{}
+		}
+		return printJSON(found), true
+	default:
+		for _, r := range found.Routes {
+			at := fmt.Sprintf("%s:%d", r.File, r.Line)
+			if r.HandlerFile != "" {
+				at = fmt.Sprintf("%s:%d", r.HandlerFile, r.HandlerLine)
+			}
+			fmt.Printf("%-7s %-40s %-30s %s\n", r.Method, r.Path, r.Handler, at)
+		}
+		summary := fmt.Sprintf("%d route(s) in %d Go file(s)", len(found.Routes), found.Files)
+		if len(found.Listen) > 0 {
+			summary += "; the code listens on " + strings.Join(found.Listen, ", ")
+		}
+		fmt.Fprintln(os.Stderr, summary)
+	}
+	return 0, true
+}
+
+// apiCode handles "api code <id> [--lang go|gotest|curl] [-e env]
+// [-o file]": the request written as code. With gotest the id may be a
+// folder or a collection.
+func apiCode(store *apiclient.Store, args []string) (int, bool) {
+	id, lang, env, out := args[0], apiclient.LangGo, "", ""
+	for i := 1; i < len(args); i++ {
+		if i+1 >= len(args) {
+			return 0, false
+		}
+		switch args[i] {
+		case "--lang":
+			lang = args[i+1]
+		case "-e":
+			env = args[i+1]
+		case "-o":
+			out = args[i+1]
+		default:
+			return 0, false
+		}
+		i++
+	}
+	code, err := store.Code(lang, id, env)
+	if err != nil {
+		return fail(err), true
+	}
+	if out != "" {
+		if err := os.WriteFile(out, []byte(code), 0o644); err != nil {
+			return fail(err), true
+		}
+		return 0, true
+	}
+	fmt.Print(code)
 	return 0, true
 }

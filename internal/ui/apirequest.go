@@ -99,6 +99,13 @@ func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
 	bar.Append(t.url)
 	bar.Append(t.sendBtn)
 	bar.Append(saveBtn)
+	for _, b := range []*gtk.Button{
+		iconButton("file-code", "Show the request as code: Go, a Go test or curl", func() { t.showCode() }),
+		iconButton("link", "Go to the Go function that answers this request", t.goToHandler),
+	} {
+		b.SetHasFrame(false)
+		bar.Append(b)
+	}
 
 	t.params = newPairsEditor("parameter", "value", t.changed)
 	t.headers = newPairsEditor("Header", "value", t.changed)
