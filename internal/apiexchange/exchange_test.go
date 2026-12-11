@@ -839,3 +839,104 @@ func TestNamesAndSave(t *testing.T) {
 		}
 	}
 }
+
+// OAuth 2.0 settings and GraphQL bodies survive the formats that have
+// words for them, and are read from the others' own.
+func TestOAuthAndGraphQLAcrossFormats(t *testing.T) {
+	store := apiclient.Open(t.TempDir())
+	auth := &apiclient.Auth{Type: apiclient.AuthOAuth2, Grant: apiclient.GrantCode, TokenURL: "{{base}}/oauth/token",
+		AuthURL: "{{base}}/oauth/authorize", ClientID: "{{client_id}}", ClientSecret: "{{client_secret}}", Scope: "read write", ClientIn: "body"}
+	if err := store.CreateCollection(apiclient.Collection{Name: "graph", Auth: auth, Variables: map[string]string{"base": "https://g.test"}}); err != nil {
+		t.Fatal(err)
+	}
+	body := &apiclient.Body{Type: apiclient.BodyGraphQL, Text: "query Item($id: ID!) {\n  item(id: $id) { name }\n}", Variables: "{\n  \"id\": \"{{item}}\"\n}"}
+	if err := store.SaveRequest("graph/item", &apiclient.Request{Method: "POST", URL: "{{base}}/graphql", Body: body,
+		Auth: &apiclient.Auth{Type: apiclient.AuthOAuth2, Grant: apiclient.GrantPassword, TokenURL: "https://id.test/token", ClientID: "app",
+			Username: "{{user}}", Password: "{{password}}"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{Pudim, Postman, Insomnia, Bruno} {
+		files, _, err := Export(store, "graph", format)
+		if err != nil {
+			t.Fatal(format, err)
+		}
+		out := filepath.Join(t.TempDir(), "out")
+		if err := Save(files, out); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Read(out, "")
+		if err != nil {
+			t.Fatal(format, err)
+		}
+		if len(back.Requests) != 1 {
+			t.Fatalf("%s: %d requests", format, len(back.Requests))
+		}
+		r := back.Requests[0].Request
+		if r.Body == nil || r.Body.Type != apiclient.BodyGraphQL || r.Body.Text != body.Text ||
+			strings.Join(strings.Fields(r.Body.Variables), "") != `{"id":"{{item}}"}` {
+			t.Errorf("%s: body %+v", format, r.Body)
+		}
+		if a := r.Auth; a == nil || a.Type != apiclient.AuthOAuth2 || a.Grant != apiclient.GrantPassword || a.TokenURL != "https://id.test/token" ||
+			a.ClientID != "app" || a.Username != "{{user}}" || a.Password != "{{password}}" || a.AuthURL != "" {
+			t.Errorf("%s: request auth %+v", format, a)
+		}
+		// Insomnia has no authentication on a workspace.
+		if format != Insomnia && !reflect.DeepEqual(back.Auth, auth) {
+			t.Errorf("%s: collection auth %+v", format, back.Auth)
+		}
+		if strings.Contains(strings.Join(back.Notes, "\n"), "left out") {
+			t.Errorf("%s: %v", format, back.Notes)
+		}
+	}
+
+	files, _, err := Export(store, "graph", Curl)
+	if err != nil || !strings.Contains(string(files[0].Data), "Bearer {{oauth_token}}") || !strings.Contains(string(files[0].Data), `"variables": {`) {
+		t.Errorf("curl: %v\n%s", err, files[0].Data)
+	}
+	files, _, err = Export(store, "graph", OpenAPI)
+	if err != nil || !strings.Contains(string(files[0].Data), `"authorizationCode"`) || !strings.Contains(string(files[0].Data), `"tokenUrl": "{{base}}/oauth/token"`) {
+		t.Errorf("openapi: %v\n%s", err, files[0].Data)
+	}
+
+	// What the others write themselves.
+	b, err := Parse([]byte(`{"openapi": "3.0.0", "info": {"title": "O"}, "servers": [{"url": "https://o.test"}],
+	  "components": {"securitySchemes": {
+	    "implicitOnly": {"type": "oauth2", "flows": {"implicit": {"authorizationUrl": "https://o.test/a", "scopes": {}}}},
+	    "app": {"type": "oauth2", "flows": {"implicit": {"authorizationUrl": "https://o.test/a", "scopes": {}},
+	      "clientCredentials": {"tokenUrl": "/token", "scopes": {"b": "", "a": ""}}}}}},
+	  "security": [{"app": []}],
+	  "paths": {"/x": {"get": {"responses": {"200": {"description": "ok"}}},
+	            "post": {"security": [{"implicitOnly": []}], "responses": {"200": {"description": "ok"}}}}}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := b.Auth; a == nil || a.Type != apiclient.AuthOAuth2 || a.Grant != apiclient.GrantClient || a.TokenURL != "{{base}}/token" ||
+		a.Scope != "a b" || a.ClientSecret != "{{client_secret}}" || a.Username != "" {
+		t.Errorf("openapi auth %+v", b.Auth)
+	}
+	for _, e := range b.Requests {
+		if e.Request.Method == "POST" && (e.Request.Auth == nil || e.Request.Auth.Type != apiclient.AuthBearer) {
+			t.Errorf("implicit only: %+v", e.Request.Auth)
+		}
+	}
+
+	b, err = Parse([]byte(`{"info": {"name": "P", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+	  "auth": {"type": "oauth2", "oauth2": [{"key": "grant_type", "value": "implicit"}, {"key": "authUrl", "value": "https://p.test/a"}]},
+	  "item": [{"name": "Q", "request": {"method": "POST", "url": "https://p.test/graphql",
+	    "auth": {"type": "oauth2", "oauth2": [{"key": "grant_type", "value": "client_credentials"}, {"key": "accessTokenUrl", "value": "https://p.test/t"},
+	      {"key": "clientId", "value": "id"}, {"key": "clientSecret", "value": "written-in-the-open"}, {"key": "authUrl", "value": "https://p.test/a"}]},
+	    "body": {"mode": "graphql", "graphql": {"query": "{ me { id } }", "variables": "{\"a\": 1}"}}}}]}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := b.Requests[0].Request
+	if b.Auth != nil || r.Auth.Grant != apiclient.GrantClient || r.Auth.AuthURL != "" || r.Body.Type != apiclient.BodyGraphQL || r.Body.Variables != `{"a": 1}` {
+		t.Errorf("postman %+v %+v %+v", b.Auth, r.Auth, r.Body)
+	}
+	notes := strings.Join(b.Notes, "\n")
+	for _, want := range []string{"implicit grant", "credential written"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("no note about %q in:\n%s", want, notes)
+		}
+	}
+}

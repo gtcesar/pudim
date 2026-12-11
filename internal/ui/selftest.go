@@ -18,6 +18,7 @@ import (
 	"github.com/gtcesar/pudim/internal/session"
 	"github.com/gtcesar/pudim/internal/settings"
 	"github.com/gtcesar/pudim/internal/toolchain"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -1775,7 +1776,143 @@ func selfTestAPIExchange(w *window, say, fail func(string, ...any), then func())
 			os.Remove(file)
 			store.Delete("Other")
 			a.reload()
-			then()
+			selfTestAPILive(w, say, fail, then)
+		})
+	})
+}
+
+// selfTestAPILive covers what a request needs something live for: an
+// OAuth 2.0 token asked for before it goes, a GraphQL body, and an
+// answer that is a stream of events.
+func selfTestAPILive(w *window, say, fail func(string, ...any), then func()) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fail("api live: cannot listen: %v", err)
+		then()
+		return
+	}
+	asked := 0
+	server := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			asked++
+			rw.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(rw, `{"access_token":"selftest-oauth-token","token_type":"Bearer","expires_in":3600}`)
+		case "/graphql":
+			body, _ := io.ReadAll(r.Body)
+			rw.Header().Set("Content-Type", "application/json")
+			if strings.Contains(string(body), `"id":7`) {
+				fmt.Fprint(rw, `{"data":{"item":{"id":7}}}`)
+			} else {
+				fmt.Fprint(rw, `{"errors":[{"message":"no variables arrived"}]}`)
+			}
+		case "/events":
+			rw.Header().Set("Content-Type", "text/event-stream")
+			for i := 1; ; i++ {
+				fmt.Fprintf(rw, "event: tick\ndata: {\"n\": %d}\n\n", i)
+				rw.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(30 * time.Millisecond):
+				}
+			}
+		default:
+			rw.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(rw, `{"auth":%q}`, r.Header.Get("Authorization"))
+		}
+	})}
+	go server.Serve(listener)
+	base := "http://" + listener.Addr().String()
+
+	a := w.api
+	store := a.store
+	store.CreateCollection(apiclient.Collection{Name: "live", Variables: map[string]string{"live": base},
+		Auth: &apiclient.Auth{Type: apiclient.AuthOAuth2, TokenURL: "{{live}}/token", ClientID: "selftest", ClientSecret: "selftest-client-secret"}})
+	store.SaveRequest("live/me", &apiclient.Request{Method: "GET", URL: "{{live}}/me"})
+	store.SaveRequest("live/query", &apiclient.Request{Method: "POST", URL: "{{live}}/graphql", Auth: &apiclient.Auth{Type: apiclient.AuthNone},
+		Body: &apiclient.Body{Type: apiclient.BodyGraphQL, Text: "query Item($id: ID!) { item(id: $id) { id } }", Variables: `{"id": 7}`}})
+	store.SaveRequest("live/events", &apiclient.Request{Method: "GET", URL: "{{live}}/events", Auth: &apiclient.Auth{Type: apiclient.AuthNone}, MaxEvents: 3})
+	a.reload()
+	done := func() {
+		server.Close()
+		for a.current() != nil {
+			a.closeTab(a.current())
+		}
+		store.Delete("live")
+		store.ForgetTokens()
+		a.reload()
+		then()
+	}
+	answered := func(t *apiTab) func() bool {
+		return func() bool { return t.stop == nil && t.res.res != nil }
+	}
+
+	a.open("live/me")
+	t := a.current()
+	say("api live: inherited says=%q", t.authInherited.Text())
+	store.SaveRequest("live/own", &apiclient.Request{Method: "GET", URL: "{{live}}/me",
+		Auth: &apiclient.Auth{Type: apiclient.AuthOAuth2, TokenURL: "{{live}}/token", ClientID: "selftest", Audience: "kept"}})
+	a.open("live/own")
+	own := a.current()
+	say("api live: a request with its own oauth opens clean=%v and keeps what the page has no field for=%v", !own.dirty(), own.collect().Auth.Audience == "kept")
+	a.closeTab(own)
+	t.send()
+	waitFor("api live oauth", 10000, answered(t), fail, func() {
+		say("api live: oauth status=%d token sent=%v asked=%d status label=%v", t.res.res.StatusCode,
+			strings.Contains(string(t.res.res.Body), "Bearer selftest-oauth-token"), asked, strings.HasPrefix(t.oauth.status.Text(), "Token from "))
+		t.res.res = nil
+		t.send()
+		waitFor("api live oauth again", 10000, answered(t), fail, func() {
+			say("api live: second send used the remembered token=%v", asked == 1 && strings.Contains(t.oauth.status.Text(), "remembered"))
+
+			// The page for a request's own settings.
+			t.authType.SetSelected(uint(len(apiAuthTypes) - 1))
+			t.oauth.grant.SetSelected(1)
+			t.oauth.tokenURL.SetText(base + "/token")
+			t.oauth.authURL.SetText(base + "/authorize")
+			t.oauth.clientID.SetText("public")
+			set := t.collect().Auth
+			say("api live: oauth page=%s sign-in row=%v user row=%v button=%q collected=%s/%s dirty=%v", t.authPages.VisibleChildName(),
+				t.oauth.authRow.Visible(), t.oauth.userRow.Visible(), t.oauth.get.Label(), set.Type, set.Grant, t.dirty())
+			t.oauth.grant.SetSelected(2)
+			say("api live: password grant shows user=%v and hides sign-in=%v", t.oauth.userRow.Visible(), !t.oauth.authRow.Visible())
+			t.load(&t.saved)
+
+			a.open("live/query")
+			q := a.current()
+			say("api live: graphql body kind=%s variables shown=%v variables=%q", q.bodyKind(), q.body.varsBox.Visible(), q.bodyVars())
+			q.send()
+			waitFor("api live graphql", 10000, answered(q), fail, func() {
+				names := ""
+				for _, c := range q.res.checks {
+					names += fmt.Sprintf("[%s=%v]", c.Name, c.Passed)
+				}
+				say("api live: graphql body=%s checks=%s", strings.TrimSpace(string(q.res.res.Body)), names)
+				q.body.vars.SetText("")
+				q.res.res = nil
+				q.send()
+				waitFor("api live graphql errors", 10000, answered(q), fail, func() {
+					failed := ""
+					for _, c := range q.res.checks {
+						if !c.Passed {
+							failed += c.Name + ": " + c.Message
+						}
+					}
+					say("api live: a 200 with errors fails=%q", failed)
+					q.load(&q.saved)
+
+					a.open("live/events")
+					e := a.current()
+					e.send()
+					waitFor("api live events", 10000, answered(e), fail, func() {
+						res := e.res.res
+						say("api live: events=%d ended=%s timing=%q shown=%q raw can be shown=%v", len(res.Events), res.Ended,
+							strings.SplitN(e.res.timing.Text(), "  ·  ", 2)[0], strings.SplitN(e.res.text(), "\n", 3)[1], e.res.raw.Sensitive())
+						done()
+					})
+				})
+			})
 		})
 	})
 }

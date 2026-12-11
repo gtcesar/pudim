@@ -136,6 +136,10 @@ func (s *Store) forCode(id string, r *Request, sc *Scope) (*coded, error) {
 			c.basic = &[2]string{ex(auth.Username), ex(auth.Password)}
 		case AuthBearer:
 			add("Authorization", "Bearer "+ex(auth.Token))
+		case AuthOAuth2:
+			// Code has no place to ask for a token: it takes one from
+			// the process environment, like a secret.
+			add("Authorization", "Bearer {{"+tokenVar+"}}")
 		case AuthAPIKey:
 			if auth.In != "query" && auth.Key != "" {
 				add(ex(auth.Key), ex(auth.Value))
@@ -165,6 +169,12 @@ func (s *Store) forCode(id string, r *Request, sc *Scope) (*coded, error) {
 					c.parts = append(c.parts, Part{Name: ex(part.Name), Value: ex(part.Value), File: ex(part.File)})
 				}
 			}
+		case BodyGraphQL:
+			data, err := graphQL(ex(b.Text), ex(b.Variables), ex(b.Operation))
+			if err != nil {
+				return nil, err
+			}
+			c.hasText, c.text, contentType = true, string(data), "application/json"
 		case BodyFile:
 			c.file = ex(b.File)
 			if contentType = mime.TypeByExtension(filepath.Ext(c.file)); contentType == "" {

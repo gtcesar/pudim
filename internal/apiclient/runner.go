@@ -168,6 +168,12 @@ func (s *Store) runOne(ctx context.Context, sender *Sender, id string, opt RunOp
 		return item
 	}
 	scope.SetRuntime(runtime)
+	// A run never opens a browser: a token that needs one has to be
+	// there already.
+	if _, err := s.Authorize(ctx, sender, id, req, scope, AuthorizeOptions{}); err != nil {
+		item.Error = err.Error()
+		return item
+	}
 	prepared, err := s.Prepare(id, req, scope)
 	if err != nil {
 		item.Error = err.Error()

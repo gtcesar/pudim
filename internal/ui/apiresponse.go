@@ -207,6 +207,12 @@ func (r *apiResponse) show(res *apiclient.Response) {
 		r.status.AddCSSClass("pudim-http-ok")
 	}
 	r.timing.SetText(fmt.Sprintf("%s  ·  %s  ·  %s", apiDuration(res.Duration), apiSize(res.Size), res.Proto))
+	if res.Ended != "" {
+		why := map[string]string{apiclient.EndedClosed: "the server closed the stream", apiclient.EndedTime: "the time to listen ran out",
+			apiclient.EndedLimit: "the limit of events was reached", apiclient.EndedCancelled: "stopped here",
+			apiclient.EndedSize: "too much arrived"}[res.Ended]
+		r.timing.SetText(fmt.Sprintf("%d event(s), %s  ·  %s  ·  %s", len(res.Events), why, apiDuration(res.Duration), apiSize(res.Size)))
+	}
 
 	var head strings.Builder
 	names := make([]string, 0, len(res.Header))
@@ -240,10 +246,33 @@ func (r *apiResponse) showBody() {
 		note = fmt.Sprintf("cut at %s", apiSize(apiclient.MaxResponseBytes))
 	}
 	textual := r.kind != apiclient.KindImage && r.kind != apiclient.KindBinary
-	r.raw.SetSensitive(r.kind == apiclient.KindJSON || r.kind == apiclient.KindXML)
+	r.raw.SetSensitive(r.kind == apiclient.KindJSON || r.kind == apiclient.KindXML || len(res.Events) > 0)
 	r.find.SetSensitive(textual)
 
 	switch {
+	case len(res.Events) > 0 && !r.raw.Active():
+		// One event after another, with when it came; Raw shows the
+		// stream as the server wrote it.
+		var b strings.Builder
+		for _, e := range res.Events {
+			fmt.Fprintf(&b, "+%s  %s", apiDuration(msDuration(e.Millis)), e.Type)
+			if e.ID != "" {
+				b.WriteString("  #" + e.ID)
+			}
+			data := e.Data
+			if pretty, ok := apiclient.Pretty(apiclient.KindJSON, []byte(data)); ok {
+				data = strings.TrimRight(pretty, "\n")
+			}
+			b.WriteString("\n" + data + "\n\n")
+			if b.Len() > apiShowLimit {
+				note = fmt.Sprintf("showing the first %s; Save writes all of it", apiSize(apiShowLimit))
+				break
+			}
+		}
+		r.buf.SetLanguage(nil)
+		r.buf.SetText(b.String())
+		r.buf.PlaceCursor(r.buf.StartIter())
+		r.bodies.SetVisibleChildName("text")
 	case len(res.Body) == 0:
 		r.binary.SetText("The response has no body.")
 		r.bodies.SetVisibleChildName("binary")

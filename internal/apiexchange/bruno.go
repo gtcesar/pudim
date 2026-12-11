@@ -263,8 +263,8 @@ func readBruno(root string) (*Bundle, error) {
 		"%d assertions use a comparison Pudim does not have and were left out")
 	b.counted(st.vars, "one request sets variables of its own, which Pudim does not have; they were left out",
 		"%d requests set variables of their own, which Pudim does not have; they were left out")
-	b.counted(st.auths, "one authentication of a kind Pudim does not have (OAuth, digest, AWS and others) was left out",
-		"%d authentications of a kind Pudim does not have (OAuth, digest, AWS and others) were left out")
+	b.counted(st.auths, "one authentication of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) was left out",
+		"%d authentications of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) were left out")
 	b.counted(st.other, "one file that is not an HTTP request was left out", "%d files that are not HTTP requests were left out")
 	if len(b.Requests) > 1 {
 		b.note("Bruno orders requests by a number and Pudim by name: a run may go in another order")
@@ -292,6 +292,18 @@ func bruAuth(blocks []bruBlock, st *bruStats) *apiclient.Auth {
 			return &apiclient.Auth{Type: apiclient.AuthBearer, Token: b.get("token")}
 		case b.name == "auth:basic":
 			return &apiclient.Auth{Type: apiclient.AuthBasic, Username: b.get("username"), Password: b.get("password")}
+		case b.name == "auth:oauth2":
+			in := ""
+			if b.get("credentials_placement") == "body" {
+				in = "body"
+			}
+			if a := oauth2(b.get("grant_type"), apiclient.Auth{TokenURL: b.get("access_token_url"), AuthURL: b.get("authorization_url"),
+				ClientID: b.get("client_id"), ClientSecret: b.get("client_secret"), Scope: b.get("scope"),
+				Username: b.get("username"), Password: b.get("password"), ClientIn: in}); a != nil {
+				return a
+			}
+			st.auths++
+			return nil
 		case b.name == "auth:apikey":
 			a := &apiclient.Auth{Type: apiclient.AuthAPIKey, Key: b.get("key"), Value: b.get("value")}
 			if strings.HasPrefix(b.get("placement"), "query") {
@@ -415,9 +427,16 @@ func bruRequest(b *Bundle, blocks []bruBlock, st *bruStats) (*apiclient.Request,
 				body.Parts = append(body.Parts, part)
 			}
 			r.Body = body
-		case "graphql":
-			f, _ := jsonFile("", map[string]any{"query": blk.text})
-			r.Body = &apiclient.Body{Type: apiclient.BodyJSON, Text: strings.TrimSpace(string(f.Data))}
+		case "graphql", "graphql:vars":
+			// The query and its variables are two blocks, in any order.
+			if r.Body == nil || r.Body.Type != apiclient.BodyGraphQL {
+				r.Body = &apiclient.Body{Type: apiclient.BodyGraphQL}
+			}
+			if kind == "graphql" {
+				r.Body.Text = blk.text
+			} else {
+				r.Body.Variables = blk.text
+			}
 		}
 	}
 	if bodyKind == "none" {
@@ -509,6 +528,24 @@ func (w *bruWriter) auth(a *apiclient.Auth) {
 		}
 		w.dict("auth:apikey", bruPair{name: "key", value: a.Key}, bruPair{name: "value", value: a.Value},
 			bruPair{name: "placement", value: placement})
+	case apiclient.AuthOAuth2:
+		grant := a.Grant
+		if grant == "" {
+			grant = apiclient.GrantClient
+		}
+		placement := "basic_auth_header"
+		if a.ClientIn == "body" {
+			placement = "body"
+		}
+		pairs := []bruPair{{name: "grant_type", value: grant}, {name: "access_token_url", value: a.TokenURL}}
+		if a.Grant == apiclient.GrantCode {
+			pairs = append(pairs, bruPair{name: "authorization_url", value: a.AuthURL}, bruPair{name: "pkce", value: "true"})
+		}
+		if a.Grant == apiclient.GrantPassword {
+			pairs = append(pairs, bruPair{name: "username", value: a.Username}, bruPair{name: "password", value: a.Password})
+		}
+		w.dict("auth:oauth2", append(pairs, bruPair{name: "client_id", value: a.ClientID}, bruPair{name: "client_secret", value: a.ClientSecret},
+			bruPair{name: "scope", value: a.Scope}, bruPair{name: "credentials_placement", value: placement})...)
 	}
 }
 
@@ -519,7 +556,7 @@ func bruMode(a *apiclient.Auth) string {
 	switch a.Type {
 	case apiclient.AuthNone:
 		return "none"
-	case apiclient.AuthBearer, apiclient.AuthBasic, apiclient.AuthAPIKey:
+	case apiclient.AuthBearer, apiclient.AuthBasic, apiclient.AuthAPIKey, apiclient.AuthOAuth2:
 		return a.Type
 	}
 	return "inherit"
@@ -580,12 +617,16 @@ func writeBruno(b *Bundle) ([]File, error) {
 		dir := dirOf(e.Folder)
 		seq[dir]++
 		var w bruWriter
-		w.dict("meta", bruPair{name: "name", value: r.Name}, bruPair{name: "type", value: "http"},
+		kind := "http"
+		if r.Body != nil && r.Body.Type == apiclient.BodyGraphQL {
+			kind = "graphql"
+		}
+		w.dict("meta", bruPair{name: "name", value: r.Name}, bruPair{name: "type", value: kind},
 			bruPair{name: "seq", value: strconv.Itoa(seq[dir])})
 		bodyKind := "none"
 		if r.Body != nil {
 			bodyKind = map[string]string{apiclient.BodyJSON: "json", apiclient.BodyXML: "xml", apiclient.BodyText: "text",
-				apiclient.BodyForm: "formUrlEncoded", apiclient.BodyMultipart: "multipartForm"}[r.Body.Type]
+				apiclient.BodyForm: "formUrlEncoded", apiclient.BodyMultipart: "multipartForm", apiclient.BodyGraphQL: "graphql"}[r.Body.Type]
 			if bodyKind == "" {
 				bodyKind = "none"
 			}
@@ -619,6 +660,9 @@ func writeBruno(b *Bundle) ([]File, error) {
 			switch body.Type {
 			case apiclient.BodyJSON, apiclient.BodyXML, apiclient.BodyText:
 				w.text("body:"+body.Type, body.Text)
+			case apiclient.BodyGraphQL:
+				w.text("body:graphql", body.Text)
+				w.text("body:graphql:vars", body.Variables)
 			case apiclient.BodyForm:
 				var pairs []bruPair
 				for _, p := range body.Form {

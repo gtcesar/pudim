@@ -133,7 +133,7 @@ func joined(raw json.RawMessage, sep string) string {
 
 // pmStats counts what a collection had that Pudim has no place for.
 type pmStats struct {
-	scripts, tests, checks, auth, examples, dynamic, graphql int
+	scripts, tests, checks, auth, examples, dynamic int
 }
 
 var (
@@ -169,13 +169,11 @@ func parsePostman(data []byte) (*Bundle, error) {
 	if st.tests > 0 {
 		b.note("%d test script(s) were left out; the %d status check(s) found in them became checks", st.tests, st.checks)
 	}
-	b.counted(st.auth, "one authentication of a kind Pudim does not have (OAuth, digest, AWS and others) was left out",
-		"%d authentications of a kind Pudim does not have (OAuth, digest, AWS and others) were left out")
+	b.counted(st.auth, "one authentication of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) was left out",
+		"%d authentications of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) were left out")
 	b.counted(st.examples, "one saved example response was left out", "%d saved example responses were left out")
 	b.counted(st.dynamic, "one of Postman's random values ({{$random...}}) has no equivalent and will be reported as undefined when sent",
 		"%d of Postman's random values ({{$random...}}) have no equivalent and will be reported as undefined when sent")
-	b.counted(st.graphql, "one GraphQL request became a JSON body with the query in it",
-		"%d GraphQL requests became JSON bodies with the query in them")
 	return b, nil
 }
 
@@ -435,16 +433,7 @@ func pmToBody(body *pmBody, r *apiclient.Request, st *pmStats) *apiclient.Body {
 	case "file":
 		return &apiclient.Body{Type: apiclient.BodyFile, File: text(body.File.Src)}
 	case "graphql":
-		st.graphql++
-		payload := map[string]any{"query": body.GraphQL.Query}
-		if vars := text(body.GraphQL.Variables); strings.TrimSpace(vars) != "" {
-			var parsed any
-			if json.Unmarshal([]byte(vars), &parsed) == nil {
-				payload["variables"] = parsed
-			}
-		}
-		f, _ := jsonFile("", payload)
-		return &apiclient.Body{Type: apiclient.BodyJSON, Text: strings.TrimSpace(string(f.Data))}
+		return &apiclient.Body{Type: apiclient.BodyGraphQL, Text: body.GraphQL.Query, Variables: strings.TrimSpace(text(body.GraphQL.Variables))}
 	}
 	return nil
 }
@@ -487,6 +476,16 @@ func pmAuth(raw json.RawMessage, st *pmStats) *apiclient.Auth {
 			a.In = "query"
 		}
 		return a
+	case "oauth2":
+		in := ""
+		if fields["client_authentication"] == "body" {
+			in = "body"
+		}
+		if a := oauth2(fields["grant_type"], apiclient.Auth{TokenURL: fields["accessTokenUrl"], AuthURL: fields["authUrl"],
+			ClientID: fields["clientId"], ClientSecret: fields["clientSecret"], Scope: fields["scope"], Audience: fields["audience"],
+			Username: fields["username"], Password: fields["password"], ClientIn: in}); a != nil {
+			return a
+		}
 	}
 	st.auth++
 	return nil
@@ -642,6 +641,16 @@ func pmAuthOut(a *apiclient.Auth) any {
 			in = "query"
 		}
 		return map[string]any{"type": "apikey", "apikey": kv("key", a.Key, "value", a.Value, "in", in)}
+	case apiclient.AuthOAuth2:
+		grant := map[string]string{"": "client_credentials", apiclient.GrantClient: "client_credentials",
+			apiclient.GrantPassword: "password_credentials", apiclient.GrantCode: "authorization_code_with_pkce"}[a.Grant]
+		in := "header"
+		if a.ClientIn == "body" {
+			in = "body"
+		}
+		return map[string]any{"type": "oauth2", "oauth2": kv("grant_type", grant, "accessTokenUrl", a.TokenURL, "authUrl", a.AuthURL,
+			"clientId", a.ClientID, "clientSecret", a.ClientSecret, "scope", a.Scope, "audience", a.Audience,
+			"username", a.Username, "password", a.Password, "client_authentication", in, "addTokenTo", "header")}
 	}
 	return nil
 }
@@ -721,6 +730,8 @@ func pmBodyOut(b *apiclient.Body) any {
 	switch b.Type {
 	case apiclient.BodyJSON, apiclient.BodyXML, apiclient.BodyText:
 		return map[string]any{"mode": "raw", "raw": b.Text, "options": map[string]any{"raw": map[string]any{"language": b.Type}}}
+	case apiclient.BodyGraphQL:
+		return map[string]any{"mode": "graphql", "graphql": map[string]any{"query": b.Text, "variables": b.Variables}}
 	case apiclient.BodyForm:
 		list := []pmKV{}
 		for _, p := range b.Form {

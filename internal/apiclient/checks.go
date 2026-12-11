@@ -150,7 +150,7 @@ func read(res *Response, source, target string) (value string, found bool, err e
 		return string(res.Body), true, nil
 	case SourceJSON:
 		var doc any
-		dec := json.NewDecoder(bytes.NewReader(res.Body))
+		dec := json.NewDecoder(bytes.NewReader(res.jsonBody()))
 		dec.UseNumber() // 1.50 stays 1.50, and a long id keeps its digits
 		if err := dec.Decode(&doc); err != nil {
 			return "", false, fmt.Errorf("the body is not JSON")
@@ -301,6 +301,15 @@ func (s *Store) Check(r *Request, res *Response, sc *Scope) []CheckResult {
 			implied.Message = "got " + res.Status
 		}
 		out = append([]CheckResult{implied}, out...)
+	}
+	// GraphQL answers 200 to a query that failed and says so in the
+	// body, so a status check alone would pass it.
+	if r.Body != nil && r.Body.Type == BodyGraphQL && !onErrors(r.Tests) {
+		if message, failed := graphQLErrors(res.Body); failed {
+			out = append(out, CheckResult{Name: "no GraphQL errors", Message: sc.Redact("got " + short(message)), Implied: true})
+		} else {
+			out = append(out, CheckResult{Name: "no GraphQL errors", Passed: true, Implied: true})
+		}
 	}
 	return out
 }

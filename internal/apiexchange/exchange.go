@@ -286,6 +286,7 @@ func eachText(r *apiclient.Request, fn func(string) string) {
 	eachAuth(r.Auth, fn)
 	if b := r.Body; b != nil {
 		b.Text, b.File = fn(b.Text), fn(b.File)
+		b.Variables, b.Operation = fn(b.Variables), fn(b.Operation)
 		for i := range b.Form {
 			b.Form[i].Name, b.Form[i].Value = fn(b.Form[i].Name), fn(b.Form[i].Value)
 		}
@@ -304,6 +305,56 @@ func eachAuth(a *apiclient.Auth, fn func(string) string) {
 	}
 	a.Username, a.Password, a.Token = fn(a.Username), fn(a.Password), fn(a.Token)
 	a.Key, a.Value = fn(a.Key), fn(a.Value)
+	a.TokenURL, a.AuthURL, a.RedirectURL = fn(a.TokenURL), fn(a.AuthURL), fn(a.RedirectURL)
+	a.ClientID, a.ClientSecret, a.Scope, a.Audience = fn(a.ClientID), fn(a.ClientSecret), fn(a.Scope), fn(a.Audience)
+}
+
+// oauth2 builds OAuth 2.0 settings from another tool's, whose name for
+// the grant is its own. It returns nil for a grant Pudim does not have
+// (implicit, device), which the reader counts as left out.
+func oauth2(grant string, a apiclient.Auth) *apiclient.Auth {
+	switch strings.ToLower(strings.NewReplacer(" ", "", "-", "", "_", "").Replace(grant)) {
+	case "clientcredentials", "application":
+		a.Grant = apiclient.GrantClient
+	case "authorizationcode", "authorizationcodewithpkce", "accesscode":
+		a.Grant = apiclient.GrantCode
+	case "password", "passwordcredentials":
+		a.Grant = apiclient.GrantPassword
+	default:
+		return nil
+	}
+	if a.Grant != apiclient.GrantPassword {
+		a.Username, a.Password = "", ""
+	}
+	if a.Grant != apiclient.GrantCode {
+		a.AuthURL, a.RedirectURL = "", ""
+	}
+	if a.ClientIn != "body" {
+		a.ClientIn = ""
+	}
+	a.Type = apiclient.AuthOAuth2
+	return &a
+}
+
+// graphQLJSON is a GraphQL body as the JSON that goes out, for the
+// formats with no GraphQL of their own. It is put together as text so
+// that a reference among the variables stays one.
+func graphQLJSON(b *apiclient.Body) string {
+	quoted := func(s string) string {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(s)
+		return strings.TrimSpace(buf.String())
+	}
+	out := `{"query": ` + quoted(b.Text)
+	if vars := strings.TrimSpace(b.Variables); vars != "" {
+		out += `, "variables": ` + vars
+	}
+	if b.Operation != "" {
+		out += `, "operationName": ` + quoted(b.Operation)
+	}
+	return out + "}"
 }
 
 // finish does what every reader needs done once the bundle is whole:
@@ -391,7 +442,7 @@ func literal(a *apiclient.Auth) bool {
 	if a == nil {
 		return false
 	}
-	for _, v := range []string{a.Password, a.Token, a.Value} {
+	for _, v := range []string{a.Password, a.Token, a.Value, a.ClientSecret} {
 		if v != "" && !strings.Contains(v, "{{") {
 			return true
 		}
@@ -625,7 +676,7 @@ func validAuth(a *apiclient.Auth) *apiclient.Auth {
 		return nil
 	}
 	switch a.Type {
-	case apiclient.AuthInherit, apiclient.AuthNone, apiclient.AuthBasic, apiclient.AuthBearer, apiclient.AuthAPIKey:
+	case apiclient.AuthInherit, apiclient.AuthNone, apiclient.AuthBasic, apiclient.AuthBearer, apiclient.AuthAPIKey, apiclient.AuthOAuth2:
 		return a
 	}
 	return nil

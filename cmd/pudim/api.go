@@ -7,14 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/apiexchange"
 	"github.com/gtcesar/pudim/internal/goroutes"
+	"github.com/gtcesar/pudim/internal/process"
 	"github.com/gtcesar/pudim/internal/workspace"
 )
 
@@ -74,6 +77,17 @@ func runAPI(ctx context.Context, args []string) (code int, ok bool) {
 
 	case len(args) >= 2 && args[0] == "run":
 		return apiRun(ctx, store, args[1:])
+
+	case len(args) >= 2 && args[0] == "login":
+		return apiLogin(ctx, store, args[1:])
+
+	case len(args) == 1 && args[0] == "logout":
+		n, err := store.ForgetTokens()
+		if err != nil {
+			return fail(err), true
+		}
+		fmt.Fprintf(os.Stderr, "%d remembered OAuth 2.0 token(s) forgotten\n", n)
+		return 0, true
 
 	case len(args) >= 1 && args[0] == "routes":
 		return apiRoutes(store, root, args[1:])
@@ -228,19 +242,79 @@ type sendReport struct {
 	// left out and BodyOmitted says why.
 	Body        string `json:"body,omitempty"`
 	BodyOmitted string `json:"bodyOmitted,omitempty"`
+	// Events and Ended are there for a stream of events.
+	Events []apiclient.Event `json:"events,omitempty"`
+	Ended  string            `json:"ended,omitempty"`
+}
+
+// apiLogin handles "api login <id> [-e env]": it gets the OAuth 2.0
+// token a request needs, opening the browser when the user has to sign
+// in, and remembers it. Sending never opens a browser, so that a script
+// does not stop waiting for somebody.
+func apiLogin(ctx context.Context, store *apiclient.Store, args []string) (int, bool) {
+	id, env := args[0], ""
+	switch {
+	case len(args) == 3 && args[1] == "-e":
+		env = args[2]
+	case len(args) != 1:
+		return 0, false
+	}
+	req, err := store.Request(id)
+	if err != nil {
+		return fail(err), true
+	}
+	scope, err := store.Scope(id, env, nil)
+	if err != nil {
+		return fail(err), true
+	}
+	sender, err := store.NewSender()
+	if err != nil {
+		return fail(err), true
+	}
+	info, err := store.Authorize(ctx, sender, id, req, scope, apiclient.AuthorizeOptions{Fresh: true, Open: func(address string) error {
+		if u, err := url.Parse(address); err == nil {
+			fmt.Fprintf(os.Stderr, "opening the browser at %s to sign in...\n", u.Host)
+		}
+		return process.Browse(ctx, address)
+	}})
+	if err != nil {
+		return fail(err), true
+	}
+	if info == nil {
+		return fail(fmt.Errorf("%s does not use OAuth 2.0", id)), true
+	}
+	line := "token from " + info.Host + " remembered on this machine"
+	if !info.Expires.IsZero() {
+		line += ", good until " + info.Expires.Local().Format("15:04 on 2 Jan")
+	}
+	fmt.Fprintln(os.Stderr, line)
+	return 0, true
 }
 
 // apiSend handles "api send <id> [-e env] [-v name=value]... [-i]
-// [-o file] [--json] [--yes]". The body goes to standard output and the
-// status line and the checks to standard error, so the output can be
-// piped. The exit status is 0 when the request's checks pass and 1
-// otherwise.
+// [-o file] [--json] [--yes] [--events N] [--listen seconds]". The body
+// goes to standard output and the status line and the checks to
+// standard error, so the output can be piped. The events of a stream
+// are printed as they arrive. The exit status is 0 when the request's
+// checks pass and 1 otherwise.
 func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, bool) {
 	id, env, outFile := args[0], "", ""
 	vars := map[string]string{}
 	var showHeaders, asJSON, yes bool
+	maxEvents, listen := -1, -1
 	for i := 1; i < len(args); i++ {
 		switch {
+		case (args[i] == "--events" || args[i] == "--listen") && i+1 < len(args):
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil || n < 0 {
+				return 0, false
+			}
+			if args[i] == "--events" {
+				maxEvents = n
+			} else {
+				listen = n
+			}
+			i++
 		case args[i] == "-e" && i+1 < len(args):
 			i++
 			env = args[i]
@@ -273,19 +347,37 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	if err != nil {
 		return fail(err), true
 	}
-	prepared, err := store.Prepare(id, req, scope)
-	if err != nil {
-		return fail(err), true
-	}
-	if scope.Protected && !prepared.ReadOnly() && !yes {
+	method := strings.ToUpper(req.Method)
+	if scope.Protected && !(&apiclient.Prepared{Method: method}).ReadOnly() && !yes {
 		return fail(fmt.Errorf("%s is a protected environment and %s changes things there; add --yes to send it",
-			env, prepared.Method)), true
+			env, method)), true
 	}
 	sender, err := store.NewSender()
 	if err != nil {
 		return fail(err), true
 	}
-	res, sendErr := sender.Send(ctx, prepared)
+	if _, err := store.Authorize(ctx, sender, id, req, scope, apiclient.AuthorizeOptions{}); err != nil {
+		return fail(err), true
+	}
+	prepared, err := store.Prepare(id, req, scope)
+	if err != nil {
+		return fail(err), true
+	}
+	stream := prepared.Stream
+	if maxEvents >= 0 {
+		stream.MaxEvents = maxEvents
+	}
+	if listen >= 0 {
+		stream.Listen = time.Duration(listen) * time.Second
+	}
+	streamed := false
+	if !asJSON && outFile == "" {
+		stream.OnEvent = func(e apiclient.Event) {
+			streamed = true
+			fmt.Printf("%s\t%s\n", e.Type, scope.Redact(strings.ReplaceAll(e.Data, "\n", "\n\t")))
+		}
+	}
+	res, sendErr := sender.SendStream(ctx, prepared, stream)
 	if len(prepared.Missing) == 0 {
 		// Only what actually left is history.
 		if err := store.Record(id, scope, prepared, res, sendErr); err != nil {
@@ -306,8 +398,10 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	if asJSON {
 		report := sendReport{ID: id, Method: prepared.Method, URL: prepared.DisplayURL, Status: res.Status,
 			StatusCode: res.StatusCode, Millis: res.Duration.Milliseconds(), Size: res.Size,
-			Truncated: res.Truncated, Headers: res.Header, Checks: checks}
-		if utf8.Valid(res.Body) {
+			Truncated: res.Truncated, Headers: res.Header, Checks: checks, Events: res.Events, Ended: res.Ended}
+		if len(res.Events) > 0 {
+			// The events are the body, already cut into its parts.
+		} else if utf8.Valid(res.Body) {
 			report.Body = string(res.Body)
 		} else {
 			report.BodyOmitted = "not text; use -o to save it"
@@ -328,6 +422,12 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 		}
 	}
 	printChecks(checks)
+	if res.Ended != "" {
+		fmt.Fprintf(os.Stderr, "%d event(s); stopped listening: %s\n", len(res.Events), res.Ended)
+	}
+	if streamed {
+		return code, true
+	}
 	if res.Truncated {
 		fmt.Fprintf(os.Stderr, "warning: the body was cut at %d bytes\n", apiclient.MaxResponseBytes)
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/permissions"
@@ -528,5 +529,89 @@ func TestAPIImportAndExportOverMCP(t *testing.T) {
 	}
 	if e := h.lastEntry(t); strings.Contains(entryText(e), "typed-in") || strings.Contains(entryText(e), "hidden-value") {
 		t.Errorf("audit entry %s", entryText(e))
+	}
+}
+
+// An agent's request gets its OAuth 2.0 token from the IDE and never
+// sees it; nothing opens a browser for it; and a stream of events ends.
+func TestAPIOAuthAndEventsOverMCP(t *testing.T) {
+	const tokenValue = "tok-agent-must-not-see-5512"
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, tokenValue)
+	}))
+	defer idp.Close()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/events" {
+			fmt.Fprintf(w, `{"auth":%q}`, r.Header.Get("Authorization"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; ; i++ {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(5 * time.Millisecond):
+				fmt.Fprintf(w, "event: tick\ndata: {\"n\": %d, \"auth\": %q}\n\n", i, r.Header.Get("Authorization"))
+				w.(http.Flusher).Flush()
+			}
+		}
+	}))
+	defer api.Close()
+
+	root := t.TempDir()
+	goModule(t, root, "example.com/shop")
+	store := apiclient.Open(root)
+	oauth := &apiclient.Auth{Type: apiclient.AuthOAuth2, TokenURL: idp.URL + "/token", ClientID: "agent", ClientSecret: "{{client_secret}}"}
+	for _, err := range []error{
+		store.CreateCollection(apiclient.Collection{Name: "shop", Auth: oauth}),
+		store.SaveEnvironment(apiclient.Environment{Name: "local"}),
+		store.SetSecret("local", "client_secret", apiSecretValue),
+		store.SaveRequest("shop/me", &apiclient.Request{Method: "GET", URL: api.URL + "/me"}),
+		store.SaveRequest("shop/events", &apiclient.Request{Method: "GET", URL: api.URL + "/events"}),
+		store.SaveRequest("shop/signin", &apiclient.Request{Method: "GET", URL: api.URL + "/me",
+			Auth: &apiclient.Auth{Type: apiclient.AuthOAuth2, Grant: apiclient.GrantCode, TokenURL: idp.URL + "/token", AuthURL: idp.URL + "/authorize", ClientID: "agent"}}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := connectAs(t, root, accept)
+	var out apiSendOutput
+	res := h.call(t, "api_send", map[string]any{"id": "shop/me", "environment": "local"}, &out)
+	if res.IsError || out.StatusCode != 200 {
+		t.Fatalf("api_send: %s", resultText(res))
+	}
+	// The prompt names the host the client's secret goes to as well.
+	for _, want := range []string{strings.TrimPrefix(idp.URL, "http://"), strings.TrimPrefix(api.URL, "http://"), "carrying the secrets client_secret"} {
+		if !strings.Contains(h.prompts[0], want) {
+			t.Errorf("no %q in the prompt %q", want, h.prompts[0])
+		}
+	}
+	raw, _ := json.Marshal(res)
+	if strings.Contains(string(raw), tokenValue) || strings.Contains(string(raw), apiSecretValue) || !strings.Contains(out.Body, "Bearer {{oauth_token}}") {
+		t.Errorf("the token shows: %s", raw)
+	}
+
+	out = apiSendOutput{}
+	start := time.Now()
+	res = h.call(t, "api_send", map[string]any{"id": "shop/events", "environment": "local", "maxEvents": 3}, &out)
+	if res.IsError || len(out.Events) != 3 || out.Ended != apiclient.EndedLimit || out.Body != "" || out.Events[0].Type != "tick" {
+		t.Fatalf("events: %s %+v", resultText(res), out)
+	}
+	raw, _ = json.Marshal(res)
+	if strings.Contains(string(raw), tokenValue) {
+		t.Errorf("the token shows in an event: %s", raw)
+	}
+	out = apiSendOutput{}
+	res = h.call(t, "api_send", map[string]any{"id": "shop/events", "environment": "local", "maxEvents": 100000, "listenSeconds": 1}, &out)
+	if res.IsError || out.Ended == "" || len(out.Events) > apiEventsMost || time.Since(start) > 20*time.Second {
+		t.Errorf("a stream did not end: %s %d events, ended %q", resultText(res), len(out.Events), out.Ended)
+	}
+
+	res = h.call(t, "api_send", map[string]any{"id": "shop/signin", "environment": "local"}, nil)
+	if !res.IsError || !strings.Contains(resultText(res), "sign in first") {
+		t.Errorf("a sign-in: %s", resultText(res))
 	}
 }

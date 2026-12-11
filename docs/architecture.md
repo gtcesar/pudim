@@ -677,6 +677,7 @@ shared says everything but the secrets.
 .pudim/api/collections/<c>/<folder>/<request>.json
 .pudim/local/api-secrets.json                     values, mode 0600, ignored
 .pudim/local/api-history.jsonl                    what was sent, ignored
+.pudim/local/api-tokens.json                      OAuth 2.0 tokens, mode 0600, ignored
 ```
 
 One request per file keeps diffs small and lets two people edit
@@ -764,6 +765,52 @@ through `go/format`, so code that does not parse is an error rather than
 a file. The unit test compiles and runs a generated test against a
 server, because parsing proves little.
 
+### OAuth 2.0, GraphQL, event streams
+
+**OAuth 2.0** adds a step before `Prepare`: `Store.Authorize` gets the
+token and puts it in the scope under the name `oauth_token`, as a
+runtime value, so it is redacted wherever secrets are. `Prepare` refuses
+a request with this authentication whose scope has no token
+(`ErrNoToken`) rather than send it bare. The step is separate because it
+may take the network and, for the authorization code, the user: a front
+end decides where that wait happens (the window runs it off the GTK
+thread) and whether a browser may be opened at all
+(`AuthorizeOptions.Open`; nil for a run, for `api send` and for MCP,
+which fail with `ErrSignIn` instead of waiting for somebody).
+
+- Tokens are remembered in `.pudim/local/api-tokens.json`, keyed by a
+  hash of everything that decides which token a server gives, the
+  secrets included, so a changed password does not keep the old user's
+  token. The file is a plain one only the user can read, as for secrets.
+- The sign-in listens on 127.0.0.1 only, for one answer, and checks the
+  `state` it sent: any program on the machine can call that address.
+  The page it serves is fixed text. PKCE (S256) is always used.
+- The browser is opened by `process.Browse`, which takes http and https
+  only: an authorization address comes from a shared file, and the
+  system's opener would run whatever is registered for another scheme.
+- An error from the token endpoint quotes the two fields the standard
+  defines and nothing else of the body.
+- `Store.Use` reports `TokenHost` and the secrets among the OAuth
+  settings, so a prompt names the host the client's secret goes to.
+
+**GraphQL** is a kind of body (`Body.Text` the query, `Variables`,
+`Operation`), not a kind of request: everything else about the request
+is the same. `Check` adds an implied "no GraphQL errors" to such a
+request, as it implies a status below 400, unless the request checks
+`errors` itself.
+
+**Event streams.** `Sender.SendStream` reads `text/event-stream` with
+`listen` until the server closes, the limit of events or of time is
+reached, the context is cancelled, or `MaxResponseBytes` arrived;
+`Response.Ended` says which. Running out of time is how listening
+normally ends, so it is not an error. `Response.Body` is the stream as
+it came, `Events` its parts; a check on JSON reads the last event. A
+request carries its own limits (`Prepared.Stream`) and a front end
+starts from those.
+
+Not done: WebSocket. It is a different conversation (two ways, no single
+response) and needs either a dependency or a client of our own.
+
 ### Over MCP
 
 `internal/mcp/api.go` is a thin layer over the two packages. The decisions
@@ -792,6 +839,8 @@ in it:
   that `AllowWrites` stands for in `Run`. `api_environment_save` can set
   the mark and never clears it.
 - Bodies are returned only when they are text, up to 64 KB.
+- A stream of events ends for an agent after 20 events or 10 seconds by
+  default and 200 events or 60 seconds at most: a call has to return.
 
 What this does not do: stop an allowed agent from sending a secret to a
 host of its choosing. The host is shown and logged, not restricted; an

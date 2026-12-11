@@ -313,8 +313,43 @@ func oaAuth(scheme obj, v2 bool) *apiclient.Auth {
 			return nil
 		}
 		return a
-	case "oauth2", "openIdConnect":
-		// The flow is not run, but what it ends in is a bearer token.
+	case "oauth2":
+		// The client's own name and secret are never in a description.
+		settings := func(flow string, from obj) *apiclient.Auth {
+			var scopes []string
+			if list, ok := from["scopes"].(obj); ok {
+				for name := range list {
+					scopes = append(scopes, name)
+				}
+				sort.Strings(scopes)
+			}
+			address := func(a string) string {
+				if strings.HasPrefix(a, "/") {
+					return "{{base}}" + a // relative to the server
+				}
+				return a
+			}
+			return oauth2(flow, apiclient.Auth{TokenURL: address(str(from["tokenUrl"])), AuthURL: address(str(from["authorizationUrl"])),
+				ClientID: "{{client_id}}", ClientSecret: "{{client_secret}}", Scope: strings.Join(scopes, " "),
+				Username: "{{username}}", Password: "{{password}}"})
+		}
+		if v2 {
+			if a := settings(str(scheme["flow"]), scheme); a != nil {
+				return a
+			}
+		} else if flows, ok := scheme["flows"].(obj); ok {
+			for _, flow := range []string{"clientCredentials", "authorizationCode", "password"} {
+				if from, ok := flows[flow].(obj); ok {
+					if a := settings(flow, from); a != nil {
+						return a
+					}
+				}
+			}
+		}
+		// Only a grant Pudim does not have: what it ends in is still a
+		// bearer token.
+		return &apiclient.Auth{Type: apiclient.AuthBearer, Token: "{{token}}"}
+	case "openIdConnect":
 		return &apiclient.Auth{Type: apiclient.AuthBearer, Token: "{{token}}"}
 	}
 	return nil
@@ -792,6 +827,8 @@ func oaBodyOut(b *apiclient.Body) any {
 			content["example"] = b.Text
 		}
 		return media("application/json", content)
+	case apiclient.BodyGraphQL:
+		return media("application/json", obj{"schema": obj{"type": "object"}, "example": obj{"query": b.Text}})
 	case apiclient.BodyXML:
 		return media("application/xml", obj{"schema": obj{"type": "string"}, "example": b.Text})
 	case apiclient.BodyText:
@@ -833,6 +870,20 @@ func oaSchemeOut(a *apiclient.Auth) any {
 			in = "query"
 		}
 		return obj{"type": "apiKey", "name": a.Key, "in": in}
+	case apiclient.AuthOAuth2:
+		scopes := obj{}
+		for _, name := range strings.Fields(a.Scope) {
+			scopes[name] = ""
+		}
+		flow := obj{"tokenUrl": a.TokenURL, "scopes": scopes}
+		name := "clientCredentials"
+		switch a.Grant {
+		case apiclient.GrantCode:
+			name, flow["authorizationUrl"] = "authorizationCode", a.AuthURL
+		case apiclient.GrantPassword:
+			name = "password"
+		}
+		return obj{"type": "oauth2", "flows": obj{name: flow}}
 	}
 	return nil
 }

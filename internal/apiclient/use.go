@@ -14,6 +14,9 @@ type Use struct {
 	// depends on a variable nothing defines yet.
 	Host     string `json:"host,omitempty"`
 	ReadOnly bool   `json:"readOnly"`
+	// TokenHost is where an OAuth 2.0 token would be asked for first,
+	// with the client's credentials, when it is another host.
+	TokenHost string `json:"tokenHost,omitempty"`
 	// Secrets names the secrets the request would carry.
 	Secrets []string `json:"secrets,omitempty"`
 	// Protected is the environment's mark.
@@ -40,8 +43,26 @@ func (s *Store) Use(id, envName string) (*Use, error) {
 				u.Secrets = append(u.Secrets, name)
 			}
 		}
+		// The secrets an OAuth 2.0 token is asked with go to the token
+		// host, not with the request, but they leave the machine too.
+		auth := r.Auth
+		if auth == nil || auth.Type == "" || auth.Type == AuthInherit {
+			auth = s.InheritedAuth(id)
+		}
+		if auth != nil && auth.Type == AuthOAuth2 {
+			found := map[string]bool{}
+			refs(found, auth.TokenURL, auth.AuthURL, auth.ClientID, auth.ClientSecret, auth.Scope, auth.Audience, auth.Username, auth.Password)
+			for name := range found {
+				if sc.secret[name] && !contains(u.Secrets, name) {
+					u.Secrets = append(u.Secrets, name)
+				}
+			}
+		}
 		sort.Strings(u.Secrets)
 	}
+	u.TokenHost = s.TokenHost(id, r, sc)
+	// Only the address matters here, so any token will do.
+	sc.SetRuntime(map[string]string{tokenVar: "x"})
 	if p, err := s.Prepare(id, r, sc); err == nil && len(p.Missing) == 0 {
 		if parsed, err := url.Parse(p.URL); err == nil {
 			u.Host = parsed.Host

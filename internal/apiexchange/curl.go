@@ -591,6 +591,9 @@ func curlLine(r *apiclient.Request, auth *apiclient.Auth) string {
 			args = append(args, "--user "+quote(auth.Username+":"+auth.Password))
 		case apiclient.AuthBearer:
 			args = append(args, "--header "+quote("Authorization: Bearer "+auth.Token))
+		case apiclient.AuthOAuth2:
+			// A script has nowhere to ask for the token.
+			args = append(args, "--header "+quote("Authorization: Bearer {{oauth_token}}"))
 		case apiclient.AuthAPIKey:
 			if auth.In != "query" {
 				args = append(args, "--header "+quote(auth.Key+": "+auth.Value))
@@ -620,6 +623,8 @@ func curlLine(r *apiclient.Request, auth *apiclient.Auth) string {
 					apiclient.BodyText: "text/plain"}[b.Type]
 			}
 			args = append(args, "--header "+quote("Content-Type: "+contentType), "--data-raw "+quote(b.Text))
+		case apiclient.BodyGraphQL:
+			args = append(args, "--header "+quote("Content-Type: application/json"), "--data-raw "+quote(graphQLJSON(b)))
 		case apiclient.BodyForm:
 			for _, p := range b.Form {
 				if !p.Disabled {

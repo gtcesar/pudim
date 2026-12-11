@@ -126,8 +126,9 @@ code.
 
 **In the window**, the API page of the sidebar lists the collections,
 their folders and requests. A request opens in a tab: method, address,
-Send, and under them Params, Authorization, Headers and Body (JSON, XML,
-text, form, multipart or a file). The response shows the status, the
+Send, and under them Params, Authorization (basic, bearer, API key or
+OAuth 2.0), Headers and Body (JSON, XML, text, form, multipart, a file
+or a GraphQL query with its variables). The response shows the status, the
 time and the size; a JSON or XML body is laid out and coloured, with a
 Raw switch, search, copy and save to a file; an image is drawn; the
 headers have a tab of their own. The environment is chosen at the top,
@@ -243,8 +244,53 @@ count or delay; a path into JSON has no wildcards or filters; there is no
 check on XML other than on its text; a file to upload has
 to be inside the project; cookies, the timeout and a request's notes are
 edited in its file, not in the window; the history has no page in the
-window yet (`pudim api history`); and no OAuth 2.0, GraphQL or WebSocket
-yet.
+window yet (`pudim api history`); and no WebSocket yet.
+
+### OAuth 2.0, GraphQL and event streams
+
+**OAuth 2.0.** An authentication of this type says where tokens come from
+— the grant, the token address, the client's name and secret, the scope —
+and Pudim asks for the token when a request needs one. Three grants:
+client credentials, a user's name and password, and the authorization
+code, where you sign in with the browser (with PKCE; the browser comes
+back to an address on 127.0.0.1 that exists only while Pudim waits).
+
+- The token is never in the project's files. It is remembered in
+  `.pudim/local/`, like a secret, used until it is about to expire, then
+  refreshed if the server gave the means, then asked for again.
+- Write the client's secret as `{{client_secret}}` and keep the value in
+  a secret of the environment, as for any credential.
+- In the window, Send gets the token first, opening the browser when it
+  takes one; "Get a token" (or "Sign in…") asks for a new one and
+  "Forget tokens" drops them. From the command line `pudim api send` and
+  `pudim api run` never open a browser, so that a script does not stop
+  to wait for somebody: run `pudim api login <request>` once, and
+  `pudim api logout` to forget.
+- Not there: the device and implicit grants, and a client that proves
+  who it is with a certificate or a signed assertion. The audience, a
+  fixed redirect address (`redirectUrl`, for providers that want the
+  exact one registered) and sending the client's secret in the body
+  (`clientIn`) are fields of the file with no place in the window.
+- Code generated from such a request reads the token from the
+  `OAUTH_TOKEN` environment variable: code has nowhere to sign in.
+
+**GraphQL.** A body of this kind holds the query and, apart, its
+variables as a JSON object; it goes out as the usual JSON over POST. A
+GraphQL server answers 200 to a query that failed and says so in the
+body, so a request with such a body is also expected to come back with
+no `errors`, unless it has a check of its own on them. There is no
+schema browser or completion of the query.
+
+**Event streams (SSE).** When the answer is `text/event-stream`, Pudim
+listens instead of waiting for an end that does not come: the events
+show as they arrive, each with when it came, and Cancel stops listening
+and keeps what arrived. A request file can say how much to listen
+(`maxEvents`, `listenSeconds`); otherwise the timeout ends it. A check on
+JSON reads the last event; a check on the body reads the whole stream.
+
+```bash
+pudim api send feed/changes --events 5 --listen 30
+```
 
 ### Import and export
 
@@ -269,8 +315,10 @@ pudim api export shop --format bruno -o ./shop-bruno
 An import never replaces a collection or an environment that exists:
 `--as` gives another name and `--into` adds to one. What a format says
 that Pudim has no place for is listed after the import, not dropped in
-silence: scripts (none is ever run), OAuth and the other authentications
-Pudim does not have, examples of responses. From a Postman test script
+silence: scripts (none is ever run), the authentications Pudim does not
+have (digest, AWS, OAuth's implicit grant), examples of responses. OAuth
+2.0 settings and GraphQL bodies are read and written in the formats that
+have them; a token another tool had stored is not brought along. From a Postman test script
 only the status it expects is read, and becomes a check; Bruno's
 assertions become checks.
 
@@ -307,6 +355,9 @@ What an agent never gets is a secret's value:
 - A response is searched for the secrets that were sent and for the values
   kept from earlier responses, and they come back as `{{name}}`. Kept values
   stay in the server's process.
+- An OAuth 2.0 token is asked for by the IDE and sent with the request; the
+  agent sees `{{oauth_token}}`. No browser is ever opened for an agent: a
+  request whose token takes you signing in is refused until you have.
 - A request sent for an agent cannot upload a hidden file (`.env`, `.git`),
   and nobody's request can upload `.pudim/local`, where the secrets are.
 
@@ -315,8 +366,12 @@ confirmation each time, even with `network` set to `allow`, and so does
 changing the environment. An agent can mark an environment protected, not
 unmark it. A client that cannot show a prompt is refused.
 
-The prompt for a send names the hosts it goes to and the secrets it
-carries, and the audit log records both. Read them: an agent that may
+A stream of events is cut for an agent at 20 events or 10 seconds unless it
+asks for more, and at 200 events or 60 seconds whatever it asks.
+
+The prompt for a send names the hosts it goes to — the one an OAuth 2.0
+token is asked from included — and the secrets it carries, and the audit
+log records both. Read them: an agent that may
 change requests and send them can aim a request carrying a secret at any
 host, and hiding the value in the answer does not undo that. With `network`
 on `allow` nobody is looking, so keep it on `ask` in projects whose

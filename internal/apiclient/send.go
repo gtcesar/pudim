@@ -39,6 +39,8 @@ type Prepared struct {
 	Missing []string
 	// Timeout 0 means the project's default.
 	Timeout time.Duration
+	// Stream is how long the request says to listen to an event stream.
+	Stream StreamOptions
 }
 
 // ReadOnly reports whether the method only reads. It is what a front end
@@ -98,7 +100,8 @@ func (s *Store) Prepare(id string, r *Request, sc *Scope) (*Prepared, error) {
 	display = strings.NewReplacer("%7B%7B", "{{", "%7D%7D", "}}").Replace(display)
 
 	p := &Prepared{Method: strings.ToUpper(r.Method), URL: target, DisplayURL: display, Header: http.Header{},
-		Timeout: time.Duration(r.TimeoutSeconds) * time.Second}
+		Timeout: time.Duration(r.TimeoutSeconds) * time.Second,
+		Stream:  StreamOptions{MaxEvents: r.MaxEvents, Listen: time.Duration(r.ListenSeconds) * time.Second}}
 	for _, h := range r.Headers {
 		if !h.Disabled && h.Name != "" {
 			p.Header.Add(ex(h.Name), ex(h.Value))
@@ -126,6 +129,13 @@ func (s *Store) Prepare(id string, r *Request, sc *Scope) (*Prepared, error) {
 			if auth.In != "query" {
 				p.Header.Set(ex(auth.Key), ex(auth.Value))
 			}
+		case AuthOAuth2:
+			// Authorize put the token in the scope, as a secret.
+			token, ok := sc.values[tokenVar]
+			if !ok {
+				return nil, ErrNoToken
+			}
+			p.Header.Set("Authorization", "Bearer "+token)
 		}
 	}
 
@@ -240,6 +250,12 @@ func (s *Store) body(p *Prepared, b *Body, ex func(string) string) error {
 		if contentType = mime.TypeByExtension(filepath.Ext(path)); contentType == "" {
 			contentType = "application/octet-stream"
 		}
+	case BodyGraphQL:
+		data, err := graphQL(ex(b.Text), ex(b.Variables), ex(b.Operation))
+		if err != nil {
+			return err
+		}
+		p.Body, contentType = data, "application/json"
 	default:
 		return fmt.Errorf("apiclient: unknown body type %q", b.Type)
 	}
@@ -306,6 +322,10 @@ type Response struct {
 	Duration   time.Duration `json:"-"`
 	// Truncated is set when the body was longer than MaxResponseBytes.
 	Truncated bool `json:"truncated,omitempty"`
+	// Events are what a server-sent event stream delivered, and Ended
+	// says why the listening stopped. Body holds the stream as it came.
+	Events []Event `json:"events,omitempty"`
+	Ended  string  `json:"ended,omitempty"`
 }
 
 // ContentType is the response's media type without parameters, in lower
@@ -377,6 +397,12 @@ func (s *Store) NewSender() (*Sender, error) {
 // stops it. The error of a failed send may quote the URL: pass it
 // through Prepared.Redact before showing it.
 func (sd *Sender) Send(ctx context.Context, p *Prepared) (*Response, error) {
+	return sd.SendStream(ctx, p, p.Stream)
+}
+
+// SendStream is Send with a say in how an event stream is listened to.
+// A response that is not a stream is read whole, as by Send.
+func (sd *Sender) SendStream(ctx context.Context, p *Prepared, opt StreamOptions) (*Response, error) {
 	if len(p.Missing) > 0 {
 		return nil, fmt.Errorf("apiclient: undefined variables: %s", strings.Join(p.Missing, ", "))
 	}
@@ -412,6 +438,12 @@ func (sd *Sender) Send(ctx context.Context, p *Prepared) (*Response, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if t, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); t == "text/event-stream" {
+		out := &Response{Status: res.Status, StatusCode: res.StatusCode, Proto: res.Proto, Header: res.Header}
+		listen(ctx, cancel, res.Body, out, start, timeout, opt)
+		out.Duration = time.Since(start)
+		return out, nil
+	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, MaxResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("apiclient: reading the response: %w", err)

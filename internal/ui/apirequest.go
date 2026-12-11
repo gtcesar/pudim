@@ -14,16 +14,29 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/process"
 )
+
+// flatText is text on one line and no longer than limit characters.
+func flatText(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > limit {
+		return string(r[:limit]) + "…"
+	}
+	return text
+}
 
 // The authentication and body kinds, in the order the drop-downs list
 // them.
 var (
-	apiAuthTypes  = []string{apiclient.AuthInherit, apiclient.AuthNone, apiclient.AuthBasic, apiclient.AuthBearer, apiclient.AuthAPIKey}
-	apiAuthLabels = []string{"Inherit from the folder or collection", "No authentication", "Basic", "Bearer token", "API key"}
+	apiAuthTypes = []string{apiclient.AuthInherit, apiclient.AuthNone, apiclient.AuthBasic, apiclient.AuthBearer, apiclient.AuthAPIKey,
+		apiclient.AuthOAuth2}
+	apiAuthLabels = []string{"Inherit from the folder or collection", "No authentication", "Basic", "Bearer token", "API key", "OAuth 2.0"}
 	apiBodyTypes  = []string{apiclient.BodyNone, apiclient.BodyJSON, apiclient.BodyXML, apiclient.BodyText,
-		apiclient.BodyForm, apiclient.BodyMultipart, apiclient.BodyFile}
-	apiBodyLabels = []string{"No body", "JSON", "XML", "Text", "Form (URL encoded)", "Multipart form", "File"}
+		apiclient.BodyForm, apiclient.BodyMultipart, apiclient.BodyFile, apiclient.BodyGraphQL}
+	apiBodyLabels = []string{"No body", "JSON", "XML", "Text", "Form (URL encoded)", "Multipart form", "File", "GraphQL"}
+	// apiGrantLabels goes with apiclient.Grants.
+	apiGrantLabels = []string{"Client credentials (the application itself)", "Authorization code (sign in with the browser)", "Password (a user's name and password)"}
 )
 
 // apiTab is one open request: the editor above, its response below.
@@ -51,6 +64,7 @@ type apiTab struct {
 	authUser, authPass, authTok *gtk.Entry
 	authKey, authValue          *gtk.Entry
 	authIn                      *gtk.DropDown
+	oauth                       apiOAuthEditor
 	body                        apiBodyEditor
 	res                         *apiResponse
 	// loading is set while the widgets are filled from a request.
@@ -67,6 +81,23 @@ type apiBodyEditor struct {
 	form  *pairsEditor
 	parts *pairsEditor
 	file  *gtk.Entry
+	// vars holds a GraphQL query's variables; varsBox is shown under
+	// the query for that kind of body only.
+	vars    *gtksource.Buffer
+	varsBox *gtk.Box
+}
+
+// apiOAuthEditor is the OAuth 2.0 page of the authentication. What it
+// has no field for (the audience, a fixed redirect address, where the
+// client's secret goes) is kept from the saved request.
+type apiOAuthEditor struct {
+	grant                     *gtk.DropDown
+	tokenURL, authURL         *gtk.Entry
+	clientID, clientSecret    *gtk.Entry
+	scope, user, pass         *gtk.Entry
+	authRow, userRow, passRow *gtk.Box
+	get, forget               *gtk.Button
+	status                    *gtk.Label
 }
 
 func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
@@ -159,8 +190,9 @@ func (t *apiTab) newAuthPage() gtk.Widgetter {
 	field := func(label string, w gtk.Widgetter) *gtk.Box {
 		l := gtk.NewLabel(label)
 		l.SetXAlign(0)
-		l.SetWidthChars(10)
+		l.SetWidthChars(12)
 		row := gtk.NewBox(gtk.OrientationHorizontal, 8)
+		row.SetHExpand(true)
 		row.Append(l)
 		row.Append(w)
 		return row
@@ -192,6 +224,50 @@ func (t *apiTab) newAuthPage() gtk.Widgetter {
 	t.authPages.AddNamed(page(field("User", t.authUser), field("Password", t.authPass)), apiclient.AuthBasic)
 	t.authPages.AddNamed(page(field("Token", t.authTok)), apiclient.AuthBearer)
 	t.authPages.AddNamed(page(field("Name", t.authKey), field("Value", t.authValue), field("Sent", t.authIn)), apiclient.AuthAPIKey)
+
+	o := &t.oauth
+	o.grant = gtk.NewDropDownFromStrings(apiGrantLabels)
+	o.tokenURL, o.authURL = entry("https://id.example.com/oauth/token"), entry("https://id.example.com/oauth/authorize")
+	o.clientID, o.clientSecret = entry("{{client_id}}"), entry("{{client_secret}}")
+	o.scope, o.user, o.pass = entry("read write"), entry("user"), entry("{{password}}")
+	o.authRow, o.userRow, o.passRow = field("Sign-in URL", o.authURL), field("User", o.user), field("Password", o.pass)
+	o.get = gtk.NewButtonWithLabel("Get a token")
+	o.get.ConnectClicked(t.getToken)
+	forget := gtk.NewButtonWithLabel("Forget tokens")
+	forget.SetTooltipText("Drop every OAuth 2.0 token remembered on this machine for this project")
+	forget.ConnectClicked(func() {
+		n, err := t.a.store.ForgetTokens()
+		if err != nil {
+			o.status.SetText(err.Error())
+			return
+		}
+		o.status.SetText(fmt.Sprintf("%d token(s) forgotten.", n))
+	})
+	o.status = gtk.NewLabel("")
+	o.status.SetXAlign(0)
+	o.status.SetWrap(true)
+	o.status.SetHExpand(true)
+	o.status.AddCSSClass("dim-label")
+	o.forget = forget
+	o.grant.NotifyProperty("selected", func() {
+		t.showGrant()
+		t.changed()
+	})
+	oauthPage := gtk.NewScrolledWindow()
+	oauthPage.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	oauthPage.SetVExpand(true)
+	// Two fields to a row: the page shares the height with the
+	// response, and one to a row would leave the buttons out of sight.
+	side := func(children ...gtk.Widgetter) *gtk.Box {
+		row := gtk.NewBox(gtk.OrientationHorizontal, 16)
+		for _, c := range children {
+			row.Append(c)
+		}
+		return row
+	}
+	oauthPage.SetChild(page(side(field("Grant", o.grant), field("Scope", o.scope)), side(field("Token URL", o.tokenURL), o.authRow),
+		side(field("Client ID", o.clientID), field("Client secret", o.clientSecret)), side(o.userRow, o.passRow), o.status))
+	t.authPages.AddNamed(oauthPage, apiclient.AuthOAuth2)
 	t.authType.NotifyProperty("selected", func() {
 		t.showAuthPage()
 		t.changed()
@@ -209,15 +285,99 @@ func (t *apiTab) newAuthPage() gtk.Widgetter {
 	box.SetMarginTop(10)
 	box.SetMarginStart(10)
 	box.SetMarginEnd(10)
-	box.Append(field("Type", t.authType))
+	// The buttons sit beside the type so that they stay in sight
+	// however little height the page has.
+	typeRow := field("Type", t.authType)
+	typeRow.Append(t.oauth.get)
+	typeRow.Append(t.oauth.forget)
+	box.Append(typeRow)
 	box.Append(t.authPages)
 	box.Append(hint)
 	return box
 }
 
+// grant is the grant the OAuth 2.0 page shows.
+func (t *apiTab) grant() string {
+	return apiclient.Grants[min(int(t.oauth.grant.Selected()), len(apiclient.Grants)-1)]
+}
+
+func (t *apiTab) showGrant() {
+	o, grant := &t.oauth, t.grant()
+	o.authRow.SetVisible(grant == apiclient.GrantCode)
+	o.userRow.SetVisible(grant == apiclient.GrantPassword)
+	o.passRow.SetVisible(grant == apiclient.GrantPassword)
+	o.get.SetLabel("Get a token")
+	if grant == apiclient.GrantCode {
+		o.get.SetLabel("Sign in…")
+	}
+}
+
+// getToken asks for a new token with the settings as the page shows
+// them, opening the browser when the grant takes the user signing in.
+func (t *apiTab) getToken() {
+	if t.stop != nil {
+		return
+	}
+	scope, err := t.a.store.Scope(t.id, t.a.env, nil)
+	if err != nil {
+		t.oauth.status.SetText(err.Error())
+		return
+	}
+	scope.SetRuntime(t.a.runtime)
+	t.authorize(t.collect(), scope, true, func(info *apiclient.TokenInfo) {
+		t.res.showMessage("Token remembered", "It is kept on this machine only and sent with the request. Press Send.", false)
+	})
+}
+
+// authorize gets the request's OAuth 2.0 token away from the GTK thread
+// and calls then on it when there is one. The token goes into scope.
+func (t *apiTab) authorize(req *apiclient.Request, scope *apiclient.Scope, fresh bool, then func(*apiclient.TokenInfo)) {
+	a := t.a
+	sender, err := a.store.NewSender()
+	if err != nil {
+		t.res.showError("The project's API settings cannot be used", err.Error())
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.stop = cancel
+	t.sendBtn.SetLabel("Cancel")
+	t.sendBtn.RemoveCSSClass("suggested-action")
+	t.oauth.get.SetSensitive(false)
+	t.res.showMessage("Getting the token…", "Asking the OAuth 2.0 server.", true)
+	id := t.id
+	go func() {
+		info, err := a.store.Authorize(ctx, sender, id, req, scope, apiclient.AuthorizeOptions{Fresh: fresh, Open: func(address string) error {
+			glib.IdleAdd(func() {
+				t.res.showMessage("Waiting for the sign-in…", "Finish signing in in the browser; Cancel stops waiting.", true)
+			})
+			return process.Browse(ctx, address)
+		}})
+		cancel()
+		glib.IdleAdd(func() {
+			t.stop = nil
+			t.sendBtn.SetLabel("Send")
+			t.sendBtn.AddCSSClass("suggested-action")
+			t.oauth.get.SetSensitive(true)
+			if err != nil {
+				t.oauth.status.SetText("No token: " + err.Error())
+				t.res.showError("No token", err.Error())
+				return
+			}
+			status := "Token from " + info.Host + " (" + info.From + ")"
+			if !info.Expires.IsZero() {
+				status += ", good until " + info.Expires.Local().Format("15:04")
+			}
+			t.oauth.status.SetText(status + ".")
+			then(info)
+		})
+	}()
+}
+
 func (t *apiTab) showAuthPage() {
 	kind := apiAuthTypes[min(int(t.authType.Selected()), len(apiAuthTypes)-1)]
 	t.authPages.SetVisibleChildName(kind)
+	t.oauth.get.SetVisible(kind == apiclient.AuthOAuth2)
+	t.oauth.forget.SetVisible(kind == apiclient.AuthOAuth2)
 	if kind != apiclient.AuthInherit {
 		return
 	}
@@ -245,9 +405,38 @@ func (t *apiTab) newBodyPage() gtk.Widgetter {
 	b.view.SetAutoIndent(true)
 	b.view.SetTabWidth(2)
 	b.view.SetShowLineNumbers(true)
-	text := gtk.NewScrolledWindow()
-	text.SetChild(b.view)
-	text.SetVExpand(true)
+	scrolled := gtk.NewScrolledWindow()
+	scrolled.SetChild(b.view)
+	scrolled.SetVExpand(true)
+
+	b.vars = gtksource.NewBuffer(nil)
+	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(t.a.w.theme); scheme != nil {
+		b.vars.SetStyleScheme(scheme)
+	}
+	b.vars.SetLanguage(gtksource.LanguageManagerGetDefault().Language("json"))
+	b.vars.ConnectChanged(t.changed)
+	varsView := gtksource.NewViewWithBuffer(b.vars)
+	varsView.SetMonospace(true)
+	varsView.SetAutoIndent(true)
+	varsView.SetTabWidth(2)
+	varsScrolled := gtk.NewScrolledWindow()
+	varsScrolled.SetChild(varsView)
+	varsScrolled.SetMinContentHeight(84)
+	varsLabel := gtk.NewLabel("Variables, as a JSON object")
+	varsLabel.SetXAlign(0)
+	varsLabel.SetMarginStart(10)
+	varsLabel.SetMarginTop(4)
+	varsLabel.SetMarginBottom(2)
+	varsLabel.AddCSSClass("dim-label")
+	varsLabel.AddCSSClass("caption")
+	b.varsBox = gtk.NewBox(gtk.OrientationVertical, 0)
+	b.varsBox.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+	b.varsBox.Append(varsLabel)
+	b.varsBox.Append(varsScrolled)
+	b.varsBox.SetVisible(false)
+	text := gtk.NewBox(gtk.OrientationVertical, 0)
+	text.Append(scrolled)
+	text.Append(b.varsBox)
 
 	b.form = newPairsEditor("field", "value", t.changed)
 	b.parts = newPartsEditor(t.changed)
@@ -316,8 +505,14 @@ func (t *apiTab) showBodyPage() {
 		page = "file"
 	}
 	t.body.pages.SetVisibleChildName(page)
-	lang := map[string]string{apiclient.BodyJSON: "json", apiclient.BodyXML: "xml"}[kind]
+	lang := map[string]string{apiclient.BodyJSON: "json", apiclient.BodyXML: "xml", apiclient.BodyGraphQL: "graphql"}[kind]
 	t.body.buf.SetLanguage(gtksource.LanguageManagerGetDefault().Language(lang))
+	t.body.varsBox.SetVisible(kind == apiclient.BodyGraphQL)
+}
+
+func (t *apiTab) bodyVars() string {
+	start, end := t.body.vars.Bounds()
+	return t.body.vars.Text(start, end, true)
 }
 
 func (t *apiTab) bodyText() string {
@@ -392,6 +587,27 @@ func (t *apiTab) load(req *apiclient.Request) {
 	if auth.In == "query" {
 		t.authIn.SetSelected(1)
 	}
+	o := &t.oauth
+	o.grant.SetSelected(0)
+	for i, grant := range apiclient.Grants {
+		if grant == auth.Grant {
+			o.grant.SetSelected(uint(i))
+		}
+	}
+	o.tokenURL.SetText(auth.TokenURL)
+	o.authURL.SetText(auth.AuthURL)
+	o.clientID.SetText(auth.ClientID)
+	o.clientSecret.SetText(auth.ClientSecret)
+	o.scope.SetText(auth.Scope)
+	if auth.Type == apiclient.AuthOAuth2 {
+		o.user.SetText(auth.Username)
+		o.pass.SetText(auth.Password)
+	} else {
+		o.user.SetText("")
+		o.pass.SetText("")
+	}
+	o.status.SetText("")
+	t.showGrant()
 	t.showAuthPage()
 
 	body := apiclient.Body{Type: apiclient.BodyNone}
@@ -406,6 +622,9 @@ func (t *apiTab) load(req *apiclient.Request) {
 	t.body.buf.BeginIrreversibleAction()
 	t.body.buf.SetText(body.Text)
 	t.body.buf.EndIrreversibleAction()
+	t.body.vars.BeginIrreversibleAction()
+	t.body.vars.SetText(body.Variables)
+	t.body.vars.EndIrreversibleAction()
 	t.body.form.set(body.Form)
 	t.body.parts.setParts(body.Parts)
 	t.body.file.SetText(body.File)
@@ -440,6 +659,26 @@ func (t *apiTab) collect() *apiclient.Request {
 		if t.authIn.Selected() == 1 {
 			r.Auth.In = "query"
 		}
+	case apiclient.AuthOAuth2:
+		o := &t.oauth
+		auth := apiclient.Auth{Type: kind}
+		if s := t.saved.Auth; s != nil && s.Type == kind {
+			auth.Audience, auth.RedirectURL, auth.ClientIn = s.Audience, s.RedirectURL, s.ClientIn
+		}
+		auth.Grant = t.grant()
+		if s := t.saved.Auth; auth.Grant == apiclient.GrantClient && s != nil && s.Type == kind && s.Grant == "" {
+			// The file leaves the usual grant out, and stays as it is.
+			auth.Grant = ""
+		}
+		auth.TokenURL, auth.ClientID, auth.ClientSecret = strings.TrimSpace(o.tokenURL.Text()), o.clientID.Text(), o.clientSecret.Text()
+		auth.Scope = strings.TrimSpace(o.scope.Text())
+		switch auth.Grant {
+		case apiclient.GrantCode:
+			auth.AuthURL = strings.TrimSpace(o.authURL.Text())
+		case apiclient.GrantPassword:
+			auth.Username, auth.Password = o.user.Text(), o.pass.Text()
+		}
+		r.Auth = &auth
 	}
 
 	contentType := ""
@@ -456,6 +695,11 @@ func (t *apiTab) collect() *apiclient.Request {
 		r.Body = &apiclient.Body{Type: kind, Parts: t.body.parts.parts()}
 	case apiclient.BodyFile:
 		r.Body = &apiclient.Body{Type: kind, File: t.body.file.Text(), ContentType: contentType}
+	case apiclient.BodyGraphQL:
+		r.Body = &apiclient.Body{Type: kind, Text: t.bodyText(), Variables: strings.TrimSpace(t.bodyVars())}
+		if s := t.saved.Body; s != nil && s.Type == kind {
+			r.Body.Operation = s.Operation
+		}
 	}
 	return &r
 }
@@ -491,7 +735,9 @@ func (t *apiTab) updateTitle() {
 		title = "● " + title
 	}
 	t.title.SetText(title)
-	t.title.SetWidthChars(min(len([]rune(title)), maxTabChars))
+	// One more than the text: the width is in average characters, and a
+	// short name of wide ones ("me") would not fit in its own count.
+	t.title.SetWidthChars(min(len([]rune(title))+1, maxTabChars))
 	t.title.SetMaxWidthChars(maxTabChars)
 	t.title.SetTooltipText(t.id)
 }
@@ -536,6 +782,35 @@ func (t *apiTab) send() {
 	}
 	// What earlier responses in this window set.
 	scope.SetRuntime(a.runtime)
+	if a.store.UsesOAuth(t.id, req) {
+		// The token comes first, and may take the network or the user
+		// in a browser; the question about a protected environment
+		// comes before either.
+		method := strings.ToUpper(req.Method)
+		ask := func() {
+			t.authorize(req, scope, false, func(*apiclient.TokenInfo) { t.prepareAndSend(req, scope, true) })
+		}
+		if scope.Protected && !(&apiclient.Prepared{Method: method}).ReadOnly() {
+			choose(&a.w.win.Window, "Send "+method+" to "+a.env+"?",
+				a.env+" is a protected environment, and this request changes things there.",
+				[]string{"Cancel", "Send"},
+				func(choice int) {
+					if choice == 1 {
+						ask()
+					}
+				})
+			return
+		}
+		ask()
+		return
+	}
+	t.prepareAndSend(req, scope, false)
+}
+
+// prepareAndSend fills the request in and sends it. confirmed says the
+// user was already asked about a protected environment.
+func (t *apiTab) prepareAndSend(req *apiclient.Request, scope *apiclient.Scope, confirmed bool) {
+	a := t.a
 	prepared, err := a.store.Prepare(t.id, req, scope)
 	if err != nil {
 		t.res.showError("The request cannot be sent", err.Error())
@@ -550,7 +825,7 @@ func (t *apiTab) send() {
 			"Nothing was sent. Define them in the environment, the collection or the project ("+where+").")
 		return
 	}
-	if scope.Protected && !prepared.ReadOnly() {
+	if scope.Protected && !prepared.ReadOnly() && !confirmed {
 		choose(&a.w.win.Window, "Send "+prepared.Method+" to "+a.env+"?",
 			a.env+" is a protected environment, and this request changes things there.\n"+prepared.DisplayURL,
 			[]string{"Cancel", "Send"},
@@ -577,9 +852,24 @@ func (t *apiTab) dispatch(req *apiclient.Request, scope *apiclient.Scope, prepar
 	t.sendBtn.RemoveCSSClass("suggested-action")
 	t.res.showSending(prepared.Method + " " + prepared.DisplayURL)
 	id := t.id
+	// The events of a stream show as they arrive; Cancel stops the
+	// listening and keeps what came.
+	stream := prepared.Stream
+	events := 0
+	stream.OnEvent = func(e apiclient.Event) {
+		glib.IdleAdd(func() {
+			if t.stop == nil {
+				return
+			}
+			events++
+			t.res.showMessage(fmt.Sprintf("Listening… %d event(s)", events),
+				"Last: "+flatText(scope.Redact(e.Type+"  "+e.Data), 300)+"\nCancel stops listening and shows what arrived.", true)
+		})
+	}
 	go func() {
-		res, err := sender.Send(ctx, prepared)
-		cancelled := ctx.Err() == context.Canceled
+		res, err := sender.SendStream(ctx, prepared, stream)
+		// A stream that was being listened to has an answer to show.
+		cancelled := ctx.Err() == context.Canceled && err != nil
 		cancel()
 		glib.IdleAdd(func() {
 			t.stop = nil

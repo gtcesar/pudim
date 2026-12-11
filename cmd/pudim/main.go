@@ -73,6 +73,9 @@ Usage:
   {cmd} api new request <id> <METHOD> <URL>
   {cmd} api send <id> [-e env] [-v name=value]... [-i] [-o file] [--json] [--yes]
                                  send it: body to stdout, status and checks to stderr; exit 1 if a check fails
+                                 [--events N] [--listen seconds] say how long to listen to an event stream
+  {cmd} api login <id> [-e env]   get the request's OAuth 2.0 token, in the browser if it takes one
+  {cmd} api logout             forget the OAuth 2.0 tokens remembered on this machine
   {cmd} api run <id> [-e env] [-v name=value]... [--stop] [--json] [--junit file] [--yes]
                                  send every request of a collection or folder in order and check them
   {cmd} api routes [--json]    the HTTP routes the project's Go code registers, and their handlers

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -243,6 +244,11 @@ func (s *Server) describeSend(ids []string, target, env, verb string) request {
 			unknown = true
 		} else {
 			hosts[use.Host] = true
+		}
+		if use.TokenHost != "" {
+			// Where an OAuth 2.0 token is asked for, with the client's
+			// credentials, before the request goes.
+			hosts[use.TokenHost] = true
 		}
 		for _, name := range use.Secrets {
 			secrets[name] = true
@@ -524,9 +530,19 @@ func (s *Server) apiRoutesImport(_ context.Context, in apiImportInput) (outcome[
 // ---- sending
 
 type apiSendInput struct {
-	ID          string `json:"id" jsonschema:"the request's id"`
-	Environment string `json:"environment,omitempty"`
+	ID            string `json:"id" jsonschema:"the request's id"`
+	Environment   string `json:"environment,omitempty"`
+	MaxEvents     int    `json:"maxEvents,omitempty" jsonschema:"for an answer that is a stream of events: stop after this many (default 20, at most 200)"`
+	ListenSeconds int    `json:"listenSeconds,omitempty" jsonschema:"for a stream of events: stop listening after this long (default 10, at most 60)"`
 }
+
+// How much of an event stream an agent gets: a stream does not end, and
+// a call has to.
+const (
+	apiEventsDefault, apiEventsMost = 20, 200
+	apiListenDefault, apiListenMost = 10, 60
+	apiEventLimit                   = 4 << 10
+)
 
 type apiSendOutput struct {
 	Method     string                  `json:"method"`
@@ -536,6 +552,8 @@ type apiSendOutput struct {
 	Millis     int64                   `json:"millis"`
 	Size       int64                   `json:"size" jsonschema:"bytes of the whole body"`
 	Headers    map[string][]string     `json:"headers"`
+	Events     []apiclient.Event       `json:"events,omitempty" jsonschema:"the events of a stream, in place of the body; each one's data up to 4 KB"`
+	Ended      string                  `json:"ended,omitempty" jsonschema:"why the listening to a stream stopped: closed, time, limit, size"`
 	Body       string                  `json:"body" jsonschema:"the body when it is text, up to 64 KB"`
 	BodyNote   string                  `json:"bodyNote,omitempty" jsonschema:"why the body is missing or incomplete"`
 	Passed     bool                    `json:"passed" jsonschema:"whether every check passed"`
@@ -566,6 +584,15 @@ func (s *Server) apiSend(ctx context.Context, in apiSendInput) (outcome[*apiSend
 		return none, err
 	}
 	scope.SetRuntime(s.keptFor(in.Environment))
+	sender, err := s.api.NewSender()
+	if err != nil {
+		return none, err
+	}
+	// No browser is ever opened for an agent: a token that takes the
+	// user signing in has to be there already.
+	if _, err := s.api.Authorize(ctx, sender, in.ID, req, scope, apiclient.AuthorizeOptions{}); err != nil {
+		return none, err
+	}
 	prepared, err := s.api.Prepare(in.ID, req, scope)
 	if err != nil {
 		return none, err
@@ -574,11 +601,22 @@ func (s *Server) apiSend(ctx context.Context, in apiSendInput) (outcome[*apiSend
 		return none, fmt.Errorf("not sent: nothing defines the variables %s. Define them in an environment, "+
 			"or send first the request that keeps them from its response", strings.Join(prepared.Missing, ", "))
 	}
-	sender, err := s.api.NewSender()
-	if err != nil {
-		return none, err
+	stream := prepared.Stream
+	if in.MaxEvents > 0 {
+		stream.MaxEvents = in.MaxEvents
 	}
-	res, sendErr := sender.Send(ctx, prepared)
+	if in.ListenSeconds > 0 {
+		stream.Listen = time.Duration(in.ListenSeconds) * time.Second
+	}
+	if stream.MaxEvents <= 0 {
+		stream.MaxEvents = apiEventsDefault
+	}
+	if stream.Listen <= 0 {
+		stream.Listen = apiListenDefault * time.Second
+	}
+	stream.MaxEvents = min(stream.MaxEvents, apiEventsMost)
+	stream.Listen = min(stream.Listen, apiListenMost*time.Second)
+	res, sendErr := sender.SendStream(ctx, prepared, stream)
 	// The history is a convenience; a send does not fail for it.
 	_ = s.api.Record(in.ID, scope, prepared, res, sendErr)
 	if sendErr != nil {
@@ -611,8 +649,18 @@ func (s *Server) apiSend(ctx context.Context, in apiSendInput) (outcome[*apiSend
 			out.Headers[name] = append(out.Headers[name], scope.Redact(value))
 		}
 	}
+	out.Ended = res.Ended
+	for _, e := range res.Events {
+		if len(e.Data) > apiEventLimit {
+			e.Data = strings.ToValidUTF8(e.Data[:apiEventLimit], "") + "…"
+		}
+		e.Data, e.ID, e.Type = scope.Redact(e.Data), scope.Redact(e.ID), scope.Redact(e.Type)
+		out.Events = append(out.Events, e)
+	}
 	switch kind := apiclient.Kind(res.ContentType(), res.Body); {
 	case len(res.Body) == 0:
+	case len(res.Events) > 0:
+		// The events are the body, already cut into its parts.
 	case kind == "image" || kind == "binary":
 		out.BodyNote = "the body is not text (" + res.ContentType() + ") and is not included"
 	default:

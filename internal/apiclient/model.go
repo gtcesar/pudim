@@ -29,7 +29,18 @@ const (
 	AuthBasic   = "basic"
 	AuthBearer  = "bearer"
 	AuthAPIKey  = "apikey"
+	AuthOAuth2  = "oauth2"
 )
+
+// How an OAuth 2.0 token is asked for.
+const (
+	GrantClient   = "client_credentials" // the application itself, no user
+	GrantPassword = "password"           // a user's name and password, sent by the client
+	GrantCode     = "authorization_code" // the user signs in with a browser (with PKCE)
+)
+
+// Grants lists them in the order a front end offers them.
+var Grants = []string{GrantClient, GrantCode, GrantPassword}
 
 // Auth is how a request identifies itself. Every text field may use
 // variables, which is how a token stays out of the shared file:
@@ -44,6 +55,24 @@ type Auth struct {
 	Key   string `json:"key,omitempty"`
 	Value string `json:"value,omitempty"`
 	In    string `json:"in,omitempty"`
+
+	// OAuth 2.0. The token itself is never kept here: it is asked for
+	// when a request needs it and remembered on this machine only.
+	// Username and Password above are the user's for GrantPassword.
+	Grant        string `json:"grant,omitempty"` // empty means GrantClient
+	TokenURL     string `json:"tokenUrl,omitempty"`
+	AuthURL      string `json:"authUrl,omitempty"` // for GrantCode
+	ClientID     string `json:"clientId,omitempty"`
+	ClientSecret string `json:"clientSecret,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	Audience     string `json:"audience,omitempty"`
+	// RedirectURL is where the browser comes back to after a sign-in.
+	// Empty means a free port on 127.0.0.1; set it when the provider
+	// wants the exact address registered.
+	RedirectURL string `json:"redirectUrl,omitempty"`
+	// ClientIn says how the client identifies itself to the token
+	// endpoint: "basic" (the default) or "body".
+	ClientIn string `json:"clientIn,omitempty"`
 }
 
 // Body kinds.
@@ -55,6 +84,7 @@ const (
 	BodyForm      = "form"      // application/x-www-form-urlencoded
 	BodyMultipart = "multipart" // multipart/form-data
 	BodyFile      = "file"      // the file's bytes as they are
+	BodyGraphQL   = "graphql"   // a GraphQL query, sent as JSON
 )
 
 // Part is one field of a multipart body: a value, or a file to upload.
@@ -77,6 +107,11 @@ type Body struct {
 	File string `json:"file,omitempty"`
 	// ContentType overrides the type the kind implies.
 	ContentType string `json:"contentType,omitempty"`
+	// Variables is the JSON object of a GraphQL query's variables, and
+	// Operation the name of the operation to run when the query has
+	// several. Text holds the query.
+	Variables string `json:"variables,omitempty"`
+	Operation string `json:"operation,omitempty"`
 }
 
 // Request is one saved request.
@@ -94,6 +129,12 @@ type Request struct {
 	Body *Body `json:"body,omitempty"`
 	// TimeoutSeconds 0 means the project's default.
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+	// For an answer that is a stream of events, which has no end of its
+	// own: stop after MaxEvents events or ListenSeconds seconds,
+	// whichever comes first. Zero means no such limit, and the timeout
+	// ends the listening.
+	MaxEvents     int `json:"maxEvents,omitempty"`
+	ListenSeconds int `json:"listenSeconds,omitempty"`
 	// Tests are what the response has to satisfy; Extract copies values
 	// of it into variables for the requests that follow.
 	Tests   []Check   `json:"tests,omitempty"`
@@ -138,6 +179,14 @@ func (a *Auth) validate() error {
 	}
 	switch a.Type {
 	case AuthInherit, AuthNone, AuthBasic, AuthBearer, AuthAPIKey:
+		return nil
+	case AuthOAuth2:
+		if a.Grant != "" && !contains(Grants, a.Grant) {
+			return fmt.Errorf("apiclient: unknown OAuth 2.0 grant %q (want %s)", a.Grant, strings.Join(Grants, ", "))
+		}
+		if a.ClientIn != "" && a.ClientIn != "basic" && a.ClientIn != "body" {
+			return fmt.Errorf("apiclient: the client identifies itself in %q; want basic or body", a.ClientIn)
+		}
 		return nil
 	}
 	return fmt.Errorf("apiclient: unknown authentication %q", a.Type)

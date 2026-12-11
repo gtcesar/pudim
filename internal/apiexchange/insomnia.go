@@ -62,6 +62,16 @@ type insAuth struct {
 	Value    string `json:"value"`
 	AddTo    string `json:"addTo"`
 	Disabled bool   `json:"disabled"`
+	// OAuth 2.0
+	GrantType         string `json:"grantType"`
+	AccessTokenURL    string `json:"accessTokenUrl"`
+	AuthorizationURL  string `json:"authorizationUrl"`
+	ClientID          string `json:"clientId"`
+	ClientSecret      string `json:"clientSecret"`
+	Scope             string `json:"scope"`
+	Audience          string `json:"audience"`
+	RedirectURL       string `json:"redirectUrl"`
+	CredentialsInBody bool   `json:"credentialsInBody"`
 }
 
 var (
@@ -156,6 +166,17 @@ func parseInsomnia(data []byte) (*Bundle, error) {
 				out.In = "query"
 			}
 			return out
+		case "oauth2":
+			in := ""
+			if a.CredentialsInBody {
+				in = "body"
+			}
+			// The redirect address is left out: Insomnia's own would
+			// not come back to Pudim.
+			if out := oauth2(a.GrantType, apiclient.Auth{TokenURL: a.AccessTokenURL, AuthURL: a.AuthorizationURL, ClientID: a.ClientID,
+				ClientSecret: a.ClientSecret, Scope: a.Scope, Audience: a.Audience, Username: a.Username, Password: a.Password, ClientIn: in}); out != nil {
+				return out
+			}
 		}
 		auths++
 		return nil
@@ -233,8 +254,8 @@ func parseInsomnia(data []byte) (*Bundle, error) {
 		"%d template tags ({%% ... %%}) were left as text: Pudim has no equivalent")
 	b.counted(nested, "one environment value that is an object or a list was left out",
 		"%d environment values that are objects or lists were left out")
-	b.counted(auths, "one authentication of a kind Pudim does not have (OAuth, digest, AWS and others) was left out",
-		"%d authentications of a kind Pudim does not have (OAuth, digest, AWS and others) were left out")
+	b.counted(auths, "one authentication of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) was left out",
+		"%d authentications of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) were left out")
 	b.counted(other, "one resource that is not a request (a gRPC or WebSocket request, a test suite) was left out",
 		"%d resources that are not requests (gRPC or WebSocket requests, test suites) were left out")
 	return b, nil
@@ -265,9 +286,31 @@ func insToBody(in insBody) *apiclient.Body {
 		return out
 	case media == "application/octet-stream" && in.FileName != "":
 		return &apiclient.Body{Type: apiclient.BodyFile, File: in.FileName}
-	case media == "application/json" || strings.HasSuffix(media, "+json") || media == "application/graphql":
+	case media == "application/graphql":
+		// Kept as the JSON that goes out: {"query": ..., "variables": ...}.
+		var q struct {
+			Query     string          `json:"query"`
+			Variables json.RawMessage `json:"variables"`
+			Operation string          `json:"operationName"`
+		}
+		if json.Unmarshal([]byte(in.Text), &q) != nil {
+			// Not JSON until its variables are filled in.
+			return &apiclient.Body{Type: apiclient.BodyJSON, Text: in.Text}
+		}
+		out := &apiclient.Body{Type: apiclient.BodyGraphQL, Text: q.Query, Operation: q.Operation}
+		if vars := strings.TrimSpace(string(q.Variables)); vars != "" && vars != "null" {
+			var asText string
+			if json.Unmarshal(q.Variables, &asText) == nil {
+				vars = asText // older exports keep the variables as text
+			} else if f, err := jsonFile("", q.Variables); err == nil {
+				vars = strings.TrimSpace(string(f.Data))
+			}
+			out.Variables = vars
+		}
+		return out
+	case media == "application/json" || strings.HasSuffix(media, "+json"):
 		out := &apiclient.Body{Type: apiclient.BodyJSON, Text: in.Text}
-		if media != "application/json" && media != "application/graphql" {
+		if media != "application/json" {
 			out.ContentType = in.MimeType
 		}
 		return out
@@ -315,6 +358,15 @@ func writeInsomnia(b *Bundle) ([]File, error) {
 				addTo = "queryParams"
 			}
 			return obj{"type": "apikey", "key": ref(a.Key), "value": ref(a.Value), "addTo": addTo}
+		case apiclient.AuthOAuth2:
+			grant := a.Grant
+			if grant == "" {
+				grant = apiclient.GrantClient
+			}
+			return obj{"type": "oauth2", "grantType": grant, "accessTokenUrl": ref(a.TokenURL), "authorizationUrl": ref(a.AuthURL),
+				"clientId": ref(a.ClientID), "clientSecret": ref(a.ClientSecret), "scope": ref(a.Scope), "audience": ref(a.Audience),
+				"username": ref(a.Username), "password": ref(a.Password), "credentialsInBody": a.ClientIn == "body",
+				"usePkce": a.Grant == apiclient.GrantCode}
 		case apiclient.AuthNone:
 			return obj{"type": "none"}
 		}
@@ -381,6 +433,8 @@ func writeInsomnia(b *Bundle) ([]File, error) {
 			switch rb.Type {
 			case apiclient.BodyJSON, apiclient.BodyXML, apiclient.BodyText:
 				body = obj{"mimeType": media, "text": ref(rb.Text)}
+			case apiclient.BodyGraphQL:
+				body = obj{"mimeType": "application/graphql", "text": ref(graphQLJSON(rb))}
 			case apiclient.BodyForm:
 				body = obj{"mimeType": media, "params": pairs(rb.Form)}
 			case apiclient.BodyMultipart:
