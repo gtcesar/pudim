@@ -3,6 +3,8 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"sort"
 	"strings"
 )
 
@@ -250,4 +252,96 @@ func (c *Client) OrganizeImports(ctx context.Context, path string) ([]TextEdit, 
 		}
 	}
 	return edits, nil
+}
+
+// References returns every place the symbol at pos is used in the
+// workspace, its declaration included.
+func (c *Client) References(ctx context.Context, path string, pos Position) ([]Location, error) {
+	var locs []Location
+	err := c.Call(ctx, "textDocument/references", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"position":     pos,
+		"context":      map[string]any{"includeDeclaration": true},
+	}, &locs)
+	return locs, err
+}
+
+// PrepareRename reports whether the symbol at pos can be renamed, and if
+// so its current name. The server's refusal ("no identifier here") comes
+// back as the error.
+func (c *Client) PrepareRename(ctx context.Context, path string, pos Position) (name string, ok bool, err error) {
+	var res *struct {
+		Placeholder string `json:"placeholder"`
+	}
+	err = c.Call(ctx, "textDocument/prepareRename", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"position":     pos,
+	}, &res)
+	if err != nil || res == nil || res.Placeholder == "" {
+		return "", false, err
+	}
+	return res.Placeholder, true, nil
+}
+
+// FileEdit is the set of edits a refactoring makes to one file.
+type FileEdit struct {
+	Path  string
+	Edits []TextEdit
+}
+
+// Rename returns the edits that rename the symbol at pos to newName
+// everywhere it is used. Nothing is changed: applying them is the caller's
+// business.
+//
+// Known limitation: a rename that needs files or directories moved, such
+// as renaming a package, is refused rather than half applied.
+func (c *Client) Rename(ctx context.Context, path string, pos Position, newName string) ([]FileEdit, error) {
+	var res *struct {
+		Changes         map[string][]TextEdit `json:"changes"`
+		DocumentChanges []struct {
+			Kind         string `json:"kind"` // set on create, rename and delete operations
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+			Edits []TextEdit `json:"edits"`
+		} `json:"documentChanges"`
+	}
+	err := c.Call(ctx, "textDocument/rename", map[string]any{
+		"textDocument": map[string]any{"uri": FileURI(path)},
+		"position":     pos,
+		"newName":      newName,
+	}, &res)
+	if err != nil || res == nil {
+		return nil, err
+	}
+	byPath := map[string][]TextEdit{}
+	var order []string
+	add := func(uri string, edits []TextEdit) {
+		p := PathFromURI(uri)
+		if _, seen := byPath[p]; !seen {
+			order = append(order, p)
+		}
+		byPath[p] = append(byPath[p], edits...)
+	}
+	for _, dc := range res.DocumentChanges {
+		if dc.Kind != "" {
+			return nil, errors.New("lsp: this rename moves files, which is not supported yet")
+		}
+		add(dc.TextDocument.URI, dc.Edits)
+	}
+	if len(res.DocumentChanges) == 0 {
+		uris := make([]string, 0, len(res.Changes))
+		for uri := range res.Changes {
+			uris = append(uris, uri)
+		}
+		sort.Strings(uris)
+		for _, uri := range uris {
+			add(uri, res.Changes[uri])
+		}
+	}
+	out := make([]FileEdit, 0, len(order))
+	for _, p := range order {
+		out = append(out, FileEdit{Path: p, Edits: byPath[p]})
+	}
+	return out, nil
 }

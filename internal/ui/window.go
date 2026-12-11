@@ -85,6 +85,7 @@ type window struct {
 	modules  *modulesPanel
 	search   *searchPanel
 	git      *gitPanel
+	refs     *refsPanel
 	findBar  *findBar
 	sidebar  *gtk.Stack
 
@@ -170,6 +171,8 @@ func newWindow(app *gtk.Application, root string) *window {
 
 	w.run = newRunPanel(w)
 	w.run.bottom.AppendPage(w.git.diffPage, gtk.NewLabel("Diff"))
+	w.refs = newRefsPanel(w)
+	w.run.bottom.AppendPage(w.refs.widget, gtk.NewLabel("References"))
 	split := gtk.NewPaned(gtk.OrientationVertical)
 	split.SetStartChild(paned)
 	split.SetEndChild(w.run.bottom)
@@ -198,6 +201,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	}, "<Meta>w", "<Control>w")
 
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
+	w.addAction("find-references", w.findReferences, "<Shift>F12")
+	w.addAction("rename-symbol", w.renameSymbol, "F2")
 	w.addAction("find", w.findBar.show, "<Meta>f", "<Control>f")
 	w.addAction("find-next", func() { w.findBar.step(true) }, "<Meta>g", "<Control>g")
 	w.addAction("find-previous", func() { w.findBar.step(false) }, "<Meta><Shift>g", "<Control><Shift>g")

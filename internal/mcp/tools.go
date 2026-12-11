@@ -14,6 +14,7 @@ import (
 
 	"goforge/internal/git"
 	"goforge/internal/gotest"
+	"goforge/internal/lsp"
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
 	"goforge/internal/process"
@@ -85,6 +86,17 @@ func (s *Server) registerTools() {
 	}, permissions.Read, func(struct{}) request {
 		return request{Summary: "list the run configurations"}
 	}, s.runConfigList)
+
+	register(s, &sdk.Tool{
+		Name: "go_references",
+		Description: "List every use of the Go symbol at a place in a file, its declaration included, " +
+			"resolved by gopls (so it follows types and scopes, unlike a text search). " +
+			"Reads files as they are on disk. Starting gopls makes each call take a few seconds.",
+		Annotations: readOnly("Find references"),
+	}, permissions.Read, func(in placeInput) request {
+		return request{Summary: "find the references to a symbol",
+			Params: map[string]any{"path": in.Path, "line": in.Line, "column": in.Column}}
+	}, s.goReferences)
 
 	register(s, &sdk.Tool{
 		Name: "build_execute",
@@ -212,6 +224,56 @@ func (s *Server) gitStatus(ctx context.Context, in dirInput) (outcome[*git.Statu
 		st.Root = ""
 	}
 	return outcome[*git.Status]{Result: &st}, nil
+}
+
+type placeInput struct {
+	Path   string `json:"path" jsonschema:"Go file, absolute or relative to the workspace root"`
+	Line   int    `json:"line" jsonschema:"1-based line of the symbol"`
+	Column int    `json:"column" jsonschema:"1-based byte column of the symbol, as compilers report it"`
+}
+
+type referencesOutput struct {
+	References []lsp.Ref `json:"references" jsonschema:"file is relative to the workspace root"`
+	Truncated  bool      `json:"truncated,omitempty"`
+}
+
+// maxReferences bounds a reply; a heavily used symbol can have thousands.
+const maxReferences = 1000
+
+func (s *Server) goReferences(ctx context.Context, in placeInput) (outcome[*referencesOutput], error) {
+	var none outcome[*referencesOutput]
+	path, err := s.resolve(in.Path)
+	if err != nil {
+		return none, err
+	}
+	if filepath.Ext(path) != ".go" {
+		return none, errors.New("path must be a .go file")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	refs, err := lsp.FindReferences(ctx, s.root, path, in.Line, in.Column)
+	if err != nil {
+		return none, err
+	}
+	out := &referencesOutput{References: []lsp.Ref{}}
+	for _, r := range refs {
+		// Only what is in the workspace, named relative to it.
+		real, err := s.resolve(r.File)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(s.root, real)
+		if err != nil {
+			continue
+		}
+		if len(out.References) == maxReferences {
+			out.Truncated = true
+			break
+		}
+		r.File = filepath.ToSlash(rel)
+		out.References = append(out.References, r)
+	}
+	return outcome[*referencesOutput]{Result: out}, nil
 }
 
 type gitDiffInput struct {

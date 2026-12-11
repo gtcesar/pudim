@@ -127,6 +127,7 @@ func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 				"hover": map[string]any{"contentFormat": []string{"plaintext"}},
 				// Whole lines only: the editor hides lines, not spans.
 				"foldingRange":       map[string]any{"lineFoldingOnly": true},
+				"rename":             map[string]any{"prepareSupport": true},
 				"publishDiagnostics": map[string]any{},
 			},
 			"workspace": map[string]any{

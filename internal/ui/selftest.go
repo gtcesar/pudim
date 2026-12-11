@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"goforge/internal/gotest"
+	"goforge/internal/lsp"
 	"goforge/internal/permissions"
 	"goforge/internal/runconfig"
 	"goforge/internal/settings"
@@ -102,8 +103,10 @@ func selfTest(w *window) {
 							selfTestSearch(w, say, fail, func() {
 								selfTestFiles(w, say)
 								selfTestGit(w, say, fail, func() {
-									selfTestTests(w, say, fail, func() {
-										selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+									selfTestRefactor(w, say, fail, func() {
+										selfTestTests(w, say, fail, func() {
+											selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+										})
 									})
 								})
 							})
@@ -634,5 +637,81 @@ func selfTestRunConfig(w *window, say, fail func(string, ...any), then func()) {
 		os.RemoveAll(filepath.Join(w.root, ".goforge"))
 		say("run config: deleted err=%v entries=%d", err, len(p.entries))
 		then()
+	})
+}
+
+// selfTestRefactor finds the references to util.Double and renames it
+// twice: once with only its declaration open, so the test file is written
+// on disk, and back again with both files open, so both change in tabs.
+func selfTestRefactor(w *window, say, fail func(string, ...any), then func()) {
+	util := filepath.Join(w.root, "internal", "util", "util.go")
+	test := filepath.Join(w.root, "internal", "util", "util_test.go")
+	onName := func(d *document, name string) bool {
+		at := strings.Index(d.text(), "func "+name)
+		if at < 0 {
+			return false
+		}
+		d.buf.PlaceCursor(d.buf.IterAtOffset(at + len("func ") + 2))
+		return true
+	}
+	if d := w.find(test); d != nil {
+		w.removeDoc(d)
+	}
+	w.openFile(util)
+	d := w.find(util)
+	waitFor("gopls on util.go", 20000, func() bool { return d.client != nil }, fail, func() {
+		if !onName(d, "Double") {
+			fail("refactor: util.go has no func Double")
+			return
+		}
+		w.findReferences()
+		waitFor("references", 30000, func() bool { return !w.refs.busy }, fail, func() {
+			last := lsp.Ref{}
+			if n := len(w.refs.refs); n > 0 {
+				last = w.refs.refs[n-1]
+			}
+			say("references: status=%q tab shown=%v last=%s:%d:%d %q", w.refs.status.Text(),
+				w.run.bottom.CurrentPage() == refsPage, filepath.Base(last.File), last.Line, last.Column, last.Text)
+
+			_, pos, _ := w.cursor()
+			w.planRename(d, pos, "not valid", func(plan []lsp.Rewrite, err error) {
+				say("rename to an invalid name: files=%d err=%v", len(plan), err)
+				w.planRename(d, pos, "Twice", func(plan []lsp.Rewrite, err error) {
+					if err != nil {
+						fail("rename: %v", err)
+						return
+					}
+					summary, err := w.applyRewrites(plan)
+					onDisk, _ := os.ReadFile(test)
+					utilDisk, _ := os.ReadFile(util)
+					say("rename with the test file closed: %s err=%v; tab renamed=%v tab unsaved=%v its file untouched=%v test file on disk renamed=%v",
+						summary, err, strings.Contains(d.text(), "func Twice"), d.buf.Modified(),
+						strings.Contains(string(utilDisk), "func Double"), strings.Count(string(onDisk), "Twice(") == 2)
+
+					// Back again, now with both files open and one unsaved.
+					w.openFile(test)
+					td := w.find(test)
+					w.openFile(util)
+					waitFor("gopls on the test file", 20000, func() bool { return td.client != nil }, fail, func() {
+						onName(d, "Twice")
+						_, pos, _ := w.cursor()
+						w.planRename(d, pos, "Double", func(plan []lsp.Rewrite, err error) {
+							if err != nil {
+								fail("rename back: %v", err)
+								return
+							}
+							summary, err := w.applyRewrites(plan)
+							say("rename back with both open: %s err=%v; test tab restored=%v unsaved=%v",
+								summary, err, !strings.Contains(td.text(), "Twice") && strings.Contains(td.text(), "if Double(2)"), td.buf.Modified())
+							ok := w.save(d) && w.save(td)
+							onDisk, _ := os.ReadFile(test)
+							say("rename: saved both=%v disk back to Double=%v", ok, !strings.Contains(string(onDisk), "Twice"))
+							w.removeDoc(td)
+							then()
+						})
+					})
+				})
+			})
+		})
 	})
 }

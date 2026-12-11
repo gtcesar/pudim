@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"goforge/internal/lsp"
 	"goforge/internal/permissions"
 	"goforge/internal/runconfig"
 )
@@ -337,6 +338,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"project_inspect": true, "module_list": true, "search_text": true, // read-only
 		"git_status": true, "git_diff": true,
 		"run_config_list": true,
+		"go_references":   true,
 		"build_execute":   false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
@@ -728,6 +730,41 @@ func TestRunConfigurationsOverMCP(t *testing.T) {
 	} {
 		if res := h.call(t, "app_run", bad, nil); !res.IsError {
 			t.Errorf("app_run %v was accepted", bad)
+		}
+	}
+}
+
+func TestGoReferences(t *testing.T) {
+	if _, err := lsp.FindGopls(context.Background()); err != nil {
+		t.Skip("gopls not installed")
+	}
+	root := t.TempDir()
+	goModule(t, root, "example.test/app")
+	os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc helper() {}\n\nfunc main() {\n\thelper()\n}\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "notes.txt"), []byte("helper\n"), 0o644)
+	h := connect(t, root)
+
+	var out struct {
+		References []struct {
+			File, Text   string
+			Line, Column int
+		}
+	}
+	res := h.call(t, "go_references", map[string]any{"path": "main.go", "line": 3, "column": 6}, &out)
+	if res.IsError || len(out.References) != 2 {
+		t.Fatalf("go_references: %s %+v", resultText(res), out)
+	}
+	if r := out.References[1]; r.File != "main.go" || r.Line != 6 || r.Column != 2 || r.Text != "helper()" {
+		t.Errorf("second reference = %+v", r)
+	}
+	for _, bad := range []map[string]any{
+		{"path": "../outside.go", "line": 1, "column": 1},
+		{"path": "notes.txt", "line": 1, "column": 1},
+		{"path": "main.go", "line": 99, "column": 1},
+		{"path": "main.go", "line": 0, "column": 1},
+	} {
+		if res := h.call(t, "go_references", bad, nil); !res.IsError {
+			t.Errorf("go_references %v was accepted", bad)
 		}
 	}
 }

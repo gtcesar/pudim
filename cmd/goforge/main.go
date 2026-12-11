@@ -16,6 +16,7 @@ import (
 
 	"goforge/internal/git"
 	"goforge/internal/gotest"
+	"goforge/internal/lsp"
 	"goforge/internal/mcp"
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
@@ -40,6 +41,8 @@ Usage:
   goforge build [pkg]            check that a package compiles
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
+  goforge references <file>:<line>:<col>   where the symbol there is used (JSON)
+  goforge rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
   goforge git status             branch and changed files (JSON)
   goforge git diff [--staged] <file>
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
@@ -152,6 +155,37 @@ func run(args []string) int {
 		}
 		if len(res.Matches) == 0 {
 			return 1
+		}
+		return 0
+
+	case len(args) == 2 && args[0] == "references":
+		file, line, col, err := parsePlace(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		refs, err := lsp.FindReferences(ctx, ".", file, line, col)
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(refs)
+
+	case (len(args) == 3 || len(args) == 4 && args[3] == "-n") && args[0] == "rename":
+		file, line, col, err := parsePlace(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		plan, err := lsp.PlanRename(ctx, ".", file, line, col, args[2])
+		if err != nil {
+			return fail(err)
+		}
+		for _, r := range plan {
+			if len(args) == 3 {
+				if err := r.Write(); err != nil {
+					// Earlier files are already rewritten; say which.
+					return fail(fmt.Errorf("%w (files listed above were already changed)", err))
+				}
+			}
+			fmt.Printf("%s\t%d\n", r.Path, r.Edits)
 		}
 		return 0
 
@@ -460,4 +494,24 @@ func describeConfigs(configs []runconfig.Config) []configInfo {
 		out = append(out, info)
 	}
 	return out
+}
+
+// parsePlace reads "file:line:col", the form compilers print.
+func parsePlace(s string) (file string, line, col int, err error) {
+	bad := fmt.Errorf("expected <file>:<line>:<col>, got %q", s)
+	j := strings.LastIndexByte(s, ':')
+	if j < 0 {
+		return "", 0, 0, bad
+	}
+	i := strings.LastIndexByte(s[:j], ':')
+	if i <= 0 {
+		return "", 0, 0, bad
+	}
+	if line, err = strconv.Atoi(s[i+1 : j]); err != nil {
+		return "", 0, 0, bad
+	}
+	if col, err = strconv.Atoi(s[j+1:]); err != nil {
+		return "", 0, 0, bad
+	}
+	return s[:i], line, col, nil
 }

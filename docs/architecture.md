@@ -160,6 +160,32 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## References and rename
+
+gopls answers both; `internal/lsp` turns the answers into things a front
+end can use without knowing the protocol: references as 1-based lines with
+byte columns and the line's text, and a rename as a plan of whole new file
+contents (`PlanRewrites`).
+
+- A rename is planned completely before anything changes. The plan fails
+  as a whole if an edit does not fit its file or reaches a file outside the
+  project (through a symbolic link included), so the standard library and
+  dependencies cannot be rewritten.
+- In the window, files open in tabs are changed in their buffers, as one
+  undoable step each, and left unsaved. Files that are not open are
+  rewritten on disk; because the editor cannot undo that, the window asks
+  first whenever a rename touches such a file. Version control is the way
+  back for those.
+- Unsaved buffers are what the plan is computed against, not the disk.
+- `goforge rename` writes every file directly; `-n` lists what would
+  change. `goforge references` and the MCP tool `go_references` read the
+  disk and start a gopls of their own for each call, which costs a few
+  seconds. Rename is not offered over MCP: no MCP tool writes source files.
+
+Known limitations: renaming a package, which moves files, is refused;
+there is no preview of the individual edits; a rename interrupted by a
+write error part way leaves the earlier files changed, and says so.
+
 ## Run configurations
 
 A run configuration names a main package with arguments, a working
@@ -316,7 +342,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
