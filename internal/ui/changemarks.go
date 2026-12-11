@@ -36,9 +36,20 @@ func (d *document) enableChangeMarks(w *window) {
 		return
 	}
 	d.marks.renderer = r
-	width, _ := r.Measure("▎")
-	r.SetSizeRequest(width+2, -1)
+	// The glyph can only be measured once the view has a font, which is
+	// not yet the case here: start narrow and fix the width when first
+	// drawn.
+	r.SetSizeRequest(6, -1)
+	sized := false
 	r.ConnectQueryData(func(_ *coreglib.Object, line uint) {
+		if !sized {
+			sized = true
+			glib.IdleAdd(func() {
+				if width, _ := r.Measure("▎"); width > 0 {
+					r.SetSizeRequest(width, -1)
+				}
+			})
+		}
 		r.SetMarkup(changeMarkup[d.marks.lines[int(line)]])
 	})
 	// After the line numbers, next to the text.
