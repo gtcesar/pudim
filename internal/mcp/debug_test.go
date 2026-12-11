@@ -184,3 +184,110 @@ func TestDebugRunReportsBuildFailure(t *testing.T) {
 		t.Errorf("status %q", e.Status)
 	}
 }
+
+const debugLoop = `package main
+
+import "fmt"
+
+func square(n int) int {
+	out := n * n
+	return out
+}
+
+func main() {
+	total := 0
+	for i := 0; i < 10; i++ {
+		total += square(i)
+	}
+	fmt.Println(total)
+}
+`
+
+const debugLoopTest = `package main
+
+import "testing"
+
+func TestNine(t *testing.T) {
+	if square(9) != 81 {
+		t.Fail()
+	}
+}
+
+func TestTwo(t *testing.T) {
+	if square(2) != 4 {
+		t.Fail()
+	}
+}
+`
+
+func TestDebugConditionsTestsAndGoroutines(t *testing.T) {
+	if _, err := toolchain.Find(context.Background(), "dlv"); err != nil {
+		t.Skip("dlv is not installed")
+	}
+	h := debugProject(t)
+	os.WriteFile(filepath.Join(h.root, "main.go"), []byte(debugLoop), 0o644)
+	os.WriteFile(filepath.Join(h.root, "main_test.go"), []byte(debugLoopTest), 0o644)
+	local := func(out debugRunOutput, name string) string {
+		for _, v := range out.Locals {
+			if v.Name == name {
+				return v.Value
+			}
+		}
+		return ""
+	}
+
+	// A condition for this run only.
+	var out debugRunOutput
+	res := h.call(t, "debug_run_to_breakpoint", map[string]any{
+		"breakpoints": []map[string]any{{"file": "main.go", "line": 7, "condition": "n == 6"}}}, &out)
+	if res.IsError || !out.Stopped || local(out, "n") != "6" {
+		t.Fatalf("a condition: %s %+v", resultText(res), out)
+	}
+	current := 0
+	for _, g := range out.Goroutines {
+		if g.Current {
+			current++
+		}
+	}
+	if len(out.Goroutines) == 0 || current != 1 {
+		t.Errorf("goroutines: %+v", out.Goroutines)
+	}
+	if got := debug.LoadConditions(h.root); len(got) != 0 {
+		t.Errorf("a condition of one run was saved: %v", got)
+	}
+
+	// Saved conditions: set, listed, used, and gone with their line.
+	var listed breakpointsOutput
+	res = h.call(t, "debug_breakpoints", map[string]any{"file": "main.go", "lines": []int{7},
+		"conditions": []map[string]any{{"line": 7, "condition": "n == 3"}}}, &listed)
+	if res.IsError || len(listed.Conditions) != 1 || listed.Conditions[0] != (breakpointAt{File: "main.go", Line: 7, Condition: "n == 3"}) {
+		t.Fatalf("saving a condition: %s %+v", resultText(res), listed)
+	}
+	out = debugRunOutput{}
+	if res := h.call(t, "debug_run_to_breakpoint", nil, &out); res.IsError || local(out, "n") != "3" {
+		t.Errorf("the saved condition: %s %+v", resultText(res), out.Locals)
+	}
+	if res := h.call(t, "debug_breakpoints", map[string]any{"file": "main.go", "lines": []int{7},
+		"conditions": []map[string]any{{"line": 8, "condition": "true"}}}, nil); !res.IsError {
+		t.Error("a condition for a line with no breakpoint was accepted")
+	}
+
+	// A test instead of the program: TestNine squares 9, and the saved
+	// condition (n == 3) is replaced for this run.
+	out = debugRunOutput{}
+	res = h.call(t, "debug_run_to_breakpoint", map[string]any{"test": "^TestNine$",
+		"breakpoints": []map[string]any{{"file": "main.go", "line": 7, "condition": ""}}}, &out)
+	if res.IsError || !out.Stopped || local(out, "n") != "9" {
+		t.Fatalf("debugging a test: %s %+v", resultText(res), out)
+	}
+	if res := h.call(t, "debug_run_to_breakpoint", map[string]any{"test": "("}, nil); !res.IsError {
+		t.Error("a test pattern that is not a regular expression was accepted")
+	}
+	// A condition cannot call the program's functions.
+	out = debugRunOutput{}
+	res = h.call(t, "debug_run_to_breakpoint", map[string]any{
+		"breakpoints": []map[string]any{{"file": "main.go", "line": 7, "condition": "square(2) == 4"}}}, &out)
+	if res.IsError || out.Reason == "breakpoint" || !strings.Contains(out.Detail, "function calls not allowed") {
+		t.Errorf("a call in a condition: %s reason=%q detail=%q", resultText(res), out.Reason, out.Detail)
+	}
+}

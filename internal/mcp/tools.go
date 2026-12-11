@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -171,6 +173,7 @@ func (s *Server) registerTools() {
 		Name: "debug_breakpoints",
 		Description: "List the breakpoints saved for this project (the ones shown in the IDE's margin). " +
 			"With 'file' also replace that file's breakpoints with 'lines'; an empty list clears the file. " +
+			"'conditions' gives some of those lines a Go expression that must be true for the stop. " +
 			"Needs the 'execute' permission.",
 		Annotations: &sdk.ToolAnnotations{Title: "Breakpoints"},
 	}, permissions.Execute, func(in breakpointsInput) request {
@@ -184,13 +187,18 @@ func (s *Server) registerTools() {
 	register(s, &sdk.Tool{
 		Name: "debug_run_to_breakpoint",
 		Description: "Build a main package and run it under the Delve debugger until it first stops, at a " +
-			"breakpoint or an unrecovered panic, then return the call stack and the local variables of the " +
-			"innermost frame and end the program. Breakpoints are the saved ones plus any given here. " +
+			"breakpoint or an unrecovered panic, then return the call stack, the local variables of the " +
+			"innermost frame and the goroutines, and end the program. With 'test', the package's tests " +
+			"run instead of its main function. Breakpoints are the saved ones plus any given here; one " +
+			"with a 'condition' stops only when that Go expression is true (it cannot call functions). " +
 			"Variable values come from the running program and may include its secrets. Expressions " +
 			"cannot be evaluated. Needs the 'execute' permission and dlv.",
 		Annotations: &sdk.ToolAnnotations{Title: "Debug to the first stop"},
 	}, permissions.Execute, func(in debugRunInput) request {
 		summary := "debug " + pkgLabel(in.Package)
+		if in.Test != "" {
+			summary = fmt.Sprintf("debug the tests matching %q of %s", in.Test, pkgLabel(in.Package))
+		}
 		if in.Config != "" {
 			summary = fmt.Sprintf("debug the configuration %q, with its environment variables,", in.Config)
 		}
@@ -895,18 +903,23 @@ func (t *tail) String() string {
 }
 
 type breakpointsInput struct {
-	File  string `json:"file,omitempty" jsonschema:"Go file whose breakpoints to replace, absolute or relative to the workspace root; leave out to only list"`
-	Lines []int  `json:"lines,omitempty" jsonschema:"1-based lines for file; empty clears it"`
+	File       string         `json:"file,omitempty" jsonschema:"Go file whose breakpoints to replace, absolute or relative to the workspace root; leave out to only list"`
+	Lines      []int          `json:"lines,omitempty" jsonschema:"1-based lines for file; empty clears it"`
+	Conditions []breakpointAt `json:"conditions,omitempty" jsonschema:"conditions for some of lines: line and condition; file is not read here"`
 }
 
 type breakpointsOutput struct {
 	// Breakpoints maps a file, relative to the workspace root, to its lines.
 	Breakpoints map[string][]int `json:"breakpoints"`
+	// Conditions are the breakpoints that stop only when an expression
+	// is true, by file and line.
+	Conditions []breakpointAt `json:"conditions,omitempty"`
 }
 
 func (s *Server) debugBreakpoints(_ context.Context, in breakpointsInput) (outcome[*breakpointsOutput], error) {
 	var none outcome[*breakpointsOutput]
 	breaks := debug.LoadBreakpoints(s.root)
+	conds := debug.LoadConditions(s.root)
 	if in.File != "" {
 		path, err := s.resolve(in.File)
 		if err != nil {
@@ -924,27 +937,52 @@ func (s *Server) debugBreakpoints(_ context.Context, in breakpointsInput) (outco
 		if err != nil {
 			return none, err
 		}
-		breaks[filepath.ToSlash(rel)] = in.Lines
+		key := filepath.ToSlash(rel)
+		breaks[key] = in.Lines
+		// The file's conditions are replaced with its lines.
+		conds[key] = map[int]string{}
+		for _, c := range in.Conditions {
+			if !slices.Contains(in.Lines, c.Line) {
+				return none, fmt.Errorf("the condition of line %d has no breakpoint: add %d to lines", c.Line, c.Line)
+			}
+			conds[key][c.Line] = strings.TrimSpace(c.Condition)
+		}
 		if err := debug.SaveBreakpoints(s.root, breaks); err != nil {
 			return none, err
 		}
 		breaks = debug.LoadBreakpoints(s.root)
-	} else if len(in.Lines) > 0 {
-		return none, errors.New("lines needs file")
+		if err := debug.SaveConditions(s.root, breaks, conds); err != nil {
+			return none, err
+		}
+		conds = debug.LoadConditions(s.root)
+	} else if len(in.Lines) > 0 || len(in.Conditions) > 0 {
+		return none, errors.New("lines and conditions need file")
 	}
-	return outcome[*breakpointsOutput]{Result: &breakpointsOutput{Breakpoints: breaks}}, nil
+	out := &breakpointsOutput{Breakpoints: breaks}
+	for file, lines := range conds {
+		for line, cond := range lines {
+			out.Conditions = append(out.Conditions, breakpointAt{File: file, Line: line, Condition: cond})
+		}
+	}
+	sort.Slice(out.Conditions, func(i, j int) bool {
+		a, b := out.Conditions[i], out.Conditions[j]
+		return a.File < b.File || a.File == b.File && a.Line < b.Line
+	})
+	return outcome[*breakpointsOutput]{Result: out}, nil
 }
 
 type breakpointAt struct {
-	File string `json:"file" jsonschema:"Go file, absolute or relative to the workspace root"`
-	Line int    `json:"line" jsonschema:"1-based line with a statement"`
+	File      string `json:"file,omitempty" jsonschema:"Go file, absolute or relative to the workspace root"`
+	Line      int    `json:"line" jsonschema:"1-based line with a statement"`
+	Condition string `json:"condition,omitempty" jsonschema:"Go expression in the line's scope, such as i == 10 or err != nil; the stop happens only when it is true"`
 }
 
 type debugRunInput struct {
 	Dir            string         `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
 	Package        string         `json:"package,omitempty" jsonschema:"main package relative to dir, such as . or ./cmd/server; defaults to ."`
 	Config         string         `json:"config,omitempty" jsonschema:"name of a saved run configuration to use instead of dir and package; args are appended to its own"`
-	Args           []string       `json:"args,omitempty" jsonschema:"command-line arguments for the program"`
+	Args           []string       `json:"args,omitempty" jsonschema:"command-line arguments for the program; with test, flags of the test binary such as -test.v"`
+	Test           string         `json:"test,omitempty" jsonschema:"debug the package's tests instead of its program: a regular expression for the tests to run, such as ^TestLogin$, or . for all"`
 	Breakpoints    []breakpointAt `json:"breakpoints,omitempty" jsonschema:"breakpoints for this run only, added to the saved ones; they are not saved"`
 	TimeoutSeconds int            `json:"timeoutSeconds,omitempty" jsonschema:"give up after this long; default 60, maximum 600"`
 }
@@ -961,6 +999,7 @@ type debugRunOutput struct {
 	Breakpoints map[string][]debug.Breakpoint `json:"breakpoints"`
 	Stack       []debug.Frame                 `json:"stack"`
 	Locals      []debug.Variable              `json:"locals" jsonschema:"variables of the innermost frame; long values are cut"`
+	Goroutines  []debug.Goroutine             `json:"goroutines,omitempty" jsonschema:"the program's goroutines at the stop, at most 100; current marks the one the stack is of"`
 	Output      string                        `json:"output" jsonschema:"compiler and program output, truncated to its last lines when long"`
 }
 
@@ -999,6 +1038,15 @@ func (s *Server) debugRun(ctx context.Context, in debugRunInput) (outcome[*debug
 		}
 		rc = runner.Config{Dir: dir, Package: in.Package, Args: in.Args}
 	}
+	if in.Test != "" {
+		if in.Config != "" {
+			return none, errors.New("test cannot be combined with config: a run configuration is a program's")
+		}
+		if _, err := regexp.Compile(in.Test); err != nil {
+			return none, fmt.Errorf("test is not a regular expression: %v", err)
+		}
+		rc.Args = append([]string{"-test.run", in.Test}, in.Args...)
+	}
 	timeout := defaultRunTimeout
 	switch {
 	case in.TimeoutSeconds < 0:
@@ -1010,9 +1058,15 @@ func (s *Server) debugRun(ctx context.Context, in debugRunInput) (outcome[*debug
 	// Every file is checked to be inside the workspace, the saved ones
 	// too: the file that lists them can be edited by hand.
 	breaks := map[string][]int{}
+	conds := map[string]map[int]string{}
+	saved := debug.LoadConditions(s.root)
 	for rel, lines := range debug.LoadBreakpoints(s.root) {
 		if path, err := s.resolve(filepath.FromSlash(rel)); err == nil {
 			breaks[path] = lines
+			conds[path] = map[int]string{}
+			for l, c := range saved[rel] {
+				conds[path][l] = c
+			}
 		}
 	}
 	for _, b := range in.Breakpoints {
@@ -1024,12 +1078,21 @@ func (s *Server) debugRun(ctx context.Context, in debugRunInput) (outcome[*debug
 			return none, fmt.Errorf("%s: line %d: lines start at 1", b.File, b.Line)
 		}
 		breaks[path] = debug.Toggle(remove(breaks[path], b.Line), b.Line)
+		if conds[path] == nil {
+			conds[path] = map[int]string{}
+		}
+		// What is asked for this run replaces what was saved for the line.
+		conds[path][b.Line] = strings.TrimSpace(b.Condition)
+	}
+	spots := map[string][]debug.Spot{}
+	for path, lines := range breaks {
+		spots[path] = debug.Spots(lines, conds[path])
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var text tail
-	snap, err := debug.RunToStop(runCtx, rc, breaks, func(out string, _ bool) {
+	snap, err := debug.RunTo(runCtx, debug.Request{Config: rc, Test: in.Test != "", Breaks: spots}, func(out string, _ bool) {
 		for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
 			text.add(line)
 		}
@@ -1064,6 +1127,15 @@ func (s *Server) debugRun(ctx context.Context, in debugRunInput) (outcome[*debug
 		}
 		v.Ref = 0 // nothing here can open it
 		res.Locals = append(res.Locals, v)
+	}
+	res.Goroutines = snap.Goroutines
+	if len(res.Goroutines) > maxDebugLocals {
+		res.Goroutines = res.Goroutines[:maxDebugLocals]
+	}
+	for i := range res.Goroutines {
+		if r := []rune(res.Goroutines[i].Name); len(r) > maxDebugValue {
+			res.Goroutines[i].Name = string(r[:maxDebugValue]) + "…"
+		}
 	}
 	res.Output = text.String()
 	return outcome[*debugRunOutput]{Result: res, Failed: res.TimedOut || (!res.Stopped && res.ExitCode != 0)}, nil

@@ -717,12 +717,20 @@ Pudim debugs with Delve (`pudim tools install dlv`).
 - **Breakpoints:** click in the margin to the left of a line number in a
   Go file; a red dot appears. Click again to remove it. They are kept in
   `.pudim/local/breakpoints.json`, which Git ignores.
+- **A condition:** right-click a line's margin (or ⌥-click) and type a
+  Go expression in the words of that line, such as `i == 10` or
+  `err != nil`. The dot becomes a diamond and the program stops there
+  only when the expression is true. It cannot call functions; Delve
+  refuses that in a condition.
 - **Debug** (F5), next to Run, starts what Run would start, with the
   same configuration. Stop ends it, as does closing the window.
 - When the program stops, the line is highlighted and the **Debug** tab
   shows the call stack and the variables of the selected frame; click a
   variable with parts to open it, click a frame to look at its caller.
   The field under the variables evaluates a Go expression in that frame.
+- **Goroutines** are listed beside the call stack, the one that stopped
+  selected. Click another to see where it is: the stack, the variables
+  and the steps are then about that one.
 - Continue (F5), step over (F10), step into (F11), step out (⇧F11) and
   pause are in the Debug tab. The program's output goes to Output.
 
@@ -730,21 +738,28 @@ From the command line, one stop at a time:
 
 ```bash
 pudim debug ./cmd/server --break main.go:42 -- --port 8080
+pudim debug ./cmd/server --break main.go:42 --if 'len(items) > 100'
+pudim debug ./internal/cart --test '^TestTotal$' --break cart.go:30
 ```
 
-That prints the stack and the innermost frame's variables as JSON; the
-program's own output goes to stderr.
+That prints the stack, the innermost frame's variables and the
+goroutines as JSON; the program's own output goes to stderr. With
+`--test` the package's tests run under the debugger instead of its
+program.
 
 MCP clients get two tools, both under the `execute` permission:
 `debug_breakpoints` lists or sets the saved breakpoints, and
-`debug_run_to_breakpoint` runs to the first stop and returns the stack
-and the local variables. There is deliberately no tool to evaluate
+`debug_run_to_breakpoint` runs to the first stop and returns the stack,
+the local variables and the goroutines. Both take conditions, and the
+second takes `test` to debug a package's tests. There is deliberately no tool to evaluate
 expressions: Delve can call the program's functions from one, which
 would be arbitrary code execution.
 
 Known limitations: a breakpoint is a line number and does not move when
-lines are added above it; no debugging of tests, no attaching to a
-running process, no conditional breakpoints, no list of goroutines.
+lines are added above it; no attaching to a running process; no hit
+counts or log points; a condition that is not valid for a line is only
+discovered when the program gets there or, when it does not parse, when
+the debugger is started.
 
 ## Versioning
 

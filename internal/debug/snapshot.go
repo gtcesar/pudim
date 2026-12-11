@@ -21,6 +21,18 @@ type Snapshot struct {
 	Stack       []Frame                 `json:"stack,omitempty"`
 	// Locals are the variables of the innermost frame, one level deep.
 	Locals []Variable `json:"locals,omitempty"`
+	// Goroutines are all of the program's at the stop.
+	Goroutines []Goroutine `json:"goroutines,omitempty"`
+}
+
+// Request is what RunTo debugs.
+type Request struct {
+	Config runner.Config
+	// Test debugs the package's tests instead of its main function;
+	// Config.Args are then the test binary's flags.
+	Test bool
+	// Breaks is file to the lines to stop at.
+	Breaks map[string][]Spot
 }
 
 // RunToStop debugs cfg's package with the given breakpoints (file to
@@ -28,8 +40,25 @@ type Snapshot struct {
 // the program prints goes to onOutput. It is the one-shot form of a
 // debugging session, for the command line and for automation.
 func RunToStop(ctx context.Context, cfg runner.Config, breaks map[string][]int, onOutput func(text string, stderr bool)) (Snapshot, error) {
+	req := Request{Config: cfg, Breaks: map[string][]Spot{}}
+	for f, lines := range breaks {
+		for _, l := range lines {
+			req.Breaks[f] = append(req.Breaks[f], Spot{Line: l})
+		}
+	}
+	return RunTo(ctx, req, onOutput)
+}
+
+// RunTo is RunToStop with everything that can be asked: conditions on
+// the breakpoints, and a package's tests instead of its program.
+func RunTo(ctx context.Context, req Request, onOutput func(text string, stderr bool)) (Snapshot, error) {
+	breaks := req.Breaks
+	begin := Start
+	if req.Test {
+		begin = StartTest
+	}
 	stops := make(chan Event, 8)
-	s, err := Start(ctx, cfg, func(e Event) {
+	s, err := begin(ctx, req.Config, func(e Event) {
 		switch e.Kind {
 		case Output:
 			if onOutput != nil {
@@ -54,7 +83,7 @@ func RunToStop(ctx context.Context, cfg runner.Config, breaks map[string][]int, 
 	}
 	sort.Strings(files)
 	for _, f := range files {
-		bps, err := s.SetBreakpoints(ctx, f, breaks[f])
+		bps, err := s.SetSpots(ctx, f, breaks[f])
 		if err != nil {
 			return snap, err
 		}
@@ -79,8 +108,11 @@ func RunToStop(ctx context.Context, cfg runner.Config, breaks map[string][]int, 
 				return snap, err
 			}
 			if len(snap.Stack) > 0 {
-				snap.Locals, err = s.Locals(ctx, snap.Stack[0].ID)
+				if snap.Locals, err = s.Locals(ctx, snap.Stack[0].ID); err != nil {
+					return snap, err
+				}
 			}
+			snap.Goroutines, err = s.Goroutines(ctx)
 			return snap, err
 		case <-ctx.Done():
 			return snap, ctx.Err()

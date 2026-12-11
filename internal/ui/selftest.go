@@ -1168,7 +1168,7 @@ func selfTestDebug(w *window, say, fail func(string, ...any), then func()) {
 	data, _ := os.ReadFile(saved)
 	d := w.find(main)
 	say("debug: breakpoint set=%v saved=%v margin column=%v", g.has(main, at), strings.Contains(string(data), `"main.go"`), d != nil && d.breakColumn != nil)
-	g.startWith(runner.Config{Dir: w.root, Package: "."})
+	g.startWith(runner.Config{Dir: w.root, Package: "."}, false)
 	// main has no local variables: the list then holds one line saying so.
 	ready := func() bool { return g.paused && len(g.frames) > 0 && g.vars.RowAtIndex(0) != nil }
 	waitFor("debugger to stop at the breakpoint", 120000, ready, fail, func() {
@@ -1193,7 +1193,7 @@ func selfTestDebug(w *window, say, fail func(string, ...any), then func()) {
 					g.toggle(main, at)
 					_, err := os.Stat(saved)
 					say("debug: breakpoint removed=%v file gone=%v", !g.has(main, at), os.IsNotExist(err))
-					g.startWith(runner.Config{Dir: w.root, Package: "./cmd/sleeper"})
+					g.startWith(runner.Config{Dir: w.root, Package: "./cmd/sleeper"}, false)
 					waitFor("sleeper under the debugger", 120000, func() bool {
 						return g.session != nil && strings.Contains(w.run.outputText(), "started")
 					}, fail, func() {
@@ -1203,10 +1203,81 @@ func selfTestDebug(w *window, say, fail func(string, ...any), then func()) {
 							w.run.stop()
 							waitFor("debugger to stop", 30000, func() bool { return !w.run.running() }, fail, func() {
 								say("debug: stopped session=%v", g.session != nil)
-								then()
+								selfTestDebugMore(w, say, fail, then)
 							})
 						})
 					})
+				})
+			})
+		})
+	})
+}
+
+// selfTestDebugMore covers a breakpoint with a condition, debugging one
+// test of a package, and the list of goroutines.
+func selfTestDebugMore(w *window, say, fail func(string, ...any), then func()) {
+	g := w.dbg
+	dir := filepath.Join(w.root, "dbgloop")
+	os.MkdirAll(dir, 0o755)
+	file := filepath.Join(dir, "loop.go")
+	os.WriteFile(file, []byte("package dbgloop\n\nfunc square(n int) int {\n\tout := n * n\n\treturn out\n}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "loop_test.go"), []byte("package dbgloop\n\nimport \"testing\"\n\nfunc TestSquares(t *testing.T) {\n\thold := make(chan struct{})\n\tgo func() { <-hold }()\n\tfor i := 0; i < 10; i++ {\n\t\tsquare(i)\n\t}\n\tclose(hold)\n}\n\nfunc TestNever(t *testing.T) { square(99) }\n"), 0o644)
+	conds := product.ProjectPath(w.root, "local", "breakpoint-conditions.json")
+	g.setCondition(file, 5, "n == 6")
+	data, _ := os.ReadFile(conds)
+	say("debug: a condition sets its breakpoint=%v saved=%v", g.has(file, 5), strings.Contains(string(data), "n == 6"))
+	g.startTest(dir, "TestSquares")
+	local := func(name string) string {
+		for _, r := range g.rows {
+			if r.v.Name == name {
+				return r.v.Value
+			}
+		}
+		return ""
+	}
+	waitFor("the test to stop at the condition", 120000, func() bool { return g.paused && len(g.frames) > 0 && len(g.rows) > 0 && len(g.goroutines) > 0 }, fail, func() {
+		inTest, waiting, current := false, -1, 0
+		for _, f := range g.frames {
+			inTest = inTest || strings.HasSuffix(f.Function, "TestSquares")
+		}
+		for i, r := range g.goroutines {
+			if r.Current {
+				current++
+			}
+			if strings.Contains(r.Name, "TestSquares.func1") {
+				waiting = i
+			}
+		}
+		say("debug: one test under the debugger, stopped by the condition: n=%s out=%s in the test=%v goroutines listed=%v current=%d selected=%v",
+			local("n"), local("out"), inTest, g.routines.RowAtIndex(len(g.goroutines)-1) != nil, current, g.routines.SelectedRow() != nil)
+		if waiting < 0 {
+			fail("debug: the goroutine the test started is not listed")
+			then()
+			return
+		}
+		g.frames = nil
+		g.showGoroutine(waiting)
+		waitFor("the other goroutine's stack", 30000, func() bool { return len(g.frames) > 0 }, fail, func() {
+			other := false
+			for _, f := range g.frames {
+				other = other || strings.HasSuffix(f.Function, "TestSquares.func1")
+			}
+			say("debug: choosing a goroutine shows its stack=%v", other)
+			// Without the condition the line stops every time: the next
+			// stop is the next turn of the loop.
+			g.setCondition(file, 5, "")
+			_, err := os.Stat(conds)
+			g.frames, g.rows = nil, nil
+			g.resume()
+			waitFor("the next stop", 60000, func() bool { return g.paused && len(g.frames) > 0 && len(g.rows) > 0 }, fail, func() {
+				say("debug: condition removed, file gone=%v, next stop n=%s", os.IsNotExist(err), local("n"))
+				g.toggle(file, 5)
+				g.resume()
+				waitFor("the test to end", 60000, func() bool { return !w.run.running() }, fail, func() {
+					out := w.run.outputText()
+					say("debug: the test ran to its end pass=%v only that test=%v goroutines cleared=%v", strings.Contains(out, "PASS"), !strings.Contains(out, "TestNever"), g.routines.RowAtIndex(0) == nil)
+					os.RemoveAll(dir)
+					then()
 				})
 			})
 		})

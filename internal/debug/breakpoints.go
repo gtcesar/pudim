@@ -97,3 +97,84 @@ func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// Conditions are kept beside the breakpoints, in a file of their own so
+// that the breakpoints file stays what older versions read: file to
+// line to the Go expression that has to be true for the stop.
+
+func conditionsPath(root string) string {
+	return product.ProjectPath(root, "local", "breakpoint-conditions.json")
+}
+
+// LoadConditions reads the saved conditions. One for a line that has no
+// breakpoint is kept and does nothing.
+func LoadConditions(root string) map[string]map[int]string {
+	out := map[string]map[int]string{}
+	data, err := os.ReadFile(conditionsPath(root))
+	if err != nil {
+		return out
+	}
+	var saved map[string]map[int]string
+	if json.Unmarshal(data, &saved) != nil {
+		return out
+	}
+	for file, lines := range saved {
+		if !filepath.IsLocal(filepath.FromSlash(file)) {
+			continue
+		}
+		for line, cond := range lines {
+			if line >= 1 && cond != "" {
+				if out[file] == nil {
+					out[file] = map[int]string{}
+				}
+				out[file][line] = cond
+			}
+		}
+	}
+	return out
+}
+
+// SaveConditions writes the conditions of the lines that have a
+// breakpoint in breaks, and forgets the others.
+func SaveConditions(root string, breaks map[string][]int, conds map[string]map[int]string) error {
+	saved := map[string]map[int]string{}
+	for file, lines := range breaks {
+		for _, l := range lines {
+			if c := conds[file][l]; c != "" {
+				if saved[file] == nil {
+					saved[file] = map[int]string{}
+				}
+				saved[file][l] = c
+			}
+		}
+	}
+	path := conditionsPath(root)
+	if len(saved) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if ignore := filepath.Join(filepath.Dir(path), ".gitignore"); !exists(ignore) {
+		if err := os.WriteFile(ignore, []byte("*\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+// Spots joins lines and their conditions into what a session is given.
+func Spots(lines []int, conds map[int]string) []Spot {
+	out := make([]Spot, len(lines))
+	for i, l := range lines {
+		out[i] = Spot{Line: l, Condition: conds[l]}
+	}
+	return out
+}

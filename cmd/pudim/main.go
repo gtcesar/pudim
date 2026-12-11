@@ -40,7 +40,7 @@ Usage:
   {cmd} run -c <name> [-- args] run a saved configuration; extra args are appended
   {cmd} run --list             list saved run configurations (JSON, no env values)
   {cmd} build [pkg]            check that a package compiles
-  {cmd} debug [pkg] --break <file:line>... [-- args]
+  {cmd} debug [pkg] [--test <regexp>] --break <file:line> [--if <condition>]... [-- args]
                                  run under dlv to the first stop; print stack and variables (JSON)
   {cmd} test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   {cmd} search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive

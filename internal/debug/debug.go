@@ -72,6 +72,23 @@ type Breakpoint struct {
 	Message  string `json:"message,omitempty"`
 }
 
+// Spot is a line to stop at. With a Condition, a Go expression in the
+// words of the line's own scope ("i == 10", "err != nil"), the program
+// stops there only when it is true.
+type Spot struct {
+	Line      int    `json:"line"`
+	Condition string `json:"condition,omitempty"`
+}
+
+// Goroutine is one of the program's goroutines while it is stopped.
+type Goroutine struct {
+	ID int `json:"id"`
+	// Name is Delve's line for it: where it is and what it waits for.
+	Name string `json:"name"`
+	// Current is the one whose stack Stack answers with.
+	Current bool `json:"current,omitempty"`
+}
+
 // Frame is one level of the call stack, innermost first.
 type Frame struct {
 	ID       int    `json:"id"`
@@ -127,6 +144,17 @@ type message struct {
 // its first instruction. Set breakpoints, then call Run. A build failure
 // is returned as an error carrying the compiler's output.
 func Start(ctx context.Context, cfg runner.Config, onEvent func(Event)) (*Session, error) {
+	return start(ctx, cfg, "debug", onEvent)
+}
+
+// StartTest does the same for the tests of cfg's package: the test
+// binary is what runs, and cfg.Args are its flags ("-test.run",
+// "^TestName$"), which is how one test is chosen.
+func StartTest(ctx context.Context, cfg runner.Config, onEvent func(Event)) (*Session, error) {
+	return start(ctx, cfg, "test", onEvent)
+}
+
+func start(ctx context.Context, cfg runner.Config, mode string, onEvent func(Event)) (*Session, error) {
 	dlv, err := toolchain.Find(ctx, "dlv")
 	if err != nil {
 		return nil, ErrNoDelve
@@ -210,7 +238,7 @@ func Start(ctx context.Context, cfg runner.Config, onEvent func(Event)) (*Sessio
 	// the request is sent without waiting and its failure, a build error,
 	// is watched for alongside the "initialized" event.
 	launched, ready := s.send("launch", map[string]any{
-		"mode": "debug", "program": pkg, "args": cfg.Args, "env": env, "cwd": cwd,
+		"mode": mode, "program": pkg, "args": cfg.Args, "env": env, "cwd": cwd,
 		"output": filepath.Join(tmp, "debug.bin"), "stopOnEntry": false,
 		// Have dlv send what the program prints as events; left alone,
 		// the program would write to dlv's own output.
@@ -423,13 +451,29 @@ func (s *Session) deliver() {
 // SetBreakpoints makes lines the complete set of breakpoints in file,
 // replacing any set before; an empty list clears the file.
 func (s *Session) SetBreakpoints(ctx context.Context, file string, lines []int) ([]Breakpoint, error) {
+	spots := make([]Spot, len(lines))
+	for i, l := range lines {
+		spots[i] = Spot{Line: l}
+	}
+	return s.SetSpots(ctx, file, spots)
+}
+
+// SetSpots is SetBreakpoints for lines that may carry a condition. A
+// condition Delve cannot read comes back as a breakpoint that is not
+// verified, with Delve's reason.
+func (s *Session) SetSpots(ctx context.Context, file string, spots []Spot) ([]Breakpoint, error) {
 	file, err := filepath.Abs(file)
 	if err != nil {
 		return nil, err
 	}
-	bps := make([]map[string]int, len(lines))
-	for i, l := range lines {
-		bps[i] = map[string]int{"line": l}
+	lines := make([]int, len(spots))
+	bps := make([]map[string]any, len(spots))
+	for i, sp := range spots {
+		lines[i] = sp.Line
+		bps[i] = map[string]any{"line": sp.Line}
+		if sp.Condition != "" {
+			bps[i]["condition"] = sp.Condition
+		}
 	}
 	var res struct {
 		Breakpoints []Breakpoint `json:"breakpoints"`
@@ -459,6 +503,35 @@ func (s *Session) threadArg() map[string]any {
 		t = 1
 	}
 	return map[string]any{"threadId": t}
+}
+
+// Goroutines lists the program's goroutines. It answers while the
+// program is stopped.
+func (s *Session) Goroutines(ctx context.Context) ([]Goroutine, error) {
+	var res struct {
+		Threads []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"threads"`
+	}
+	if err := s.call(ctx, "threads", nil, &res); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	current := s.thread
+	s.mu.Unlock()
+	out := make([]Goroutine, len(res.Threads))
+	for i, t := range res.Threads {
+		out[i] = Goroutine{ID: t.ID, Name: t.Name, Current: t.ID == current}
+	}
+	return out, nil
+}
+
+// Select makes a goroutine the one Stack, and the steps, are about.
+func (s *Session) Select(id int) {
+	s.mu.Lock()
+	s.thread = id
+	s.mu.Unlock()
 }
 
 // Continue resumes until the next breakpoint or the end.

@@ -33,6 +33,8 @@ type debugPanel struct {
 
 	// breaks maps an absolute file path to its 1-based lines.
 	breaks map[string][]int
+	// conds are the conditions some of those lines have.
+	conds map[string]map[int]string
 
 	session *debug.Session
 	// sessionDone is closed when the session is over, for the run panel.
@@ -50,13 +52,16 @@ type debugPanel struct {
 	pauseBtn *gtk.Button
 	state    *gtk.Label
 	stack    *gtk.ListBox
+	routines *gtk.ListBox
 	vars     *gtk.ListBox
 	expr     *gtk.Entry
 	result   *gtk.Label
 
 	frames []debug.Frame
 	frame  int
-	rows   []varRow
+	// goroutines are the program's at the last stop.
+	goroutines []debug.Goroutine
+	rows       []varRow
 }
 
 // varRow is one line of the variables list; children of an expanded
@@ -68,9 +73,12 @@ type varRow struct {
 }
 
 func newDebugPanel(w *window) *debugPanel {
-	g := &debugPanel{w: w, breaks: map[string][]int{}}
+	g := &debugPanel{w: w, breaks: map[string][]int{}, conds: map[string]map[int]string{}}
 	for rel, lines := range debug.LoadBreakpoints(w.root) {
 		g.breaks[filepath.Join(w.root, filepath.FromSlash(rel))] = lines
+	}
+	for rel, lines := range debug.LoadConditions(w.root) {
+		g.conds[filepath.Join(w.root, filepath.FromSlash(rel))] = lines
 	}
 
 	g.debugBtn = textButton("debug-bug", "", "Debug", "Debug the program: run it under Delve (F5)", g.start)
@@ -92,7 +100,7 @@ func newDebugPanel(w *window) *debugPanel {
 	g.pauseBtn = iconButton("debug-pause", "Pause the running program", g.pause)
 	g.pauseBtn.SetSensitive(false)
 	bar.Append(g.pauseBtn)
-	g.state = gtk.NewLabel("Not debugging. Click beside a line number to set a breakpoint, then press Debug.")
+	g.state = gtk.NewLabel("Not debugging. Click beside a line number to set a breakpoint (right-click for a condition), then press Debug.")
 	g.state.SetXAlign(0)
 	g.state.SetHExpand(true)
 	g.state.SetEllipsize(pango.EllipsizeEnd)
@@ -104,6 +112,10 @@ func newDebugPanel(w *window) *debugPanel {
 	g.stack.AddCSSClass("pudim-list")
 	g.stack.SetSelectionMode(gtk.SelectionSingle)
 	g.stack.ConnectRowActivated(func(row *gtk.ListBoxRow) { g.showFrame(row.Index(), true) })
+	g.routines = gtk.NewListBox()
+	g.routines.AddCSSClass("pudim-list")
+	g.routines.SetSelectionMode(gtk.SelectionSingle)
+	g.routines.ConnectRowActivated(func(row *gtk.ListBoxRow) { g.showGoroutine(row.Index()) })
 	g.vars = gtk.NewListBox()
 	g.vars.AddCSSClass("pudim-list")
 	g.vars.SetSelectionMode(gtk.SelectionNone)
@@ -146,9 +158,14 @@ func newDebugPanel(w *window) *debugPanel {
 
 	split := gtk.NewPaned(gtk.OrientationHorizontal)
 	split.SetWideHandle(true)
-	split.SetStartChild(column("Call stack", g.stack))
+	left := gtk.NewPaned(gtk.OrientationHorizontal)
+	left.SetWideHandle(true)
+	left.SetStartChild(column("Goroutines", g.routines))
+	left.SetEndChild(column("Call stack", g.stack))
+	left.SetPosition(260)
+	split.SetStartChild(left)
 	split.SetEndChild(right)
-	split.SetPosition(340)
+	split.SetPosition(600)
 	split.SetVExpand(true)
 
 	g.widget = gtk.NewBox(gtk.OrientationVertical, 0)
@@ -162,7 +179,9 @@ func newDebugPanel(w *window) *debugPanel {
 
 const (
 	breakMarkup = `<span foreground="#e5484d">●</span>`
-	stopMarkup  = `<span foreground="#FFCC00">➤</span>`
+	// A breakpoint with a condition: it does not stop every time.
+	condMarkup = `<span foreground="#e5484d">◆</span>`
+	stopMarkup = `<span foreground="#FFCC00">➤</span>`
 )
 
 // enableBreakpoints gives a Go document the margin column where
@@ -177,7 +196,7 @@ func (d *document) enableBreakpoints(w *window) {
 	}
 	d.breakColumn = r
 	r.SetSizeRequest(16, -1)
-	r.SetTooltipText("Click to set or remove a breakpoint")
+	r.SetTooltipText("Click to set or remove a breakpoint. Right-click, or ⌥-click, to stop only when a condition is true")
 	r.ConnectQueryData(func(_ *coreglib.Object, line uint) {
 		g := w.dbg
 		n := int(line) + 1
@@ -186,6 +205,8 @@ func (d *document) enableBreakpoints(w *window) {
 			r.SetMarkup("")
 		case g.stopFile == d.path && g.stopLine == n:
 			r.SetMarkup(stopMarkup)
+		case g.has(d.path, n) && g.conds[d.path][n] != "":
+			r.SetMarkup(condMarkup)
 		case g.has(d.path, n):
 			r.SetMarkup(breakMarkup)
 		default:
@@ -193,7 +214,11 @@ func (d *document) enableBreakpoints(w *window) {
 		}
 	})
 	r.ConnectQueryActivatable(func(*gtk.TextIter, *gdk.Rectangle) bool { return true })
-	r.ConnectActivate(func(iter *gtk.TextIter, _ *gdk.Rectangle, _ uint, _ gdk.ModifierType, _ int) {
+	r.ConnectActivate(func(iter *gtk.TextIter, _ *gdk.Rectangle, button uint, state gdk.ModifierType, _ int) {
+		if button == gdk.BUTTON_SECONDARY || state&gdk.AltMask != 0 {
+			w.dbg.askCondition(d.path, iter.Line()+1)
+			return
+		}
 		w.dbg.toggle(d.path, iter.Line()+1)
 	})
 	// Before the line numbers: the leftmost thing in the margin.
@@ -219,26 +244,105 @@ func (g *debugPanel) toggle(path string, line int) {
 	if len(g.breaks[path]) == 0 {
 		delete(g.breaks, path)
 	}
+	if !g.has(path, line) {
+		// The condition goes with its breakpoint.
+		delete(g.conds[path], line)
+	}
+	g.changed(path)
+}
+
+// setCondition gives a line a condition, setting the breakpoint if it
+// is not there; an empty one makes it stop every time again.
+func (g *debugPanel) setCondition(path string, line int, cond string) {
+	if !g.has(path, line) {
+		g.breaks[path] = debug.Toggle(g.breaks[path], line)
+	}
+	if cond = strings.TrimSpace(cond); cond == "" {
+		delete(g.conds[path], line)
+	} else {
+		if g.conds[path] == nil {
+			g.conds[path] = map[int]string{}
+		}
+		g.conds[path][line] = cond
+	}
+	g.changed(path)
+}
+
+// askCondition asks when a line should stop the program.
+func (g *debugPanel) askCondition(path string, line int) {
+	win := &g.w.win.Window
+	ask := func() {
+		prompt(win, fmt.Sprintf("Stop at line %d only when this Go expression is true", line), g.conds[path][line], "Set",
+			func(text string) { g.setCondition(path, line, text) })
+	}
+	if old := g.conds[path][line]; old != "" {
+		choose(win, fmt.Sprintf("Line %d stops only when: %s", line, old), "", []string{"Cancel", "Always stop", "Change…"}, func(choice int) {
+			switch choice {
+			case 1:
+				g.setCondition(path, line, "")
+			case 2:
+				ask()
+			}
+		})
+		return
+	}
+	ask()
+}
+
+// changed repaints a file's margin, saves the breakpoints and tells a
+// running session about that file's.
+func (g *debugPanel) changed(path string) {
 	g.redraw(path)
 	saved := map[string][]int{}
+	conds := map[string]map[int]string{}
 	for file, lines := range g.breaks {
 		// Files outside the project, such as a dependency's, are kept
 		// for this session only.
 		if rel, err := filepath.Rel(g.w.root, file); err == nil && filepath.IsLocal(rel) {
 			saved[filepath.ToSlash(rel)] = lines
+			conds[filepath.ToSlash(rel)] = g.conds[file]
 		}
 	}
-	if err := debug.SaveBreakpoints(g.w.root, saved); err != nil {
+	err := debug.SaveBreakpoints(g.w.root, saved)
+	if err == nil {
+		err = debug.SaveConditions(g.w.root, saved, conds)
+	}
+	if err != nil {
 		g.w.run.setNotice("Breakpoints not saved: " + err.Error())
 	}
 	if s := g.session; s != nil {
-		lines := append([]int{}, g.breaks[path]...)
+		spots := debug.Spots(g.breaks[path], g.conds[path])
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			s.SetBreakpoints(ctx, path, lines)
+			set, err := s.SetSpots(ctx, path, spots)
+			glib.IdleAdd(func() {
+				if err != nil {
+					return
+				}
+				for _, line := range refusals(path, spots, set) {
+					g.w.run.appendLine(line, "info")
+				}
+			})
 		}()
 	}
+}
+
+// refusals says, in words, which of a file's breakpoints the debugger
+// did not take.
+func refusals(file string, spots []debug.Spot, set []debug.Breakpoint) []string {
+	var out []string
+	for i, b := range set {
+		if b.Verified {
+			continue
+		}
+		why := "no statement on that line"
+		if i < len(spots) && spots[i].Condition != "" && b.Message != "" {
+			why = "its condition (" + spots[i].Condition + ") is not understood: " + b.Message
+		}
+		out = append(out, fmt.Sprintf("Breakpoint ignored at %s:%d: %s", filepath.Base(file), b.Line, why))
+	}
+	return out
 }
 
 // redraw repaints the margin of a file if it is open.
@@ -273,12 +377,27 @@ func (g *debugPanel) start() {
 			return
 		}
 	}
-	g.startWith(cfg)
+	g.startWith(cfg, false)
+}
+
+// startTest debugs one test of a package: dir is the package's folder
+// and name the test function.
+func (g *debugPanel) startTest(dir, name string) {
+	if g.session != nil || g.w.run.running() {
+		g.w.run.setNotice("Stop what is running before debugging a test")
+		return
+	}
+	for _, d := range g.w.docs {
+		if d.buf.Modified() && !g.w.save(d) {
+			return
+		}
+	}
+	g.startWith(runner.Config{Dir: dir, Package: ".", Args: []string{"-test.run", "^" + name + "$", "-test.v"}}, true)
 }
 
 // startWith debugs cfg. It takes the run panel's place as the thing
 // running, so Stop and quitting the IDE end it the same way.
-func (g *debugPanel) startWith(cfg runner.Config) {
+func (g *debugPanel) startWith(cfg runner.Config, test bool) {
 	p := g.w.run
 	if p.running() {
 		return
@@ -300,12 +419,16 @@ func (g *debugPanel) startWith(cfg runner.Config) {
 	p.setRunning(true)
 	g.debugBtn.SetSensitive(false)
 
-	breaks := map[string][]int{}
+	breaks := map[string][]debug.Spot{}
 	for file, lines := range g.breaks {
-		breaks[file] = append([]int{}, lines...)
+		breaks[file] = debug.Spots(lines, g.conds[file])
+	}
+	begin := debug.Start
+	if test {
+		begin = debug.StartTest
 	}
 	go func() {
-		s, err := debug.Start(ctx, cfg, func(e debug.Event) {
+		s, err := begin(ctx, cfg, func(e debug.Event) {
 			glib.IdleAdd(func() { g.onEvent(gen, e) })
 		})
 		if err != nil {
@@ -327,16 +450,12 @@ func (g *debugPanel) startWith(cfg runner.Config) {
 			g.setPaused(false, "Running")
 		})
 		var refused []string
-		for file, lines := range breaks {
+		for file, spots := range breaks {
 			var set []debug.Breakpoint
-			if set, err = s.SetBreakpoints(ctx, file, lines); err != nil {
+			if set, err = s.SetSpots(ctx, file, spots); err != nil {
 				break
 			}
-			for _, b := range set {
-				if !b.Verified {
-					refused = append(refused, fmt.Sprintf("Breakpoint ignored at %s:%d: no statement on that line", filepath.Base(file), b.Line))
-				}
-			}
+			refused = append(refused, refusals(file, spots, set)...)
 		}
 		glib.IdleAdd(func() {
 			for _, line := range refused {
@@ -450,6 +569,9 @@ func (g *debugPanel) setPaused(paused bool, text string) {
 	g.expr.SetSensitive(paused)
 	if !paused {
 		g.markStop("", 0)
+		// The goroutines of a running program are not these any more.
+		g.goroutines = nil
+		g.routines.RemoveAll()
 	}
 }
 
@@ -515,6 +637,8 @@ func (g *debugPanel) loadStack() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		frames, err := s.Stack(ctx)
+		// Without the goroutines the stack is still worth showing.
+		routines, _ := s.Goroutines(ctx)
 		glib.IdleAdd(func() {
 			if gen != g.gen || g.session != s || !g.paused {
 				return
@@ -523,6 +647,7 @@ func (g *debugPanel) loadStack() {
 				g.state.SetText("Paused; the call stack could not be read: " + err.Error())
 				return
 			}
+			g.showGoroutines(routines)
 			g.frames = frames
 			g.stack.RemoveAll()
 			for _, f := range frames {
@@ -549,6 +674,37 @@ func (g *debugPanel) loadStack() {
 			}
 		})
 	}()
+}
+
+// showGoroutines lists the program's goroutines, the one the stack is
+// of selected.
+func (g *debugPanel) showGoroutines(list []debug.Goroutine) {
+	g.goroutines = list
+	g.routines.RemoveAll()
+	for i, r := range list {
+		label := gtk.NewLabel(fmt.Sprintf("%d  %s", r.ID, r.Name))
+		label.SetXAlign(0)
+		label.SetEllipsize(pango.EllipsizeEnd)
+		label.SetMarginStart(8)
+		label.SetMarginEnd(8)
+		label.SetMarginTop(2)
+		label.SetMarginBottom(2)
+		label.SetTooltipText(r.Name)
+		g.routines.Append(label)
+		if r.Current {
+			g.routines.SelectRow(g.routines.RowAtIndex(i))
+		}
+	}
+}
+
+// showGoroutine makes a goroutine the one the stack, the variables and
+// the steps are about.
+func (g *debugPanel) showGoroutine(i int) {
+	if i < 0 || i >= len(g.goroutines) || g.session == nil || !g.paused {
+		return
+	}
+	g.session.Select(g.goroutines[i].ID)
+	g.loadStack()
 }
 
 // showFrame selects a frame: its line in the editor and its variables.
