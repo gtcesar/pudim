@@ -57,8 +57,8 @@ notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 .goforge-td-name { font-weight: 700; }
 
 .goforge-splash { background-color: #000A66; }
-.goforge-splash-bar, .goforge-splash-bar trough { min-height: 3px; border: none; border-radius: 0; background: alpha(white, 0.10); }
-.goforge-splash-bar progress { min-height: 3px; border: none; border-radius: 0; background: #FFCC00; }
+progressbar.goforge-splash-bar > trough { min-height: 3px; border: none; border-radius: 2px; background-color: alpha(white, 0.16); }
+progressbar.goforge-splash-bar > trough > progress { min-height: 3px; border: none; border-radius: 2px; background-color: #FFCC00; background-image: none; }
 
 .goforge-tools { padding: 10px; }
 .goforge-section { font-weight: 700; margin-top: 8px; }

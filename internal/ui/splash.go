@@ -29,14 +29,15 @@ var Version = "dev"
 // is not dense is under the 300 pixels the manual asks for.
 const splashArt = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="900" viewBox="0 0 800 450">
   <rect width="800" height="450" fill="#000A66"/>
-  <path d="M 612 70 H 800 V 450 H 634 V 176 Q 634 165 629 155 L 596 92 Q 585 70 612 70 Z" fill="#FFCC00"/>
-  <image x="610" y="196" width="150" height="198" xlink:href="data:image/svg+xml;base64,%s"/>
+  <path d="M 566 0 H 800 V 450 H 634 V 156 Q 634 138 626 121 Z" fill="#FFCC00"/>
+  <ellipse cx="717" cy="384" rx="56" ry="5" fill="#000A66" fill-opacity="0.16"/>
+  <image x="645" y="206" width="144" height="190" xlink:href="data:image/svg+xml;base64,%s"/>
   <image x="64" y="128" width="76" height="76" xlink:href="data:image/png;base64,%s"/>
   <g font-family="'Exo 2', 'Helvetica Neue', sans-serif">
     <text x="158" y="178" font-size="54" font-weight="800" fill="#FFFFFF">GoForge</text>
     <text x="160" y="206" font-size="16" font-weight="500" fill="#FFCC00">Fast. Native. Built for Go.</text>
-    <text x="66" y="296" font-size="12" fill="#FFFFFF" fill-opacity="0.72">Initializing workspace…</text>
-    <text x="66" y="318" font-size="11" fill="#FFFFFF" fill-opacity="0.45">%s</text>
+    <text x="66" y="292" font-size="12" fill="#FFFFFF" fill-opacity="0.75">Initializing workspace…</text>
+    <text x="66" y="326" font-size="11" fill="#FFFFFF" fill-opacity="0.5">Workspace: %s</text>
     <text x="206" y="404" font-size="11" fill="#FFFFFF" fill-opacity="0.6">Open source · MIT License · Powered by TIBRAS</text>
     <text x="66" y="52" font-size="11" fill="#FFFFFF" fill-opacity="0.45">v%s</text>
   </g>
@@ -57,8 +58,13 @@ func showSplash(app *gtk.Application, root string) *gtk.ApplicationWindow {
 		data, _ := brandFiles.ReadFile("brand/" + name)
 		return base64.StdEncoding.EncodeToString(data)
 	}
+	// A long folder name must not run into the gold block.
+	name := []rune(filepath.Base(root))
+	if len(name) > 40 {
+		name = append(name[:39], '…')
+	}
 	art := fmt.Sprintf(splashArt, embed("gopher.svg"), embed("tibras-symbol.png"),
-		html.EscapeString(filepath.Base(root)), html.EscapeString(Version), embed("tibras-negative.png"))
+		html.EscapeString(string(name)), html.EscapeString(Version), embed("tibras-negative.png"))
 	overlay := gtk.NewOverlay()
 	if t, err := gdk.NewTextureFromBytes(glib.NewBytesWithGo([]byte(art))); err == nil {
 		pic := gtk.NewPictureForPaintable(t)
@@ -66,11 +72,15 @@ func showSplash(app *gtk.Application, root string) *gtk.ApplicationWindow {
 		pic.SetCanShrink(true)
 		overlay.SetChild(pic)
 	}
-	// A thin gold line that moves while the window behind is built: how
-	// long that takes is not known, so it pulses instead of filling.
+	// A thin gold line on a visible track, under the status text. How
+	// long the window takes is not known, so it pulses instead of filling.
 	bar := gtk.NewProgressBar()
 	bar.AddCSSClass("goforge-splash-bar")
-	bar.SetVAlign(gtk.AlignEnd)
+	bar.SetHAlign(gtk.AlignStart)
+	bar.SetVAlign(gtk.AlignStart)
+	bar.SetMarginStart(66)
+	bar.SetMarginTop(302)
+	bar.SetSizeRequest(300, -1)
 	bar.SetPulseStep(0.08)
 	overlay.AddOverlay(bar)
 	gone := false
