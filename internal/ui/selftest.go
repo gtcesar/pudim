@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"github.com/gtcesar/pudim/assets"
+	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/debug"
 	"github.com/gtcesar/pudim/internal/git"
 	"github.com/gtcesar/pudim/internal/gotest"
@@ -15,6 +17,8 @@ import (
 	"github.com/gtcesar/pudim/internal/session"
 	"github.com/gtcesar/pudim/internal/settings"
 	"github.com/gtcesar/pudim/internal/toolchain"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,7 +126,7 @@ func selfTest(w *window) {
 										selfTestRefactor(w, say, fail, func() {
 											selfTestEnv(w, say, fail, func() {
 												selfTestTests(w, say, fail, func() {
-													selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+													selfTestRunConfig(w, say, fail, func() { selfTestAPI(w, say, fail, func() { selfTestRun(w, say, fail) }) })
 												})
 											})
 										})
@@ -1362,3 +1366,191 @@ func selfTestVTerm(w *window, t *vtermPanel, say, fail func(string, ...any), the
 		})
 	})
 }
+
+// selfTestAPI drives the API client against a server of its own: the
+// tree, a request tab, sending, the response views, saving, variables
+// and a secret.
+func selfTestAPI(w *window, say, fail func(string, ...any), then func()) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fail("api: cannot listen: %v", err)
+		then()
+		return
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/xml":
+			rw.Header().Set("Content-Type", "application/xml")
+			fmt.Fprint(rw, "<r><a>1</a></r>")
+		case "/png":
+			rw.Header().Set("Content-Type", "image/png")
+			rw.Write(brandPNG())
+		case "/gone":
+			http.Error(rw, "nothing here", http.StatusNotFound)
+		default:
+			rw.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(rw, `{"method":%q,"page":%q,"auth":%q,"trace":%q,"items":["needle","hay","needle"]}`,
+				r.Method, r.URL.Query().Get("page"), r.Header.Get("Authorization"), r.Header.Get("X-Trace"))
+		}
+	})}
+	go server.Serve(listener)
+	done := func() {
+		server.Close()
+		closeModals()
+		w.sidebar.SetVisibleChildName("files")
+		then()
+	}
+	base := "http://" + listener.Addr().String()
+
+	a := w.api
+	say("api: built before the page was opened=%v", a.built)
+	w.sidebar.SetVisibleChildName("api")
+	say("api: page built=%v centre=%s rail=%v", a.built, w.centre.VisibleChildName(), w.rail["api"].Active())
+
+	store := a.store
+	store.CreateCollection(apiclient.Collection{Name: "demo", Auth: &apiclient.Auth{Type: apiclient.AuthBearer, Token: "{{token}}"}})
+	store.SaveRequest("demo/users/list", &apiclient.Request{Method: "GET", URL: "{{base}}/users"})
+	store.SaveRequest("demo/ping", &apiclient.Request{Method: "GET", URL: "{{base}}/ping"})
+	store.SaveEnvironment(apiclient.Environment{Name: "local", Variables: map[string]string{"base": base}})
+	store.SaveEnvironment(apiclient.Environment{Name: "prod", Protected: true, Variables: map[string]string{"base": base}})
+	store.SetSecret("local", "token", "selftest-secret-token")
+	store.SetSecret("prod", "token", "selftest-prod-token")
+	a.reload()
+	kinds := ""
+	for _, r := range a.rows {
+		kinds += r.node.Kind[:1]
+	}
+	say("api: tree rows=%d kinds=%s environments=%v", len(a.rows), kinds, a.envNames)
+	a.activate(1) // the folder
+	folded := len(a.rows)
+	a.activate(1)
+	say("api: folding the folder rows=%d, unfolding=%d", folded, len(a.rows))
+
+	a.open("demo/users/list")
+	a.open("demo/users/list")
+	t := a.current()
+	if t == nil {
+		fail("api: the request did not open")
+		done()
+		return
+	}
+	say("api: tabs=%d after opening the request twice; title=%q url=%q auth page=%s", len(a.tabs), t.title.Text(),
+		t.url.Text(), t.authPages.VisibleChildName())
+	say("api: inherited auth says %q", t.authInherited.Text())
+
+	// Without an environment the variables are undefined: nothing leaves.
+	t.send()
+	say("api: no environment: %q in flight=%v", t.res.message.Text(), t.stop != nil)
+
+	for i, name := range a.envNames {
+		if name == "local" {
+			a.envDrop.SetSelected(uint(i + 1))
+		}
+	}
+	t.params.rows[0].name.SetText("page")
+	t.params.rows[0].value.SetText("3")
+	t.headers.rows[0].name.SetText("X-Trace")
+	t.headers.rows[0].value.SetText("abc")
+	say("api: environment=%q remembered=%q; after editing title=%q param rows=%d", a.env, store.State().Environment,
+		t.title.Text(), len(t.params.rows))
+	t.send()
+	say("api: sending: button=%q page=%s", t.sendBtn.Label(), t.res.pages.VisibleChildName())
+	waitFor("api response", 10000, func() bool { return t.res.res != nil }, fail, func() {
+		r := t.res
+		body := r.text()
+		say("api: status=%q kind=%s pretty=%v page=3:%v trace:%v bearer from the secret:%v button=%q",
+			r.status.Text(), r.kind, strings.Contains(body, "\n  \"method\": \"GET\""), strings.Contains(body, `"page": "3"`),
+			strings.Contains(body, `"trace": "abc"`), strings.Contains(body, "Bearer selftest-secret-token"), t.sendBtn.Label())
+		headers := r.headers.Buffer()
+		hs, he := headers.Bounds()
+		say("api: timing=%v headers show the content type=%v", r.timing.Text() != "",
+			strings.Contains(headers.Text(hs, he, false), "Content-Type: application/json"))
+		r.raw.SetActive(true)
+		say("api: raw is one line=%v", !strings.Contains(r.text(), "\n"))
+		r.raw.SetActive(false)
+		r.find.SetText("needle")
+		r.settings.SetSearchText("needle")
+		waitFor("api search", 5000, func() bool { return r.search.OccurrencesCount() >= 0 }, fail, func() {
+			r.findNext()
+			_, _, selected := r.buf.SelectionBounds()
+			say("api: search finds %d, next selects one=%v", r.search.OccurrencesCount(), selected)
+
+			history, _ := store.History(1)
+			leaked := false
+			for _, f := range []string{"api/collections/demo/collection.json", "api/environments/local.json", "local/api-history.jsonl"} {
+				data, _ := os.ReadFile(product.ProjectPath(w.root, filepath.FromSlash(f)))
+				leaked = leaked || strings.Contains(string(data), "selftest-secret-token")
+			}
+			say("api: history entries=%d status=%d; secret in a shared file or the history=%v", len(history),
+				append(history, apiclient.HistoryEntry{})[0].StatusCode, leaked)
+
+			// Save writes the edits to the request's file.
+			saved := t.save()
+			onDisk, _ := store.Request("demo/users/list")
+			say("api: save ok=%v title=%q file has the param=%v header=%v", saved, t.title.Text(),
+				onDisk != nil && len(onDisk.Params) == 1 && onDisk.Params[0].Name == "page",
+				onDisk != nil && len(onDisk.Headers) == 1)
+
+			// A body, then other kinds of response.
+			t.method.SetSelected(1) // POST
+			t.body.kind.SetSelected(1)
+			t.body.buf.SetText(`{"a":1,"b":[true]}`)
+			t.formatBody()
+			req := t.collect()
+			say("api: body page=%s formatted=%v collected=%s %s", t.body.pages.VisibleChildName(),
+				strings.Contains(t.bodyText(), "\n  \"a\": 1"), req.Method, req.Body.Type)
+			t.load(onDisk)
+
+			t.url.SetText("{{base}}/xml")
+			t.res.res = nil
+			t.send()
+			waitFor("api xml", 10000, func() bool { return t.res.res != nil }, fail, func() {
+				say("api: xml kind=%s laid out=%v", t.res.kind, strings.Contains(t.res.text(), "<r>\n  <a>1</a>\n</r>"))
+				t.url.SetText("{{base}}/png")
+				t.res.res = nil
+				t.send()
+				waitFor("api image", 10000, func() bool { return t.res.res != nil }, fail, func() {
+					say("api: image kind=%s shown as=%s", t.res.kind, t.res.bodies.VisibleChildName())
+					t.url.SetText("{{base}}/gone")
+					t.res.res = nil
+					t.send()
+					waitFor("api 404", 10000, func() bool { return t.res.res != nil }, fail, func() {
+						say("api: 404 status=%q marked as an error=%v", t.res.status.Text(), t.res.status.HasCSSClass("pudim-http-error"))
+
+						// A protected environment asks before a request
+						// that changes things; nothing leaves meanwhile.
+						for i, name := range a.envNames {
+							if name == "prod" {
+								a.envDrop.SetSelected(uint(i + 1))
+							}
+						}
+						t.method.SetSelected(4) // DELETE
+						t.url.SetText("{{base}}/users/1")
+						before, _ := store.History(0)
+						t.send()
+						asked := closeModals()
+						after, _ := store.History(0)
+						say("api: DELETE to a protected environment asked=%v sent=%v", asked == 1, len(after) != len(before))
+
+						// Rename moves the file and the open tab with it.
+						t.load(onDisk)
+						err := store.Move("demo/users/list", "demo/users/all")
+						t.setID("demo/users/all")
+						a.reload()
+						say("api: renamed err=%v tab=%q", err, t.title.Text())
+						a.closeTab(t)
+						say("api: tabs=%d page=%s after closing", len(a.tabs), a.pages.VisibleChildName())
+						w.openFile(filepath.Join(w.root, "main.go"))
+						say("api: opening a file brings the editor back: centre=%s sidebar=%s", w.centre.VisibleChildName(),
+							w.sidebar.VisibleChildName())
+						store.Delete("demo")
+						done()
+					})
+				})
+			})
+		})
+	})
+}
+
+// brandPNG is a real PNG to serve: the TIBRAS mark the IDE embeds.
+func brandPNG() []byte { return assets.Read("branding/tibras-negative.png") }

@@ -411,6 +411,12 @@ func TestSendFailures(t *testing.T) {
 		t.Errorf("sent with an undefined variable: %v", err)
 	}
 
+	// Also when the variable is the address itself, which then does
+	// not even parse.
+	if p, err := s.Prepare("shop/a", &Request{Method: "GET", URL: "{{host}}/x"}, sc); err != nil || len(p.Missing) != 1 {
+		t.Errorf("an undefined address: %+v %v", p, err)
+	}
+
 	// Timeout and cancellation.
 	p = prep(&Request{Method: "GET", URL: "{{base}}/slow", TimeoutSeconds: 1})
 	start := time.Now()

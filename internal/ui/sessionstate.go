@@ -11,7 +11,7 @@ import (
 )
 
 // sidebarPages are the page names a session may ask for.
-var sidebarPages = map[string]bool{"files": true, "search": true, "git": true, "outline": true, "modules": true}
+var sidebarPages = map[string]bool{"files": true, "search": true, "git": true, "outline": true, "modules": true, "api": true}
 
 // sessionState describes the window as it is now, for internal/session.
 func (w *window) sessionState() session.State {
@@ -22,6 +22,11 @@ func (w *window) sessionState() session.State {
 		SidebarWidth: w.sidePane.Position(),
 		EditorHeight: w.split.Position(),
 		ToolsHidden:  !w.tools.widget.Visible(),
+	}
+	// While the API client has the bottom panel folded, what to
+	// remember is where the user had it.
+	if w.splitBeforeAPI > 0 {
+		st.EditorHeight = w.splitBeforeAPI
 	}
 	if width := w.tools.widget.Width(); width > 0 {
 		st.ToolsWidth = width

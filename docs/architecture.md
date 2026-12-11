@@ -696,5 +696,17 @@ Decisions that are easy to undo by accident:
   the user's home.
 - **History holds no headers and no bodies.**
 
-Not done: the window, the MCP tools (with a network permission class of
-their own), tests and the runner, Go route discovery, import and export.
+In the window (`internal/ui/api*.go`) the client is a sidebar page and a
+child of the centre stack, next to the editor: the centre shows it while
+its sidebar page is up, and opening a file brings the editor back. It is
+not a kind of editor tab because the editor's notebook is a list of
+documents, and everything from saving to gopls assumes so. Save, close
+and find go to whichever of the two is in front (`window.apiFront`).
+Nothing is built until the page is first shown. A request is sent off
+the main thread and comes back through `glib.IdleAdd`; the window asks
+before sending anything but a read to a protected environment. A text
+body over 2 MB is shown in part, since a text view with more stops the
+window; Save still writes all of it.
+
+Not done: the MCP tools (with a network permission class of their own),
+tests and the runner, Go route discovery, import and export.

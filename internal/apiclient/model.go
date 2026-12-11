@@ -99,11 +99,17 @@ type Request struct {
 var Methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
 	http.MethodDelete, http.MethodHead, http.MethodOptions}
 
-// Validate reports what would stop the request from being saved or sent.
+// Validate reports what would stop the request from being sent.
 func (r *Request) Validate() error {
 	if strings.TrimSpace(r.URL) == "" {
 		return fmt.Errorf("apiclient: the request has no URL")
 	}
+	return r.validateShape()
+}
+
+// validateShape reports what would stop the request from being saved. A
+// request may be saved before it has a URL: that is how a new one starts.
+func (r *Request) validateShape() error {
 	method := strings.ToUpper(r.Method)
 	for _, m := range Methods {
 		if m == method {

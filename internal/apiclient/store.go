@@ -236,7 +236,7 @@ func (s *Store) SaveRequest(id string, r *Request) error {
 	if err := s.requireCollection(id); err != nil {
 		return err
 	}
-	if err := r.Validate(); err != nil {
+	if err := r.validateShape(); err != nil {
 		return err
 	}
 	out := *r

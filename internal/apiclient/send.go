@@ -74,6 +74,16 @@ func (s *Store) Prepare(id string, r *Request, sc *Scope) (*Prepared, error) {
 		return nil, fmt.Errorf("apiclient: the API key has no name")
 	}
 	target, err := requestURL(r, auth, sc, missing)
+	if err != nil && len(missing) > 0 {
+		// An address that does not parse because a variable in it is
+		// undefined: that is the thing to report, not the parse.
+		p := &Prepared{Method: strings.ToUpper(r.Method), URL: r.URL, DisplayURL: r.URL}
+		for name := range missing {
+			p.Missing = append(p.Missing, name)
+		}
+		sort.Strings(p.Missing)
+		return p, nil
+	}
 	if err != nil {
 		// The text may hold a secret that was just substituted.
 		return nil, fmt.Errorf("%s", sc.Redact(err.Error()))

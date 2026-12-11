@@ -74,8 +74,7 @@ breakpoint through the IDE, under permissions you set per project.
   `modules`, `project inspect`. Run `pudim` with no arguments for the list
 
 Not there yet: multiple cursors, merge and conflict handling, installers,
-and the window for the [API client](#api-client), which so far works from
-the command line. See
+and tests, a runner and imports for the [API client](#api-client). See
 [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Building (macOS)
@@ -123,8 +122,19 @@ that with `pudim mcp permissions`, or in the MCP tab of the window.
 
 Requests to HTTP APIs are kept with the project, one small JSON file per
 request under `.pudim/api/`, so they can be committed and reviewed like
-code. This first stage is the engine and the command line; the window
-and the MCP tools come next.
+code.
+
+**In the window**, the API page of the sidebar lists the collections,
+their folders and requests. A request opens in a tab: method, address,
+Send, and under them Params, Authorization, Headers and Body (JSON, XML,
+text, form, multipart or a file). The response shows the status, the
+time and the size; a JSON or XML body is laid out and coloured, with a
+Raw switch, search, copy and save to a file; an image is drawn; the
+headers have a tab of their own. The environment is chosen at the top,
+and the button next to it edits environments, variables and secrets.
+⌘Enter sends, ⌘S saves the request, ⌘F searches the response.
+
+**From the command line:**
 
 ```bash
 pudim api new collection shop
@@ -160,8 +170,11 @@ client certificate, skipping verification) and following redirects are
 set in `.pudim/api/settings.json`.
 
 Known limitations: no cookie jar between requests; a file to upload has
-to be inside the project; no OAuth 2.0, GraphQL, WebSocket, tests,
-runner or import from other tools yet.
+to be inside the project; cookies, the timeout and a request's notes are
+edited in its file, not in the window; the history has no page in the
+window yet (`pudim api history`); no OAuth 2.0, GraphQL, WebSocket,
+tests, runner or import from other tools yet; and the MCP server has no
+tools for it yet.
 
 ## Name
 

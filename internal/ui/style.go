@@ -68,6 +68,16 @@ progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 2
 	border: 1px solid alpha(@theme_fg_color, 0.13); border-radius: 8px; padding: 9px;
 }
 .pudim-value { font-family: monospace; font-size: 0.9em; }
+.pudim-api-bar { padding: 6px 10px; }
+.pudim-method { font-family: monospace; font-size: 0.8em; font-weight: 800; }
+.pudim-method-get, .pudim-method-head, .pudim-method-options { color: #2da44e; }
+.pudim-method-post { color: #d4a72c; }
+.pudim-method-put, .pudim-method-patch { color: #58a6ff; }
+.pudim-method-delete { color: #f47067; }
+.pudim-http { font-weight: 800; padding: 1px 8px; border-radius: 6px; }
+.pudim-http-ok { background-color: alpha(#2da44e, 0.22); }
+.pudim-http-redirect { background-color: alpha(#d4a72c, 0.25); }
+.pudim-http-error { background-color: alpha(#f47067, 0.28); }
 .pudim-welcome-title { font-size: 1.6em; font-weight: 800; }
 `
 

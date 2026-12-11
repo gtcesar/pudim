@@ -128,6 +128,7 @@ type window struct {
 	docs     []*document
 	run      *runPanel
 	modules  *modulesPanel
+	api      *apiPanel
 	search   *searchPanel
 	git      *gitPanel
 	refs     *refsPanel
@@ -164,6 +165,9 @@ type window struct {
 	// bottom panel; their positions are part of the session.
 	sidePane *gtk.Paned
 	split    *gtk.Paned
+	// splitBeforeAPI is where split was before the API client folded
+	// the bottom panel down; 0 when it did not.
+	splitBeforeAPI int
 	// restoring is set while a session is being reopened, so the partial
 	// state is not saved over the one being restored.
 	restoring bool
@@ -228,6 +232,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.outline = newOutlinePanel(w)
 	w.sidebar.AddTitled(w.outline.widget, "outline", "Outline")
 	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
+	w.api = newAPIPanel(w)
+	w.sidebar.AddTitled(w.api.widget, "api", "API")
 	w.sidebar.NotifyProperty("visible-child", func() {
 		w.showSidePage()
 		switch w.sidebar.VisibleChildName() {
@@ -237,7 +243,10 @@ func newWindow(app *gtk.Application, root string) *window {
 			w.git.shown()
 		case "outline":
 			w.outline.refresh()
+		case "api":
+			w.api.shown()
 		}
+		w.showCentre()
 	})
 	w.sideTitle = gtk.NewLabel("")
 	w.sideTitle.SetXAlign(0)
@@ -258,15 +267,9 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.centre = gtk.NewStack()
 	w.centre.AddNamed(w.newWelcome(), "welcome")
 	w.centre.AddNamed(editor, "editor")
-	showCentre := func() {
-		name := "welcome"
-		if w.notebook.NPages() > 0 {
-			name = "editor"
-		}
-		w.centre.SetVisibleChildName(name)
-	}
-	w.notebook.ConnectPageAdded(func(gtk.Widgetter, uint) { showCentre() })
-	w.notebook.ConnectPageRemoved(func(gtk.Widgetter, uint) { showCentre() })
+	w.centre.AddNamed(w.api.centre, "api")
+	w.notebook.ConnectPageAdded(func(gtk.Widgetter, uint) { w.showCentre() })
+	w.notebook.ConnectPageRemoved(func(gtk.Widgetter, uint) { w.showCentre() })
 
 	// Every divider is wide enough to see and grab.
 	paned := gtk.NewPaned(gtk.OrientationHorizontal)
@@ -358,16 +361,33 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.addAction("debug-out", func() { w.dbg.step((*debug.Session).StepOut) }, "<Shift>F11")
 	w.addAction("show-terminal", func() { w.run.bottom.SetCurrentPage(termPage) }, "<Control>grave")
 
+	// Save, close and find act on what the middle of the window shows:
+	// a file, or a request of the API client.
 	w.addAction("save", func() {
-		if d := w.current(); d != nil {
+		if w.apiFront() {
+			if t := w.api.current(); t != nil {
+				t.save()
+			}
+		} else if d := w.current(); d != nil {
 			w.save(d)
 		}
 	}, "<Meta>s", "<Control>s")
 	w.addAction("close-tab", func() {
-		if d := w.current(); d != nil {
+		if w.apiFront() {
+			if t := w.api.current(); t != nil {
+				w.api.close(t)
+			}
+		} else if d := w.current(); d != nil {
 			w.closeDoc(d)
 		}
 	}, "<Meta>w", "<Control>w")
+	w.addAction("api-send", func() {
+		if w.apiFront() {
+			if t := w.api.current(); t != nil {
+				t.send()
+			}
+		}
+	}, "<Meta>Return", "<Control>Return")
 
 	w.addAction("toggle-comment", func() {
 		if d := w.current(); d != nil {
@@ -392,7 +412,15 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.addAction("show-outline", func() { w.sidebar.SetVisibleChildName("outline") }, "<Meta><Shift>l", "<Control><Shift>l")
 	w.addAction("rename-symbol", w.renameSymbol, "F2")
 	w.addAction("code-actions", w.showActions, "<Alt>Return")
-	w.addAction("find", w.findBar.show, "<Meta>f", "<Control>f")
+	w.addAction("find", func() {
+		if w.apiFront() {
+			if t := w.api.current(); t != nil {
+				t.res.find.GrabFocus()
+			}
+			return
+		}
+		w.findBar.show()
+	}, "<Meta>f", "<Control>f")
 	w.addAction("find-next", func() { w.findBar.step(true) }, "<Meta>g", "<Control>g")
 	w.addAction("find-previous", func() { w.findBar.step(false) }, "<Meta><Shift>g", "<Control><Shift>g")
 	w.addAction("search-project", func() {
@@ -457,6 +485,40 @@ func (w *window) setTerminalKeys(terminal bool) {
 	}
 }
 
+// apiFront reports whether the middle of the window shows the API client
+// rather than the editor.
+func (w *window) apiFront() bool { return w.centre.VisibleChildName() == "api" }
+
+// showCentre picks what the middle of the window shows: the API client
+// while its sidebar page is up, else the editor tabs, or the welcome
+// page when no file is open.
+func (w *window) showCentre() {
+	name := "welcome"
+	switch {
+	case w.sidebar.VisibleChildName() == "api":
+		name = "api"
+	case w.notebook.NPages() > 0:
+		name = "editor"
+	}
+	was := w.centre.VisibleChildName()
+	w.centre.SetVisibleChildName(name)
+	// A request and its response need the height the bottom panel
+	// usually has: it is pushed down as far as it goes while the API
+	// client is up, and put back where it was afterwards.
+	if w.split == nil || (name == "api") == (was == "api") {
+		return
+	}
+	if name == "api" {
+		w.splitBeforeAPI = w.split.Position()
+		if h := w.split.Height(); h > 0 {
+			w.split.SetPosition(h - 38)
+		}
+	} else if w.splitBeforeAPI > 0 {
+		w.split.SetPosition(w.splitBeforeAPI)
+		w.splitBeforeAPI = 0
+	}
+}
+
 // current returns the document in the selected tab, or nil.
 func (w *window) current() *document {
 	n := w.notebook.CurrentPage()
@@ -479,6 +541,10 @@ func (w *window) find(path string) *document {
 
 // openFile shows path in a tab, reusing the tab if it is already open.
 func (w *window) openFile(path string) {
+	// A file asked for while the API client is up: the editor comes back.
+	if w.sidebar.VisibleChildName() == "api" {
+		w.sidebar.SetVisibleChildName("files")
+	}
 	if d := w.find(path); d != nil {
 		w.notebook.SetCurrentPage(w.notebook.PageNum(d.page))
 		d.view.GrabFocus()
@@ -741,12 +807,16 @@ func (w *window) onCloseRequest() bool {
 			names = append(names, filepath.Base(d.path))
 		}
 	}
-	if len(modified) == 0 {
+	requests := w.api.unsaved()
+	for _, t := range requests {
+		names = append(names, "request "+t.id)
+	}
+	if len(modified) == 0 && len(requests) == 0 {
 		w.saveSession()
 		return false
 	}
 	choose(&w.win.Window,
-		fmt.Sprintf("Save changes to %d file(s) before closing?", len(modified)),
+		fmt.Sprintf("Save changes to %d item(s) before closing?", len(names)),
 		strings.Join(names, "\n"),
 		[]string{"Cancel", "Discard All", "Save All"},
 		func(choice int) {
@@ -758,6 +828,11 @@ func (w *window) onCloseRequest() bool {
 				for _, d := range modified {
 					if !w.save(d) {
 						return // the error dialog is up; keep the window
+					}
+				}
+				for _, t := range requests {
+					if !t.save() {
+						return
 					}
 				}
 				w.closing = true

@@ -26,6 +26,7 @@ var sidePages = []struct{ name, icon, label, title string }{
 	{"git", "git-branch", "Git", "Source control"},
 	{"outline", "list-tree", "Outline", "Outline"},
 	{"modules", "package", "Modules", "Modules"},
+	{"api", "api", "API", "API client"},
 }
 
 // defaultToolsWidth is the right-hand panel's width until it is dragged.
