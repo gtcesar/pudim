@@ -25,13 +25,14 @@ import (
 // do not work here. A real one needs a terminal widget (VTE), which is
 // not available to the toolkit binding in use.
 type termPanel struct {
-	w      *window
-	widget *gtk.Box
-	view   *gtk.TextView
-	buf    *gtk.TextBuffer
-	entry  *gtk.Entry
-	prompt *gtk.Label
-	stop   *gtk.Button
+	w        *window
+	widget   *gtk.Box
+	view     *gtk.TextView
+	buf      *gtk.TextBuffer
+	entry    *gtk.Entry
+	prompt   *gtk.Label
+	stop     *gtk.Button
+	stopIcon *gtk.Image
 
 	cwd     string
 	history []string
@@ -90,7 +91,13 @@ func newTermPanel(w *window) *termPanel {
 		return false
 	})
 	t.entry.AddController(keys)
-	t.stop = iconButton("square", "Stop the running command", func() {
+	// Red while a command runs, so the square reads as Stop and not as
+	// an empty checkbox.
+	t.stopIcon = newIcon("square", 16, "")
+	t.stop = gtk.NewButton()
+	t.stop.SetChild(t.stopIcon)
+	t.stop.SetTooltipText("Stop the running command")
+	t.stop.ConnectClicked(func() {
 		if t.cancel != nil {
 			t.cancel()
 		}
@@ -205,6 +212,7 @@ func (t *termPanel) run(cmd string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.cancel = cancel
 	t.stop.SetSensitive(true)
+	setIcon(t.stopIcon, "square", "red")
 	spec := process.Spec{Name: shell, Args: []string{"-c", cmd}, Dir: t.cwd,
 		Env: append(os.Environ(), "TERM=dumb", "NO_COLOR=1")}
 	go func() {
@@ -229,6 +237,7 @@ func (t *termPanel) run(cmd string) {
 			}
 			t.cancel = nil
 			t.stop.SetSensitive(false)
+			setIcon(t.stopIcon, "square", "")
 			// Commands often change files: show the editor the result.
 			t.w.syncWithDisk()
 		})

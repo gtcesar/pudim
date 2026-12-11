@@ -293,7 +293,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	split.SetWideHandle(true)
 	split.SetStartChild(paned)
 	split.SetEndChild(w.run.bottom)
-	split.SetPosition(520)
+	split.SetPosition(460)
 	split.SetResizeEndChild(false)
 	split.SetShrinkStartChild(false)
 	split.SetShrinkEndChild(false)

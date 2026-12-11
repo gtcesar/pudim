@@ -64,6 +64,13 @@ func newSearchPanel(w *window) *searchPanel {
 
 	s.list = gtk.NewListBox()
 	s.list.SetSelectionMode(gtk.SelectionSingle)
+	s.list.AddCSSClass("goforge-list")
+	empty := gtk.NewLabel("Results appear here.\nClick one to open it at that line.")
+	empty.AddCSSClass("dim-label")
+	empty.SetXAlign(0)
+	empty.SetYAlign(0)
+	empty.SetMarginTop(8)
+	s.list.SetPlaceholder(empty)
 	s.list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(s.matches) {
 			m := s.matches[i]

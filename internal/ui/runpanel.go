@@ -81,6 +81,12 @@ func newRunPanel(w *window) *runPanel {
 	p.toolbar = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	p.statusBar = gtk.NewBox(gtk.OrientationHorizontal, 10)
 	p.statusBar.AddCSSClass("goforge-status")
+	// The project's name is also in the header's project menu: say that
+	// this one chooses what Run starts.
+	target := gtk.NewLabel("Target")
+	target.AddCSSClass("dim-label")
+	target.SetMarginStart(4)
+	p.toolbar.Append(target)
 	p.toolbar.Append(p.pkgDrop)
 	p.toolbar.Append(iconButton("sliders-horizontal", "Edit run configuration: arguments, environment, working directory", p.editConfig))
 	p.toolbar.Append(p.runBtn)
