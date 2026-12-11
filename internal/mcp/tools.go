@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"goforge/internal/debug"
 	"goforge/internal/git"
 	"goforge/internal/gotest"
 	"goforge/internal/lsp"
@@ -165,6 +166,41 @@ func (s *Server) registerTools() {
 		}
 		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "config": in.Config, "argCount": len(in.Args)}}
 	}, s.appRun)
+
+	register(s, &sdk.Tool{
+		Name: "debug_breakpoints",
+		Description: "List the breakpoints saved for this project (the ones shown in the IDE's margin). " +
+			"With 'file' also replace that file's breakpoints with 'lines'; an empty list clears the file. " +
+			"Needs the 'execute' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Breakpoints"},
+	}, permissions.Execute, func(in breakpointsInput) request {
+		summary := "list the debugger's breakpoints"
+		if in.File != "" {
+			summary = fmt.Sprintf("set the breakpoints of %s to lines %v", in.File, in.Lines)
+		}
+		return request{Summary: summary, Params: map[string]any{"file": in.File, "lines": in.Lines}}
+	}, s.debugBreakpoints)
+
+	register(s, &sdk.Tool{
+		Name: "debug_run_to_breakpoint",
+		Description: "Build a main package and run it under the Delve debugger until it first stops, at a " +
+			"breakpoint or an unrecovered panic, then return the call stack and the local variables of the " +
+			"innermost frame and end the program. Breakpoints are the saved ones plus any given here. " +
+			"Variable values come from the running program and may include its secrets. Expressions " +
+			"cannot be evaluated. Needs the 'execute' permission and dlv.",
+		Annotations: &sdk.ToolAnnotations{Title: "Debug to the first stop"},
+	}, permissions.Execute, func(in debugRunInput) request {
+		summary := "debug " + pkgLabel(in.Package)
+		if in.Config != "" {
+			summary = fmt.Sprintf("debug the configuration %q, with its environment variables,", in.Config)
+		}
+		if len(in.Args) > 0 {
+			summary += fmt.Sprintf(" with arguments %q", in.Args)
+		}
+		summary += " and read its variables where it stops"
+		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package,
+			"config": in.Config, "argCount": len(in.Args), "breakpoints": len(in.Breakpoints)}}
+	}, s.debugRun)
 
 	register(s, &sdk.Tool{
 		Name: "test_run",
@@ -853,4 +889,190 @@ func (t *tail) String() string {
 		return fmt.Sprintf("[%d earlier lines omitted]\n%s", t.dropped, body)
 	}
 	return body
+}
+
+type breakpointsInput struct {
+	File  string `json:"file,omitempty" jsonschema:"Go file whose breakpoints to replace, absolute or relative to the workspace root; leave out to only list"`
+	Lines []int  `json:"lines,omitempty" jsonschema:"1-based lines for file; empty clears it"`
+}
+
+type breakpointsOutput struct {
+	// Breakpoints maps a file, relative to the workspace root, to its lines.
+	Breakpoints map[string][]int `json:"breakpoints"`
+}
+
+func (s *Server) debugBreakpoints(_ context.Context, in breakpointsInput) (outcome[*breakpointsOutput], error) {
+	var none outcome[*breakpointsOutput]
+	breaks := debug.LoadBreakpoints(s.root)
+	if in.File != "" {
+		path, err := s.resolve(in.File)
+		if err != nil {
+			return none, err
+		}
+		if filepath.Ext(path) != ".go" {
+			return none, fmt.Errorf("%s is not a Go file", in.File)
+		}
+		for _, l := range in.Lines {
+			if l < 1 {
+				return none, fmt.Errorf("line %d: lines start at 1", l)
+			}
+		}
+		rel, err := filepath.Rel(s.root, path)
+		if err != nil {
+			return none, err
+		}
+		breaks[filepath.ToSlash(rel)] = in.Lines
+		if err := debug.SaveBreakpoints(s.root, breaks); err != nil {
+			return none, err
+		}
+		breaks = debug.LoadBreakpoints(s.root)
+	} else if len(in.Lines) > 0 {
+		return none, errors.New("lines needs file")
+	}
+	return outcome[*breakpointsOutput]{Result: &breakpointsOutput{Breakpoints: breaks}}, nil
+}
+
+type breakpointAt struct {
+	File string `json:"file" jsonschema:"Go file, absolute or relative to the workspace root"`
+	Line int    `json:"line" jsonschema:"1-based line with a statement"`
+}
+
+type debugRunInput struct {
+	Dir            string         `json:"dir,omitempty" jsonschema:"module directory, absolute or relative to the workspace root; defaults to the root"`
+	Package        string         `json:"package,omitempty" jsonschema:"main package relative to dir, such as . or ./cmd/server; defaults to ."`
+	Config         string         `json:"config,omitempty" jsonschema:"name of a saved run configuration to use instead of dir and package; args are appended to its own"`
+	Args           []string       `json:"args,omitempty" jsonschema:"command-line arguments for the program"`
+	Breakpoints    []breakpointAt `json:"breakpoints,omitempty" jsonschema:"breakpoints for this run only, added to the saved ones; they are not saved"`
+	TimeoutSeconds int            `json:"timeoutSeconds,omitempty" jsonschema:"give up after this long; default 60, maximum 600"`
+}
+
+type debugRunOutput struct {
+	BuildFailed bool   `json:"buildFailed"`
+	TimedOut    bool   `json:"timedOut" jsonschema:"the program neither stopped nor ended before the timeout"`
+	Stopped     bool   `json:"stopped" jsonschema:"false when the program ran to its end without stopping"`
+	Reason      string `json:"reason,omitempty" jsonschema:"why it stopped: breakpoint, exception, ..."`
+	Detail      string `json:"detail,omitempty"`
+	ExitCode    int    `json:"exitCode"`
+	// Breakpoints says, per file relative to the workspace root, which
+	// lines the debugger accepted.
+	Breakpoints map[string][]debug.Breakpoint `json:"breakpoints"`
+	Stack       []debug.Frame                 `json:"stack"`
+	Locals      []debug.Variable              `json:"locals" jsonschema:"variables of the innermost frame; long values are cut"`
+	Output      string                        `json:"output" jsonschema:"compiler and program output, truncated to its last lines when long"`
+}
+
+// Bounds on what one stop sends to the client.
+const (
+	maxDebugLocals = 100
+	maxDebugValue  = 400
+)
+
+func (s *Server) debugRun(ctx context.Context, in debugRunInput) (outcome[*debugRunOutput], error) {
+	var none outcome[*debugRunOutput]
+	var rc runner.Config
+	if in.Config != "" {
+		if in.Dir != "" || in.Package != "" {
+			return none, errors.New("config cannot be combined with dir or package")
+		}
+		configs, err := runconfig.Load(s.root)
+		if err != nil {
+			return none, err
+		}
+		c, ok := runconfig.Find(configs, in.Config)
+		if !ok {
+			return none, fmt.Errorf("no run configuration called %q", in.Config)
+		}
+		if rc, err = c.Runner(s.root); err != nil {
+			return none, err
+		}
+		rc.Args = append(rc.Args, in.Args...)
+	} else {
+		dir, err := s.resolve(in.Dir)
+		if err != nil {
+			return none, err
+		}
+		if err := runner.CheckPackage(in.Package, false); err != nil {
+			return none, err
+		}
+		rc = runner.Config{Dir: dir, Package: in.Package, Args: in.Args}
+	}
+	timeout := defaultRunTimeout
+	switch {
+	case in.TimeoutSeconds < 0:
+		return none, errors.New("timeoutSeconds must not be negative")
+	case in.TimeoutSeconds > 0:
+		timeout = min(time.Duration(in.TimeoutSeconds)*time.Second, maxRunTimeout)
+	}
+
+	// Every file is checked to be inside the workspace, the saved ones
+	// too: the file that lists them can be edited by hand.
+	breaks := map[string][]int{}
+	for rel, lines := range debug.LoadBreakpoints(s.root) {
+		if path, err := s.resolve(filepath.FromSlash(rel)); err == nil {
+			breaks[path] = lines
+		}
+	}
+	for _, b := range in.Breakpoints {
+		path, err := s.resolve(b.File)
+		if err != nil {
+			return none, err
+		}
+		if b.Line < 1 {
+			return none, fmt.Errorf("%s: line %d: lines start at 1", b.File, b.Line)
+		}
+		breaks[path] = debug.Toggle(remove(breaks[path], b.Line), b.Line)
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var text tail
+	snap, err := debug.RunToStop(runCtx, rc, breaks, func(out string, _ bool) {
+		for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+			text.add(line)
+		}
+	})
+	res := &debugRunOutput{Breakpoints: map[string][]debug.Breakpoint{}, Stack: []debug.Frame{}, Locals: []debug.Variable{}}
+	var build *debug.BuildError
+	switch {
+	case errors.As(err, &build):
+		res.BuildFailed = true
+		res.Output = build.Output
+		return outcome[*debugRunOutput]{Result: res, Failed: true}, nil
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		res.TimedOut = true
+	case err != nil:
+		return none, err
+	}
+	res.Stopped, res.Reason, res.Detail, res.ExitCode = snap.Stopped, snap.Reason, snap.Detail, snap.ExitCode
+	for file, bps := range snap.Breakpoints {
+		if rel, err := filepath.Rel(s.root, file); err == nil {
+			res.Breakpoints[filepath.ToSlash(rel)] = bps
+		}
+	}
+	if snap.Stack != nil {
+		res.Stack = snap.Stack
+	}
+	for i, v := range snap.Locals {
+		if i == maxDebugLocals {
+			break
+		}
+		if r := []rune(v.Value); len(r) > maxDebugValue {
+			v.Value = string(r[:maxDebugValue]) + "…"
+		}
+		v.Ref = 0 // nothing here can open it
+		res.Locals = append(res.Locals, v)
+	}
+	res.Output = text.String()
+	return outcome[*debugRunOutput]{Result: res, Failed: res.TimedOut || (!res.Stopped && res.ExitCode != 0)}, nil
+}
+
+// remove returns lines without line.
+func remove(lines []int, line int) []int {
+	var out []int
+	for _, l := range lines {
+		if l != line {
+			out = append(out, l)
+		}
+	}
+	return out
 }

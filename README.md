@@ -54,7 +54,7 @@ Early development. What exists today:
   add, update, remove and `go mod tidy`; also `goforge modules` on the CLI
 - `goforge project inspect`, describing a Go project as JSON
 - `goforge mcp serve`, an MCP server over stdio confined to one workspace,
-  with sixteen tools behind per-project permissions (read, build, execute,
+  with eighteen tools behind per-project permissions (read, build, execute,
   dependencies: allow, ask or deny) and an audit log of every call; see
   `goforge mcp permissions` and the MCP tab
 
@@ -127,6 +127,13 @@ goforge debug ./cmd/server --break main.go:42 -- --port 8080
 
 That prints the stack and the innermost frame's variables as JSON; the
 program's own output goes to stderr.
+
+MCP clients get two tools, both under the `execute` permission:
+`debug_breakpoints` lists or sets the saved breakpoints, and
+`debug_run_to_breakpoint` runs to the first stop and returns the stack
+and the local variables. There is deliberately no tool to evaluate
+expressions: Delve can call the program's functions from one, which
+would be arbitrary code execution.
 
 Known limitations: a breakpoint is a line number and does not move when
 lines are added above it; no debugging of tests, no attaching to a

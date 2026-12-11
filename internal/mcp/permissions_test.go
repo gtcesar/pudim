@@ -343,7 +343,8 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"go_symbols":      true, "find_files": true,
 		"git_log":       true,
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
-		"test_run": false,
+		"test_run":          false,
+		"debug_breakpoints": false, "debug_run_to_breakpoint": false,
 	}
 	for _, tool := range res.Tools {
 		readOnly, known := want[tool.Name]

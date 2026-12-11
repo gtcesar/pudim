@@ -563,7 +563,7 @@ per workspace:
 |---|---|---|
 | read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools`, `go_symbols`, `find_files`, `git_log` | allow |
 | build | `build_execute` | ask |
-| execute | `app_run`, `test_run` | ask |
+| execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
 
 `register` in `internal/mcp/server.go` is the only way a tool is added, and
@@ -585,6 +585,11 @@ it puts the check in front of the tool's code. Rules that hold:
 - Permission does not replace validation: package patterns
   (`runner.CheckPackage`), module arguments (`modules.CheckSpec`) and paths
   (`Server.resolve`) are checked on every call whatever the policy says.
+- `debug_run_to_breakpoint` has the same timeout and ends the program
+  at its first stop. It returns at most 100 local variables, values cut
+  at 400 characters, one level deep; values are never written to the
+  audit log. Breakpoint files, saved or given, go through `resolve`.
+  No tool evaluates expressions, and a test keeps it that way.
 - `app_run` is bounded: a timeout (60 s by default, 600 s at most) and the
   last 400 lines or 64 KB of output.
 

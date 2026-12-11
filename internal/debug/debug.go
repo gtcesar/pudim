@@ -30,6 +30,12 @@ import (
 // ErrNoDelve means dlv is not installed.
 var ErrNoDelve = errors.New("debug: dlv is not installed (goforge tools install dlv)")
 
+// BuildError means the program did not compile; Output is what the
+// compiler said.
+type BuildError struct{ Output string }
+
+func (e *BuildError) Error() string { return "debug: build failed:\n" + e.Output }
+
 // EventKind says what happened in the debugged program.
 type EventKind int
 
@@ -217,7 +223,7 @@ func Start(ctx context.Context, cfg runner.Config, onEvent func(Event)) (*Sessio
 			detail := strings.TrimSpace(s.building.String())
 			s.mu.Unlock()
 			if detail != "" {
-				return fail(fmt.Errorf("debug: build failed:\n%s", detail))
+				return fail(&BuildError{Output: detail})
 			}
 			return fail(fmt.Errorf("debug: %s", failure(m)))
 		}
