@@ -103,22 +103,34 @@ The status line shows the Git branch, the cursor's line and column, the Go
 version in use and the machine (OS, architecture, CPUs). A splash is shown
 while the first window is built; `GOFORGE_NO_SPLASH=1` turns it off.
 
-## Debugging (first stage)
+## Debugging
 
-`internal/debug` runs a program under Delve (`dlv dap`): breakpoints,
-continue, step over/in/out, pause, the call stack, variables and
-expressions. Today it is reachable from the command line only; the
-editor's breakpoints and the Debug tab come next.
+GoForge debugs with Delve (`goforge tools install dlv`).
+
+- **Breakpoints:** click in the margin to the left of a line number in a
+  Go file; a red dot appears. Click again to remove it. They are kept in
+  `.goforge/local/breakpoints.json`, which Git ignores.
+- **Debug** (F5), next to Run, starts what Run would start, with the
+  same configuration. Stop ends it, as does closing the window.
+- When the program stops, the line is highlighted and the **Debug** tab
+  shows the call stack and the variables of the selected frame; click a
+  variable with parts to open it, click a frame to look at its caller.
+  The field under the variables evaluates a Go expression in that frame.
+- Continue (F5), step over (F10), step into (F11), step out (⇧F11) and
+  pause are in the Debug tab. The program's output goes to Output.
+
+From the command line, one stop at a time:
 
 ```bash
-goforge tools install dlv
 goforge debug ./cmd/server --break main.go:42 -- --port 8080
 ```
 
-That runs to the first stop and prints the stack and the innermost
-frame's variables as JSON; the program's own output goes to stderr. Not
-there yet: debugging tests, attaching to a running process, conditional
-breakpoints and a list of goroutines.
+That prints the stack and the innermost frame's variables as JSON; the
+program's own output goes to stderr.
+
+Known limitations: a breakpoint is a line number and does not move when
+lines are added above it; no debugging of tests, no attaching to a
+running process, no conditional breakpoints, no list of goroutines.
 
 ## Versioning
 

@@ -33,6 +33,9 @@ type document struct {
 	// scrollPending is set while a scroll to the cursor waits for the
 	// tab to be shown.
 	scrollPending bool
+	// breakColumn is the margin column for breakpoints; nil for files
+	// that are not Go.
+	breakColumn *gtksource.GutterRendererText
 	// search is the find-in-file state, created when first needed.
 	search *gtksource.SearchContext
 }
@@ -65,6 +68,7 @@ func newDocument(w *window, path, text string) *document {
 	d.enableHover(w)
 	d.enableFolding()
 	d.enableChangeMarks(w)
+	d.enableBreakpoints(w)
 
 	d.page = gtk.NewScrolledWindow()
 	d.page.SetChild(d.view)

@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"context"
 	"fmt"
+	"goforge/internal/debug"
 	"goforge/internal/gotest"
 	"goforge/internal/lsp"
 	"goforge/internal/permissions"
 	"goforge/internal/runconfig"
+	"goforge/internal/runner"
 	"goforge/internal/search"
 	"goforge/internal/session"
 	"goforge/internal/settings"
@@ -743,7 +746,7 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 	say("env: loaded before the tab is shown=%v", p.loaded)
 	if selfTestTermDone == false {
 		selfTestTermDone = true
-		selfTestTerm(w, say, fail, func() { selfTestEnv(w, say, fail, then) })
+		selfTestTerm(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
 		return
 	}
 	w.run.bottom.SetCurrentPage(envPage)
@@ -1111,6 +1114,78 @@ func selfTestTerm(w *window, say, fail func(string, ...any), then func()) {
 					then()
 				})
 				return false
+			})
+		})
+	})
+}
+
+// selfTestDebug drives the debugger the way the buttons do: a breakpoint,
+// a stop with stack and variables, a step, running to the end, and Stop
+// on a program that never ends.
+func selfTestDebug(w *window, say, fail func(string, ...any), then func()) {
+	g := w.dbg
+	if _, err := toolchain.Find(context.Background(), "dlv"); err != nil {
+		say("debug: skipped, dlv is not installed")
+		then()
+		return
+	}
+	main := filepath.Join(w.root, "main.go")
+	saved := filepath.Join(w.root, ".goforge", "local", "breakpoints.json")
+	w.openFileAt(main, 1, 1, false)
+	// Earlier steps edited the file: find the statement to stop at.
+	source, _ := os.ReadFile(main)
+	at := 0
+	for i, l := range strings.Split(string(source), "\n") {
+		if strings.Contains(l, "fmt.Println") {
+			at = i + 1
+		}
+	}
+	// A line with no code is refused, and the Output tab says so.
+	g.toggle(main, 2)
+	g.toggle(main, at)
+	data, _ := os.ReadFile(saved)
+	d := w.find(main)
+	say("debug: breakpoint set=%v saved=%v margin column=%v", g.has(main, at), strings.Contains(string(data), `"main.go"`), d != nil && d.breakColumn != nil)
+	g.startWith(runner.Config{Dir: w.root, Package: "."})
+	// main has no local variables: the list then holds one line saying so.
+	ready := func() bool { return g.paused && len(g.frames) > 0 && g.vars.RowAtIndex(0) != nil }
+	waitFor("debugger to stop at the breakpoint", 120000, ready, fail, func() {
+		say("debug: refused line reported=%v", strings.Contains(w.run.outputText(), "main.go:2"))
+		g.toggle(main, 2)
+		say("debug: paused frame=%s at breakpoint=%v marked=%v stack rows=%v variables shown=%v tab=%v stop sensitive=%v",
+			g.frames[0].Function, g.frames[0].Line == at, g.stopFile == main && g.stopLine == at,
+			g.stack.RowAtIndex(len(g.frames)-1) != nil, g.vars.RowAtIndex(0) != nil, w.run.bottom.CurrentPage() == debugPage, w.run.stopBtn.Sensitive())
+		g.expr.SetText("len(os.Args) + 41")
+		g.evaluate()
+		waitFor("expression", 15000, func() bool { return g.result.Text() != "" }, fail, func() {
+			say("debug: evaluate %q", g.result.Text())
+			g.frames = nil
+			g.step((*debug.Session).Next)
+			waitFor("step over", 60000, func() bool { return g.paused && len(g.frames) > 0 }, fail, func() {
+				say("debug: after step moved one line=%v", g.frames[0].Line == at+1)
+				g.resume()
+				waitFor("program to end", 60000, func() bool { return !w.run.running() }, fail, func() {
+					say("debug: ended session=%v output has result=%v exit line=%v highlight cleared=%v debug button=%v",
+						g.session != nil, strings.Contains(w.run.outputText(), "1\n"), strings.Contains(w.run.outputText(), "exited with code 0"),
+						g.stopFile == "", g.debugBtn.Sensitive())
+					g.toggle(main, at)
+					_, err := os.Stat(saved)
+					say("debug: breakpoint removed=%v file gone=%v", !g.has(main, at), os.IsNotExist(err))
+					g.startWith(runner.Config{Dir: w.root, Package: "./cmd/sleeper"})
+					waitFor("sleeper under the debugger", 120000, func() bool {
+						return g.session != nil && strings.Contains(w.run.outputText(), "started")
+					}, fail, func() {
+						g.pause()
+						waitFor("pause", 30000, func() bool { return g.paused }, fail, func() {
+							say("debug: paused a running program=%v", g.paused)
+							w.run.stop()
+							waitFor("debugger to stop", 30000, func() bool { return !w.run.running() }, fail, func() {
+								say("debug: stopped session=%v", g.session != nil)
+								then()
+							})
+						})
+					})
+				})
 			})
 		})
 	})

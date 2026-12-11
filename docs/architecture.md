@@ -305,6 +305,14 @@ goroutine. `RunToStop` is the one-shot form used by `goforge debug`.
 `Evaluate` can call functions of the program, so it is for the person at
 the keyboard and must not be offered to MCP clients.
 
+In the window, `internal/ui/debugpanel.go` is the adapter: a margin
+column per Go document for breakpoints, the Debug tab, and the controls.
+A debug session takes the run panel's place as "the thing running", so
+Stop and closing the window end it the same way; on close the session is
+stopped synchronously, because nothing asynchronous would finish.
+Breakpoints are stored by `internal/debug` (`LoadBreakpoints`,
+`SaveBreakpoints`), not by the UI.
+
 ## Brand, splash and terminal
 
 `internal/ui/brand` holds the TIBRAS logotype and pennant and the Go

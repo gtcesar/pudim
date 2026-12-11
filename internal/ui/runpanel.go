@@ -90,6 +90,7 @@ func newRunPanel(w *window) *runPanel {
 	p.toolbar.Append(p.pkgDrop)
 	p.toolbar.Append(iconButton("sliders-horizontal", "Edit run configuration: arguments, environment, working directory", p.editConfig))
 	p.toolbar.Append(p.runBtn)
+	p.toolbar.Append(w.dbg.debugBtn)
 	p.toolbar.Append(p.stopBtn)
 	p.toolbar.Append(p.buildBtn)
 	p.statusBar.Append(p.status)

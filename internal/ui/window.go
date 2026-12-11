@@ -16,6 +16,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
+	"goforge/internal/debug"
 	"goforge/internal/lsp"
 	"goforge/internal/session"
 	"goforge/internal/settings"
@@ -145,6 +146,7 @@ type window struct {
 	// centre shows the welcome page or the editor tabs.
 	centre *gtk.Stack
 	term   *termPanel
+	dbg    *debugPanel
 	dialog *gtk.FileDialog
 	// The status line's facts about where the user is.
 	statusBranch, statusCursor, statusGo *gtk.Label
@@ -275,6 +277,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.win.SetTitle("GoForge — " + filepath.Base(root))
 	w.win.SetDefaultSize(1280, 800)
 
+	// Before the run panel: its toolbar holds the Debug button.
+	w.dbg = newDebugPanel(w)
 	w.run = newRunPanel(w)
 	w.run.bottom.AppendPage(w.git.diffPage, tabLabel("file-diff", gtk.NewLabel("Diff")))
 	w.refs = newRefsPanel(w)
@@ -284,6 +288,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.run.bottom.AppendPage(w.env.widget, tabLabel("wrench", gtk.NewLabel("Environment")))
 	w.term = newTermPanel(w)
 	w.run.bottom.AppendPage(w.term.widget, tabLabel("terminal", gtk.NewLabel("Terminal")))
+	w.run.bottom.AppendPage(w.dbg.widget, tabLabel("debug-bug", gtk.NewLabel("Debug")))
 	w.run.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
 		switch page {
 		case envPage:
@@ -339,6 +344,10 @@ func newWindow(app *gtk.Application, root string) *window {
 	})
 	w.addAction("open-file", w.openFileDialog, "<Meta>o", "<Control>o")
 	w.addAction("open-project", w.openProjectDialog, "<Meta><Shift>o", "<Control><Shift>o")
+	w.addAction("debug-start", w.dbg.start, "F5")
+	w.addAction("debug-over", func() { w.dbg.step((*debug.Session).Next) }, "F10")
+	w.addAction("debug-into", func() { w.dbg.step((*debug.Session).StepIn) }, "F11")
+	w.addAction("debug-out", func() { w.dbg.step((*debug.Session).StepOut) }, "<Shift>F11")
 	w.addAction("show-terminal", func() { w.run.bottom.SetCurrentPage(termPage) }, "<Control>grave")
 
 	w.addAction("save", func() {
@@ -383,6 +392,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	})
 	w.win.ConnectCloseRequest(w.onCloseRequest)
 	app.ConnectShutdown(func() {
+		w.dbg.shutdown()
 		w.run.shutdown()
 		w.term.shutdown()
 		if w.client != nil {
