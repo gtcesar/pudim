@@ -82,7 +82,9 @@ bin/goforge mcp serve .
 ## Opening files and projects
 
 The project's name in the header opens a menu with **Open file…** (⌘O) and
-**Open project…** (⌘⇧O). A project opens in a window of its own; the one
+**Open project…** (⌘⇧O). The same two are buttons on the page shown
+when no file is open, and the folder icon above the project tree opens
+another project. A project opens in a window of its own; the one
 you were in is left alone. The first time a project is opened GoForge
 creates `.goforge/` in it: `run.json` (run configurations, meant to be
 shared) and `local/` (window layout, open tabs and run environment,

@@ -6,6 +6,7 @@ import (
 	"os"
 	goruntime "runtime"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"goforge/internal/toolchain"
@@ -94,37 +95,22 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	name := gtk.NewLabel(filepath.Base(w.root))
 	name.SetEllipsize(pango.EllipsizeMiddle)
 	name.SetMaxWidthChars(24)
+	// A floor as well: squeezed by the header, an ellipsized label would
+	// shrink to nothing but its "…".
+	name.SetWidthChars(min(utf8.RuneCountInString(filepath.Base(w.root)), 14))
 	inner.Append(name)
 	inner.Append(newIcon("chevron-down", 13, "dim"))
 	project := gtk.NewMenuButton()
 	project.SetChild(inner)
 	project.SetTooltipText(w.root)
 	project.SetMarginStart(8)
-	menu := gtk.NewBox(gtk.OrientationVertical, 2)
-	projectPop := gtk.NewPopover()
-	item := func(icon, text, key string, run func()) {
-		row := gtk.NewBox(gtk.OrientationHorizontal, 10)
-		row.Append(newIcon(icon, 16, ""))
-		label := gtk.NewLabel(text)
-		label.SetXAlign(0)
-		label.SetHExpand(true)
-		row.Append(label)
-		hint := gtk.NewLabel(key)
-		hint.AddCSSClass("goforge-key")
-		row.Append(hint)
-		b := gtk.NewButton()
-		b.SetChild(row)
-		b.SetHasFrame(false)
-		b.ConnectClicked(func() {
-			projectPop.Popdown()
-			run()
-		})
-		menu.Append(b)
-	}
-	item("file-text", "Open file…", "⌘O", w.openFileDialog)
-	item("folder-open", "Open project…", "⌘⇧O", w.openProjectDialog)
-	projectPop.SetChild(menu)
-	project.SetPopover(projectPop)
+	// A menu of window actions rather than buttons with handlers in a
+	// popover: on macOS clicks on such buttons closed the popover without
+	// ever reaching them, so neither dialog could be opened from here.
+	menu := gio.NewMenu()
+	menu.Append("Open file…", "win.open-file")
+	menu.Append("Open project…", "win.open-project")
+	project.SetMenuModel(menu)
 	left := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	left.Append(brandMark(24))
 	left.Append(brand)
@@ -212,6 +198,13 @@ func (w *window) newWelcome() gtk.Widgetter {
 		row.Append(what)
 		box.Append(row)
 	}
+	// Buttons in the window itself: they work where a menu might not.
+	open := gtk.NewBox(gtk.OrientationHorizontal, 8)
+	open.SetHAlign(gtk.AlignCenter)
+	open.SetMarginTop(14)
+	open.Append(textButton("file-text", "", "Open file…", "Open a file (⌘O)", w.openFileDialog))
+	open.Append(textButton("folder-open", "", "Open project…", "Open another project in its own window (⌘⇧O)", w.openProjectDialog))
+	box.Append(open)
 	return box
 }
 
