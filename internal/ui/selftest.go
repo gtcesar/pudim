@@ -1048,8 +1048,19 @@ func selfTestGitMore(w *window, say, fail func(string, ...any), then func()) {
 						onDisk, _ := os.ReadFile(note)
 						say("git discard: file restored=%v tab follows=%v status=%q",
 							string(onDisk) == "hello from the self-test\n", strings.Contains(d.text(), "hello from"), g.status.Text())
-						w.removeDoc(d)
-						then()
+						// Gutter marks follow the buffer, saved or not.
+						d.replaceText("changed line\nnew line\n")
+						waitFor("change marks", 20000, func() bool { return len(d.marks.lines) == 2 }, fail, func() {
+							say("change marks: unsaved edit marked modified=%v added=%v, column width=%d",
+								d.marks.lines[0] == 'm', d.marks.lines[1] == 'a', d.marks.renderer.Width())
+							d.replaceText("hello from the self-test\n")
+							waitFor("no change marks", 20000, func() bool { return len(d.marks.lines) == 0 }, fail, func() {
+								say("change marks: cleared when the text matches the commit again")
+								d.buf.SetModified(false)
+								w.removeDoc(d)
+								then()
+							})
+						})
 					})
 				})
 			})

@@ -182,6 +182,7 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 			g.busy = false
 			g.show(st, statusErr)
 			g.showHistory(branches, commits)
+			g.w.refreshAllChangeMarks()
 			if after != nil {
 				after(err)
 			} else if err != nil {

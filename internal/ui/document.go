@@ -29,6 +29,7 @@ type document struct {
 	version int
 	hover   hoverState
 	fold    foldState
+	marks   changeMarks
 	// search is the find-in-file state, created when first needed.
 	search *gtksource.SearchContext
 }
@@ -60,6 +61,7 @@ func newDocument(w *window, path, text string) *document {
 	d.createDiagnosticTags()
 	d.enableHover(w)
 	d.enableFolding()
+	d.enableChangeMarks(w)
 
 	d.page = gtk.NewScrolledWindow()
 	d.page.SetChild(d.view)
@@ -84,6 +86,7 @@ func newDocument(w *window, path, text string) *document {
 		}
 		d.scheduleFolds()
 		w.outline.schedule()
+		w.scheduleChangeMarks(d)
 	})
 	return d
 }

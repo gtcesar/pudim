@@ -52,6 +52,7 @@ Usage:
   goforge rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
   goforge git status             branch and changed files (JSON)
   goforge git diff [--staged] <file>
+  goforge git changes <file>     lines that differ from the last commit (JSON)
   goforge git branches           local branches (JSON)
   goforge git switch <branch>    check out a branch; never forces
   goforge git branch <name>      create a branch here and switch to it
@@ -319,6 +320,24 @@ func run(args []string) int {
 			fmt.Printf("%s\t%d\n", r.Path, r.Edits)
 		}
 		return 0
+
+	case len(args) == 3 && args[0] == "git" && args[1] == "changes":
+		file, err := filepath.Abs(args[2])
+		if err != nil {
+			return fail(err)
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return fail(err)
+		}
+		changes, err := git.Changes(ctx, ".", file, string(data))
+		if err != nil {
+			return fail(err)
+		}
+		if changes == nil {
+			changes = []git.LineChange{}
+		}
+		return printJSON(changes)
 
 	case len(args) == 2 && args[0] == "git" && args[1] == "branches":
 		branches, err := git.Branches(ctx, ".")

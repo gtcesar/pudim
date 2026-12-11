@@ -374,9 +374,20 @@ Branches, history and discard came next:
 Over MCP, `git_log` joins the read-only tools. Commit diffs (`Show`) are
 not exposed there, because a commit may contain a hidden file's contents.
 
+Change marks: `git.Changes` compares a file's current text, saved or
+not, with its version in the last commit and returns runs of added,
+modified and deleted lines. Git does the comparing (`diff --no-index
+--unified=0` on two files in a private temporary directory), so there is
+no diff algorithm of our own. The editor shows the result in a narrow
+gutter column, green for added, blue for modified, a red line where lines
+were removed; it is recomputed half a second after typing stops and after
+anything on the Git page. `goforge git changes <file>` prints the same.
+Files the last commit does not have get no marks, and neither do files
+over 2 MB. The marks cannot be clicked yet to see or revert the old text.
+
 Not built yet: push, pull, fetch, remote branches, deleting or merging
 branches, staging individual hunks, conflict resolution, and change
-markers in the editor gutter and the file tree.
+colours in the file tree.
 
 ## File operations
 
