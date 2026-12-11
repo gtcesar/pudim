@@ -92,12 +92,35 @@ ignored by Git through its own `.gitignore`).
 
 ## Terminal tab
 
-The bottom panel has a Terminal tab (Ctrl+`) that runs commands in the
-project folder with your shell and shows their output; `cd`, command
-history (↑/↓), Stop and Clear work. It is **not** a terminal emulator:
-commands get no TTY and no keyboard input, so interactive and full-screen
-programs do not work there. It is a GUI convenience only and is not
-reachable from the MCP server.
+The bottom panel has a Terminal tab (Ctrl+`) with a real terminal: your
+shell in a pseudo-terminal, started in the project folder the first time
+the tab is shown. Interactive and full-screen programs work (`vim`,
+`top`, a REPL, `git` asking a question), with colours and a 10,000-line
+scrollback. ⌘C / ⌘V (or Ctrl+Shift+C / Ctrl+Shift+V) copy and paste;
+Ctrl+C stays the interrupt. While the terminal has the keyboard, the
+window's Control shortcuts (Ctrl+R, Ctrl+D, Ctrl+P…) go to the shell
+instead. The buttons on the left start a new shell, clear the screen and
+copy the selection; when the shell ends, Enter starts another.
+
+It uses [VTE](https://gitlab.gnome.org/GNOME/vte) (LGPL, linked
+dynamically), the widget behind GNOME Terminal:
+
+```bash
+brew install vte3                      # macOS
+sudo apt install libvte-2.91-gtk4-dev  # Debian/Ubuntu
+```
+
+To build without it, `go build -tags novte ./cmd/goforge`: the tab then
+falls back to a command console that runs one command at a time with no
+TTY (no interactive programs). `GOFORGE_TERMINAL=plain` selects that
+console at run time. There is no VTE on Windows, which always gets the
+console.
+
+The terminal is a GUI convenience only and is not reachable from the MCP
+server. Known limitations: one terminal per window, no tabs or splits;
+font and colours follow the light/dark theme and are not configurable;
+a program started with `nohup` or `disown` outlives the window, as in
+any terminal.
 
 ## Status line and splash
 

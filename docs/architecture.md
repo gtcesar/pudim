@@ -346,11 +346,17 @@ splash is one SVG composed at start (`splash.go`) so its layout does not
 depend on widget allocation. It follows the brand manual: navy `#000A66`,
 gold `#FFCC00`, Exo 2 when installed.
 
-The Terminal tab (`terminal.go`) runs each command through
-`internal/process` with the user's shell, so Stop ends the whole process
-tree. It has no TTY: VTE is not available to the binding in use. It is
-deliberately GUI-only; arbitrary command execution is never offered to
-MCP clients.
+The Terminal tab has two forms behind one small interface
+(`terminalTab`, `vterm.go`). The default is a real terminal: VTE's GTK 4
+widget, reached through `internal/ui/vte`, a hand-written cgo binding of
+the dozen calls needed, because gotk4 has none. The widget pointer is
+handed to gotk4 as a plain `GtkWidget`. The shell runs in a
+pseudo-terminal VTE owns, so it does not go through `internal/process`;
+closing the window hangs it up. Built with `-tags novte`, on Windows, or
+with `GOFORGE_TERMINAL=plain`, the tab is the older console
+(`terminal.go`), which runs each command through `internal/process` with
+no TTY. Either way it is deliberately GUI-only; arbitrary command
+execution is never offered to MCP clients.
 
 ## Environment and tools
 

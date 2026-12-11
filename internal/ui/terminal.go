@@ -19,11 +19,13 @@ import (
 // termPanel is the Terminal tab: a command line that runs in the project
 // folder and shows what the command prints.
 //
+// This is the fallback form of the tab, used when the build has no VTE
+// (see vterm.go for the real terminal).
+//
 // Known limitation, stated in the tab itself: it is not a terminal
 // emulator. Commands get no TTY and no keyboard input, so full-screen and
 // interactive programs (vim, top, a REPL, anything that asks a question)
-// do not work here. A real one needs a terminal widget (VTE), which is
-// not available to the toolkit binding in use.
+// do not work here.
 type termPanel struct {
 	w        *window
 	widget   *gtk.Box
@@ -266,6 +268,10 @@ func (t *termPanel) flush() {
 		t.print(l.text, l.tag)
 	}
 }
+
+func (t *termPanel) root() gtk.Widgetter { return t.widget }
+func (t *termPanel) focus()              { t.entry.GrabFocus() }
+func (t *termPanel) retheme(bool)        {}
 
 // shutdown stops a command still running when the window closes.
 func (t *termPanel) shutdown() {

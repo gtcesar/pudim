@@ -54,6 +54,10 @@ func (w *window) setTheme(id string, remember bool) {
 	}
 	gtk.SettingsGetDefault().SetObjectProperty("gtk-interface-color-scheme", chrome)
 	setIconsDark(chrome == gtk.InterfaceColorSchemeDark)
+	w.dark = chrome == gtk.InterfaceColorSchemeDark
+	if w.term != nil {
+		w.term.retheme(w.dark)
+	}
 
 	if remember && w.settingsPath != "" {
 		// Failing to remember a colour scheme is not worth a dialog.

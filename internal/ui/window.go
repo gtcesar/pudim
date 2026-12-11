@@ -145,7 +145,12 @@ type window struct {
 	rail      map[string]*gtk.ToggleButton
 	// centre shows the welcome page or the editor tabs.
 	centre *gtk.Stack
-	term   *termPanel
+	term   terminalTab
+	// dark is whether the current colour scheme is a dark one.
+	dark bool
+	// accels remembers each action's shortcuts, to give them back after
+	// the terminal borrowed the Control ones.
+	accels map[string][]string
 	dbg    *debugPanel
 	dialog *gtk.FileDialog
 	// The status line's facts about where the user is.
@@ -286,8 +291,10 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.tools = newToolPanel(w)
 	w.env = newEnvPanel(w)
 	w.run.bottom.AppendPage(w.env.widget, tabLabel("wrench", gtk.NewLabel("Environment")))
-	w.term = newTermPanel(w)
-	w.run.bottom.AppendPage(w.term.widget, tabLabel("terminal", gtk.NewLabel("Terminal")))
+	w.term = newTerminalTab(w)
+	// The theme may have been applied before the tab existed.
+	w.term.retheme(w.dark)
+	w.run.bottom.AppendPage(w.term.root(), tabLabel("terminal", gtk.NewLabel("Terminal")))
 	w.run.bottom.AppendPage(w.dbg.widget, tabLabel("debug-bug", gtk.NewLabel("Debug")))
 	w.run.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
 		switch page {
@@ -296,7 +303,7 @@ func newWindow(app *gtk.Application, root string) *window {
 		case diffPage:
 			w.git.diffForCurrent()
 		case termPage:
-			glib.IdleAdd(func() { w.term.entry.GrabFocus() })
+			glib.IdleAdd(w.term.focus)
 		}
 	})
 	split := gtk.NewPaned(gtk.OrientationVertical)
@@ -424,6 +431,29 @@ func (w *window) addAction(name string, run func(), accels ...string) {
 	action.ConnectActivate(func(*glib.Variant) { run() })
 	w.win.AddAction(action)
 	w.app.SetAccelsForAction("win."+name, accels)
+	if w.accels == nil {
+		w.accels = map[string][]string{}
+	}
+	w.accels[name] = accels
+}
+
+// setTerminalKeys hands the Control shortcuts to the terminal while it
+// has the keyboard (Ctrl+R searches the shell's history, Ctrl+D ends its
+// input) and gives them back afterwards. Shortcuts with other modifiers,
+// function keys and Ctrl+` stay with the window.
+func (w *window) setTerminalKeys(terminal bool) {
+	for name, accels := range w.accels {
+		keep := accels
+		if terminal {
+			keep = nil
+			for _, a := range accels {
+				if !strings.HasPrefix(a, "<Control>") || a == "<Control>grave" {
+					keep = append(keep, a)
+				}
+			}
+		}
+		w.app.SetAccelsForAction("win."+name, keep)
+	}
 }
 
 // current returns the document in the selected tab, or nil.

@@ -1093,7 +1093,11 @@ var selfTestTermDone bool
 // selfTestTerm runs commands in the Terminal tab: output, a failing
 // command, cd, and stopping one that would not end by itself.
 func selfTestTerm(w *window, say, fail func(string, ...any), then func()) {
-	t := w.term
+	if v, ok := w.term.(*vtermPanel); ok {
+		selfTestVTerm(w, v, say, fail, then)
+		return
+	}
+	t := w.term.(*termPanel)
 	text := func() string { return t.buf.Text(t.buf.StartIter(), t.buf.EndIter(), false) }
 	run := func(cmd string) {
 		t.entry.SetText(cmd)
@@ -1305,5 +1309,55 @@ func selfTestRefinements(w *window, say, fail func(string, ...any), then func())
 		say("editing: overwritten on purpose=%v in step again=%v", string(disk) == d.text(), !d.diskChanged())
 		w.run.setNotice("")
 		then()
+	})
+}
+
+// selfTestVTerm drives the real terminal: a shell with a TTY, a program
+// that reads the keyboard, the Control shortcuts, restart and exit.
+func selfTestVTerm(w *window, t *vtermPanel, say, fail func(string, ...any), then func()) {
+	w.run.bottom.SetCurrentPage(termPage)
+	t.focus()
+	has := func(text string) func() bool {
+		return func() bool { return strings.Contains(t.term.Text(), text) }
+	}
+	waitFor("terminal shell", 20000, t.term.Running, fail, func() {
+		// Arithmetic, so the output differs from the echo of the typing.
+		t.term.Send("echo forge-$((40+2)); test -t 0 && echo has-$((1+1))-tty; pwd\n")
+		waitFor("terminal output", 20000, has("has-2-tty"), fail, func() {
+			text := t.term.Text()
+			say("terminal: real shell output=%v tty=%v in the project=%v", strings.Contains(text, "forge-42"),
+				strings.Contains(text, "has-2-tty"), strings.Contains(text, filepath.Base(w.root)))
+			// A program that waits for the keyboard: impossible in the console.
+			t.term.Send("read -r answer; echo got-$answer-$((2+3))\n")
+			t.term.Send("typed\n")
+			waitFor("terminal input", 20000, has("got-typed-5"), fail, func() {
+				say("terminal: a program read the keyboard=true")
+				w.setTerminalKeys(true)
+				inTerm := len(w.app.AccelsForAction("win.run")) + len(w.app.AccelsForAction("win.duplicate-line"))
+				grave := len(w.app.AccelsForAction("win.show-terminal"))
+				w.setTerminalKeys(false)
+				say("terminal: control shortcuts lent=%v ctrl+grave kept=%v given back=%v", inTerm == 2, grave == 1,
+					len(w.app.AccelsForAction("win.run")) == 2)
+				// Ctrl+C interrupts a running program.
+				t.term.Send("sleep 60; echo after-$((3+4))\n")
+				glib.TimeoutAdd(600, func() bool {
+					t.term.Send("\x03")
+					t.term.Send("echo alive-$((5+6))\n")
+					waitFor("terminal interrupt", 20000, has("alive-11"), fail, func() {
+						say("terminal: ctrl+c interrupted=%v", !strings.Contains(t.term.Text(), "after-7"))
+						t.term.Send("exit 3\n")
+						waitFor("terminal exit", 20000, func() bool { return !t.term.Running() }, fail, func() {
+							say("terminal: exit status=%d notice=%v", t.lastStatus, strings.Contains(t.term.Text(), "The shell ended"))
+							t.restart()
+							waitFor("terminal restart", 20000, t.term.Running, fail, func() {
+								say("terminal: new shell=%v screen cleared=%v", t.term.Running(), !strings.Contains(t.term.Text(), "forge-42"))
+								then()
+							})
+						})
+					})
+					return false
+				})
+			})
+		})
 	})
 }
