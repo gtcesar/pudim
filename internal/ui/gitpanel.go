@@ -1,0 +1,348 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
+
+	"goforge/internal/git"
+)
+
+// diffPage is the position of the Diff tab in the bottom notebook.
+const diffPage = 4
+
+// gitPanel is the sidebar page for the everyday Git loop: see what changed,
+// stage, commit. internal/git does the work. Nothing here pushes, pulls or
+// discards changes, and a commit happens only when the user presses Commit.
+type gitPanel struct {
+	w       *window
+	widget  *gtk.Box
+	branch  *gtk.Label
+	message *gtk.TextView
+	commit  *gtk.Button
+	status  *gtk.Label
+	list    *gtk.ListBox
+	rows    []gitRow
+	state   git.Status
+	// loaded is set once the page has been shown; busy while a git command
+	// started here is running.
+	loaded bool
+	busy   bool
+
+	diffView *gtksource.View
+	diffBuf  *gtksource.Buffer
+	diffPage *gtk.ScrolledWindow
+}
+
+// gitRow is what a list row stands for: a section header or one file in
+// the staged or the unstaged section.
+type gitRow struct {
+	header bool
+	file   git.File
+	staged bool
+}
+
+func newGitPanel(w *window) *gitPanel {
+	g := &gitPanel{w: w}
+
+	g.branch = gtk.NewLabel("")
+	g.branch.SetXAlign(0)
+	g.branch.SetHExpand(true)
+	g.branch.SetEllipsize(pango.EllipsizeEnd)
+	g.branch.AddCSSClass("heading")
+	top := gtk.NewBox(gtk.OrientationHorizontal, 4)
+	top.Append(g.branch)
+	top.Append(iconButton("view-refresh-symbolic", "Reload", g.load))
+
+	g.message = gtk.NewTextView()
+	g.message.SetWrapMode(gtk.WrapWordChar)
+	g.message.SetAcceptsTab(false)
+	g.message.SetTopMargin(4)
+	g.message.SetBottomMargin(4)
+	g.message.SetLeftMargin(6)
+	g.message.SetRightMargin(6)
+	msgScroll := gtk.NewScrolledWindow()
+	msgScroll.SetMinContentHeight(64)
+	msgScroll.SetChild(g.message)
+	msgFrame := gtk.NewFrame("")
+	msgFrame.SetLabelWidget(nil)
+	msgFrame.SetChild(msgScroll)
+	msgFrame.SetTooltipText("Commit message")
+
+	g.commit = gtk.NewButtonWithLabel("Commit")
+	g.commit.AddCSSClass("suggested-action")
+	g.commit.SetTooltipText("Commit the staged changes")
+	g.commit.ConnectClicked(g.doCommit)
+	stageAll := gtk.NewButtonWithLabel("Stage all")
+	stageAll.SetTooltipText("Stage every change, including new files")
+	stageAll.ConnectClicked(g.stageAll)
+	buttons := gtk.NewBox(gtk.OrientationHorizontal, 6)
+	buttons.Append(g.commit)
+	buttons.Append(stageAll)
+
+	g.status = gtk.NewLabel("")
+	g.status.SetXAlign(0)
+	g.status.SetEllipsize(pango.EllipsizeEnd)
+	g.status.AddCSSClass("dim-label")
+
+	g.list = gtk.NewListBox()
+	g.list.SetSelectionMode(gtk.SelectionSingle)
+	g.list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
+		if i := row.Index(); i >= 0 && i < len(g.rows) && !g.rows[i].header {
+			g.showDiff(g.rows[i])
+		}
+	})
+	scroll := gtk.NewScrolledWindow()
+	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	scroll.SetVExpand(true)
+	scroll.SetChild(g.list)
+
+	g.widget = gtk.NewBox(gtk.OrientationVertical, 6)
+	g.widget.SetMarginTop(6)
+	g.widget.SetMarginStart(6)
+	g.widget.SetMarginEnd(6)
+	g.widget.Append(top)
+	g.widget.Append(msgFrame)
+	g.widget.Append(buttons)
+	g.widget.Append(g.status)
+	g.widget.Append(scroll)
+
+	g.diffBuf = gtksource.NewBuffer(nil)
+	if lang := gtksource.LanguageManagerGetDefault().Language("diff"); lang != nil {
+		g.diffBuf.SetLanguage(lang)
+	}
+	g.diffView = gtksource.NewViewWithBuffer(g.diffBuf)
+	g.diffView.SetEditable(false)
+	g.diffView.SetMonospace(true)
+	g.diffView.SetCursorVisible(false)
+	g.diffPage = gtk.NewScrolledWindow()
+	g.diffPage.SetChild(g.diffView)
+	return g
+}
+
+// shown is called when the page becomes visible.
+func (g *gitPanel) shown() {
+	g.loaded = true
+	g.load()
+}
+
+// call runs a git operation off the main thread and then reloads the
+// status. One at a time: a second request while busy is dropped.
+func (g *gitPanel) call(what string, op func(context.Context) error, after func(error)) {
+	if g.busy {
+		return
+	}
+	g.busy = true
+	g.status.SetText(what + "…")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		var st git.Status
+		err := op(ctx)
+		var statusErr error
+		st, statusErr = git.GetStatus(ctx, g.w.root)
+		glib.IdleAdd(func() {
+			g.busy = false
+			g.show(st, statusErr)
+			if after != nil {
+				after(err)
+			} else if err != nil {
+				showError(&g.w.win.Window, what+" failed", err)
+			}
+		})
+	}()
+}
+
+func (g *gitPanel) load() {
+	g.call("Reading", func(context.Context) error { return nil }, nil)
+}
+
+func (g *gitPanel) show(st git.Status, err error) {
+	g.rows = g.rows[:0]
+	g.list.RemoveAll()
+	usable := err == nil
+	g.commit.SetSensitive(usable)
+	g.message.SetSensitive(usable)
+	switch {
+	case errors.Is(err, git.ErrNotRepo):
+		g.branch.SetText("No repository")
+		g.status.SetText("This project is not in a Git repository")
+		return
+	case err != nil:
+		g.branch.SetText("Git")
+		g.status.SetText(err.Error())
+		g.status.SetTooltipText(err.Error())
+		return
+	}
+	g.state = st
+	g.status.SetTooltipText("")
+
+	name := st.Branch
+	if name == "" {
+		name = "detached HEAD"
+	}
+	if st.Ahead > 0 || st.Behind > 0 {
+		name += fmt.Sprintf("  ↑%d ↓%d", st.Ahead, st.Behind)
+	}
+	g.branch.SetText(name)
+
+	var staged, changes []git.File
+	for _, f := range st.Files {
+		if f.Staged() {
+			staged = append(staged, f)
+		}
+		if f.Unstaged() {
+			changes = append(changes, f)
+		}
+	}
+	section := func(title string, files []git.File, isStaged bool) {
+		if len(files) == 0 {
+			return
+		}
+		head := gtk.NewLabel(fmt.Sprintf("%s (%d)", title, len(files)))
+		head.SetXAlign(0)
+		head.AddCSSClass("caption-heading")
+		head.SetMarginTop(6)
+		g.rows = append(g.rows, gitRow{header: true})
+		g.list.Append(head)
+		for _, f := range files {
+			row := gitRow{file: f, staged: isStaged}
+			g.rows = append(g.rows, row)
+			g.list.Append(g.fileRow(row))
+		}
+	}
+	section("Staged", staged, true)
+	section("Changes", changes, false)
+	switch {
+	case len(st.Files) == 0:
+		g.status.SetText("Nothing to commit")
+	default:
+		g.status.SetText(fmt.Sprintf("%d staged, %d not staged", len(staged), len(changes)))
+	}
+}
+
+func (g *gitPanel) fileRow(r gitRow) gtk.Widgetter {
+	letter := r.file.Worktree
+	switch {
+	case r.staged:
+		letter = r.file.Index
+	case r.file.Untracked:
+		letter = "?"
+	case r.file.Conflict:
+		letter = "!"
+	}
+	mark := gtk.NewLabel(letter)
+	mark.AddCSSClass("monospace")
+	mark.SetWidthChars(2)
+	name := gtk.NewLabel(r.file.Path)
+	name.SetXAlign(0)
+	name.SetHExpand(true)
+	name.SetEllipsize(pango.EllipsizeStart)
+	name.SetTooltipText(r.file.Path)
+
+	row := gtk.NewBox(gtk.OrientationHorizontal, 4)
+	row.Append(mark)
+	row.Append(name)
+	var btn *gtk.Button
+	if r.staged {
+		btn = iconButton("list-remove-symbolic", "Unstage", func() { g.unstage(r.file.Path) })
+	} else {
+		btn = iconButton("list-add-symbolic", "Stage", func() { g.stage(r.file.Path) })
+	}
+	btn.SetHasFrame(false)
+	row.Append(btn)
+	return row
+}
+
+func (g *gitPanel) stage(path string) {
+	g.call("Staging", func(ctx context.Context) error { return git.Stage(ctx, g.state.Root, path) }, nil)
+}
+
+func (g *gitPanel) unstage(path string) {
+	g.call("Unstaging", func(ctx context.Context) error { return git.Unstage(ctx, g.state.Root, path) }, nil)
+}
+
+func (g *gitPanel) stageAll() {
+	var paths []string
+	for _, f := range g.state.Files {
+		if f.Unstaged() {
+			paths = append(paths, f.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return
+	}
+	g.call("Staging", func(ctx context.Context) error { return git.Stage(ctx, g.state.Root, paths...) }, nil)
+}
+
+func (g *gitPanel) messageText() string {
+	buf := g.message.Buffer()
+	return buf.Text(buf.StartIter(), buf.EndIter(), false)
+}
+
+// doCommit commits what is staged. Unsaved editor changes are not part of
+// it, which the status line says rather than saving behind the user's back.
+func (g *gitPanel) doCommit() {
+	message := g.messageText()
+	staged := 0
+	for _, f := range g.state.Files {
+		if f.Staged() {
+			staged++
+		}
+	}
+	switch {
+	case staged == 0:
+		g.status.SetText("Nothing is staged: use + on a file first")
+		return
+	case strings.TrimSpace(message) == "":
+		g.status.SetText("Write a commit message first")
+		g.message.GrabFocus()
+		return
+	}
+	var hash string
+	g.call("Committing", func(ctx context.Context) (err error) {
+		hash, err = git.Commit(ctx, g.state.Root, message)
+		return err
+	}, func(err error) {
+		if err != nil {
+			showError(&g.w.win.Window, "The commit was not made", err)
+			return
+		}
+		g.message.Buffer().SetText("")
+		g.status.SetText("Committed " + hash)
+	})
+}
+
+// showDiff puts one file's change in the Diff tab.
+func (g *gitPanel) showDiff(r gitRow) {
+	root, path, staged := g.state.Root, r.file.Path, r.staged
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		diff, err := git.Diff(ctx, root, path, staged)
+		glib.IdleAdd(func() {
+			switch {
+			case err != nil:
+				diff = err.Error()
+			case diff == "":
+				diff = "No textual change to show for " + path + " (binary file, or mode change only).\n"
+			}
+			if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(g.w.theme); scheme != nil {
+				g.diffBuf.SetStyleScheme(scheme)
+			}
+			g.diffBuf.SetText(diff)
+			g.w.run.bottom.SetCurrentPage(diffPage)
+		})
+	}()
+}
+
+func (g *gitPanel) diffText() string {
+	return g.diffBuf.Text(g.diffBuf.StartIter(), g.diffBuf.EndIter(), false)
+}

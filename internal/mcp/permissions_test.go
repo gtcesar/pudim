@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -332,6 +333,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 	}
 	want := map[string]bool{
 		"project_inspect": true, "module_list": true, "search_text": true, // read-only
+		"git_status": true, "git_diff": true,
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
@@ -607,5 +609,67 @@ func TestSearchTextStaysInTheWorkspaceAndOutOfSecrets(t *testing.T) {
 	h.store.Set(h.root, permissions.Read, permissions.Deny)
 	if res := h.call(t, "search_text", map[string]any{"query": "findme"}, nil); !res.IsError {
 		t.Error("search ran with read denied")
+	}
+}
+
+func TestGitToolsReadOnlyAndConfined(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	goModule(t, root, "example.test/app")
+	write := func(name, body string) {
+		path := filepath.Join(base, name)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=T", "-c", "user.email=t@example.test"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write("ws/main.go", "package main\n")
+	write("ws/.env", "TOKEN=old\n")
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "first")
+	write("ws/main.go", "package main\n\n// changed\n")
+	write("ws/.env", "TOKEN=new-secret\n")
+	write("outside.txt", "x\n")
+	h := connect(t, root)
+
+	var st struct {
+		Branch string
+		Files  []struct{ Path, Worktree string }
+	}
+	if res := h.call(t, "git_status", nil, &st); res.IsError {
+		t.Fatalf("git_status: %s", resultText(res))
+	}
+	if st.Branch != "main" || len(st.Files) != 2 {
+		t.Errorf("status = %+v", st)
+	}
+
+	var d struct{ Diff string }
+	if res := h.call(t, "git_diff", map[string]any{"path": "main.go"}, &d); res.IsError || !strings.Contains(d.Diff, "+// changed") {
+		t.Errorf("git_diff main.go: isError=%v diff=%q", res.IsError, d.Diff)
+	}
+	for _, p := range []string{".env", ".git/config", "../outside.txt", filepath.Join(base, "outside.txt"), ""} {
+		res := h.call(t, "git_diff", map[string]any{"path": p}, nil)
+		if !res.IsError || strings.Contains(resultText(res), "new-secret") {
+			t.Errorf("git_diff %q: isError=%v text=%s", p, res.IsError, resultText(res))
+		}
+	}
+	// The tools must not have changed anything.
+	out, _ := exec.Command("git", "-C", root, "status", "--porcelain").Output()
+	if !strings.Contains(string(out), " M main.go") || strings.Contains(string(out), "A ") {
+		t.Errorf("repository state after read-only tools: %q", out)
 	}
 }

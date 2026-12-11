@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"goforge/internal/git"
 	"goforge/internal/gotest"
 	"goforge/internal/modules"
 	"goforge/internal/permissions"
@@ -54,6 +56,24 @@ func (s *Server) registerTools() {
 		// are trying to find.
 		return request{Summary: "search the project's files", Params: map[string]any{"dir": in.Dir, "regexp": in.Regexp}}
 	}, s.searchText)
+
+	register(s, &sdk.Tool{
+		Name: "git_status",
+		Description: "Report the Git branch, how far it is ahead of or behind its upstream, and every " +
+			"changed or untracked file with its staged and unstaged status letters.",
+		Annotations: readOnly("Git status"),
+	}, permissions.Read, func(in dirInput) request {
+		return request{Summary: "read the Git status", Params: map[string]any{"dir": in.Dir}}
+	}, s.gitStatus)
+
+	register(s, &sdk.Tool{
+		Name: "git_diff",
+		Description: "Return the uncommitted change to one file as a unified diff: the unstaged change, " +
+			"or with staged=true the staged one. Hidden files such as .env are refused.",
+		Annotations: readOnly("Git diff of a file"),
+	}, permissions.Read, func(in gitDiffInput) request {
+		return request{Summary: "read the Git diff of a file", Params: map[string]any{"path": in.Path, "staged": in.Staged}}
+	}, s.gitDiff)
 
 	register(s, &sdk.Tool{
 		Name: "build_execute",
@@ -161,6 +181,66 @@ func (s *Server) moduleList(ctx context.Context, in moduleListInput) (outcome[*m
 		return none, err
 	}
 	return outcome[*moduleListOutput]{Result: &moduleListOutput{Modules: mods}}, nil
+}
+
+func (s *Server) gitStatus(ctx context.Context, in dirInput) (outcome[*git.Status], error) {
+	dir, err := s.resolve(in.Dir)
+	if err != nil {
+		return outcome[*git.Status]{}, err
+	}
+	st, err := git.GetStatus(ctx, dir)
+	if err != nil {
+		return outcome[*git.Status]{}, err
+	}
+	// The repository may start above the workspace; its location is not
+	// the client's business beyond the workspace it was given.
+	if _, err := s.resolve(st.Root); err != nil {
+		st.Root = ""
+	}
+	return outcome[*git.Status]{Result: &st}, nil
+}
+
+type gitDiffInput struct {
+	Path   string `json:"path" jsonschema:"file, absolute or relative to the workspace root"`
+	Staged bool   `json:"staged,omitempty" jsonschema:"show the staged change instead of the unstaged one"`
+}
+
+type gitDiffOutput struct {
+	Diff string `json:"diff" jsonschema:"unified diff; empty when the file has no such change"`
+}
+
+func (s *Server) gitDiff(ctx context.Context, in gitDiffInput) (outcome[*gitDiffOutput], error) {
+	var none outcome[*gitDiffOutput]
+	if in.Path == "" {
+		return none, errors.New("path is required")
+	}
+	// Join by hand: the file may have been deleted, and resolve needs
+	// the path to exist. Its directory must, and must be in the workspace.
+	path := in.Path
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(s.root, path)
+	}
+	dir, err := s.resolve(filepath.Dir(path))
+	if err != nil {
+		return none, err
+	}
+	path = filepath.Join(dir, filepath.Base(path))
+	// Same rule as search: hidden files are where secrets live, and a
+	// diff would hand their contents to the client.
+	rel, _ := filepath.Rel(s.root, path)
+	for _, elem := range strings.Split(filepath.ToSlash(rel), "/") {
+		if strings.HasPrefix(elem, ".") {
+			return none, fmt.Errorf("path %q is a hidden file or inside a hidden directory; those are not exposed", in.Path)
+		}
+	}
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return none, fmt.Errorf("path %q is a symbolic link", in.Path)
+	}
+	diff, err := git.Diff(ctx, dir, path, in.Staged)
+	if err != nil {
+		return none, err
+	}
+	return outcome[*gitDiffOutput]{Result: &gitDiffOutput{Diff: diff}}, nil
 }
 
 type searchInput struct {

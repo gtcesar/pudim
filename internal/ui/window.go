@@ -84,6 +84,7 @@ type window struct {
 	run      *runPanel
 	modules  *modulesPanel
 	search   *searchPanel
+	git      *gitPanel
 	findBar  *findBar
 	sidebar  *gtk.Stack
 
@@ -129,10 +130,15 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.sidebar.AddTitled(w.tree.widget, "files", "Files")
 	w.search = newSearchPanel(w)
 	w.sidebar.AddTitled(w.search.widget, "search", "Search")
+	w.git = newGitPanel(w)
+	w.sidebar.AddTitled(w.git.widget, "git", "Git")
 	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
 	w.sidebar.NotifyProperty("visible-child", func() {
-		if w.sidebar.VisibleChildName() == "modules" {
+		switch w.sidebar.VisibleChildName() {
+		case "modules":
 			w.modules.shown()
+		case "git":
+			w.git.shown()
 		}
 	})
 	switcher := gtk.NewStackSwitcher()
@@ -163,6 +169,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.win.SetDefaultSize(1280, 800)
 
 	w.run = newRunPanel(w)
+	w.run.bottom.AppendPage(w.git.diffPage, gtk.NewLabel("Diff"))
 	split := gtk.NewPaned(gtk.OrientationVertical)
 	split.SetStartChild(paned)
 	split.SetEndChild(w.run.bottom)

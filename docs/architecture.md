@@ -8,6 +8,7 @@ internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runner    build and run main packages; parse compiler diagnostics
+internal/git       status, diff, stage and commit through the git command
 internal/gotest    run go test -json and build a report of the results
 internal/modules   dependencies through go list -m, go get and go mod tidy
 internal/permissions  what MCP clients may do per workspace; audit log
@@ -158,6 +159,29 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Git
+
+`internal/git` drives the `git` command for the everyday loop: status
+(porcelain v2), the diff of one file, stage, unstage, commit. It contains
+nothing that pushes, pulls, rewrites history or discards work, so there is
+no destructive operation to confirm yet; those arrive with their
+confirmations when they are built.
+
+- Paths are checked to be inside the repository and passed after `--` as
+  `:(literal)` pathspecs, so a file called `--all` or `*.txt` is only that
+  file. The commit message goes as `--message=<text>`.
+- git runs with prompts and editors disabled: a command that needs a
+  password fails instead of hanging. Commits run the repository's hooks.
+- A commit is made only by the Commit button, takes only what is staged,
+  and never saves editor buffers first; unsaved edits are simply not in it.
+
+Over MCP only reading is exposed. `git_diff` takes one file and refuses
+hidden files and symbolic links, for the same reason search skips them.
+
+Not built yet: push, pull, fetch, branches, history, discarding changes,
+staging individual hunks, conflict resolution, and change markers in the
+editor gutter and the file tree.
+
 ## File operations
 
 Creating, renaming and deleting go through `internal/workspace`
@@ -257,7 +281,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |

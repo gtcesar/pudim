@@ -100,7 +100,9 @@ func selfTest(w *window) {
 						selfTestFolding(w, say, fail, func() {
 							selfTestSearch(w, say, fail, func() {
 								selfTestFiles(w, say)
-								selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
+								selfTestGit(w, say, fail, func() {
+									selfTestTests(w, say, fail, func() { selfTestRun(w, say, fail) })
+								})
 							})
 						})
 					})
@@ -559,4 +561,58 @@ func selfTestFiles(w *window, say func(string, ...any)) {
 	err = w.deletePath(moved, false)
 	say("files: folder deleted err=%v on disk=%v row=%v tab closed=%v", err, onDisk(moved), shown(moved), w.find(d.path) == nil)
 	say("files: deleting the project root: %v", w.deletePath(w.root, false))
+}
+
+// selfTestGit expects the scratch project to be a Git repository with at
+// least one commit, and an identity in the environment. It commits there.
+func selfTestGit(w *window, say, fail func(string, ...any), then func()) {
+	g := w.git
+	idle := func() bool { return !g.busy }
+	row := func(path string, staged bool) (gitRow, bool) {
+		for _, r := range g.rows {
+			if !r.header && r.file.Path == path && r.staged == staged {
+				return r, true
+			}
+		}
+		return gitRow{}, false
+	}
+	note := filepath.Join(w.root, "gitnote.txt")
+	os.WriteFile(note, []byte("hello from the self-test\n"), 0o644)
+	say("git: loaded before the page is shown=%v", g.loaded)
+	w.sidebar.SetVisibleChildName("git")
+	waitFor("git status", 20000, idle, fail, func() {
+		_, listed := row("gitnote.txt", false)
+		say("git: branch=%q status=%q new file listed as a change=%v", g.branch.Text(), g.status.Text(), listed)
+
+		g.doCommit()
+		say("git: commit with nothing staged: status=%q busy=%v", g.status.Text(), g.busy)
+
+		g.stage("gitnote.txt")
+		waitFor("git add", 20000, idle, fail, func() {
+			r, staged := row("gitnote.txt", true)
+			_, still := row("gitnote.txt", false)
+			say("git: after staging: staged=%v letter=%q still under changes=%v", staged, r.file.Index, still)
+
+			g.doCommit()
+			say("git: commit without a message: status=%q busy=%v", g.status.Text(), g.busy)
+
+			g.showDiff(r)
+			waitFor("diff", 20000, func() bool { return g.diffText() != "" }, fail, func() {
+				say("git: diff tab shown=%v has the new line=%v", w.run.bottom.CurrentPage() == diffPage,
+					strings.Contains(g.diffText(), "+hello from the self-test"))
+
+				g.message.Buffer().SetText("Add a note from the self-test")
+				g.doCommit()
+				waitFor("git commit", 30000, idle, fail, func() {
+					_, a := row("gitnote.txt", true)
+					_, b := row("gitnote.txt", false)
+					say("git: after commit: status=%q message cleared=%v file still listed=%v",
+						g.status.Text(), g.messageText() == "", a || b)
+					w.sidebar.SetVisibleChildName("files")
+					w.run.bottom.SetCurrentPage(0)
+					then()
+				})
+			})
+		})
+	})
 }

@@ -207,6 +207,9 @@ func (w *window) deletePath(path string, trash bool) error {
 // in the tree, and new contents for tabs without unsaved edits.
 func (w *window) syncWithDisk() {
 	w.tree.refreshAll()
+	if w.git.loaded {
+		w.git.load()
+	}
 	for _, d := range w.docs {
 		if !d.readOnly {
 			w.reloadIfUnmodified(d.path)

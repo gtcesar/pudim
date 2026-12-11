@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"goforge/internal/git"
 	"goforge/internal/gotest"
 	"goforge/internal/mcp"
 	"goforge/internal/modules"
@@ -35,6 +36,8 @@ Usage:
   goforge build [pkg]            check that a package compiles
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
+  goforge git status             branch and changed files (JSON)
+  goforge git diff [--staged] <file>
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
   goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
   goforge modules tidy           add missing and drop unused requirements
@@ -110,6 +113,25 @@ func run(args []string) int {
 		if len(res.Matches) == 0 {
 			return 1
 		}
+		return 0
+
+	case len(args) == 2 && args[0] == "git" && args[1] == "status":
+		st, err := git.GetStatus(ctx, ".")
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(st)
+
+	case (len(args) == 3 || len(args) == 4 && args[2] == "--staged") && args[0] == "git" && args[1] == "diff":
+		path := args[len(args)-1]
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		diff, err := git.Diff(ctx, ".", path, len(args) == 4)
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Print(diff)
 		return 0
 
 	case len(args) >= 1 && args[0] == "test":
