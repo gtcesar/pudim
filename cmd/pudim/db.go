@@ -1,0 +1,327 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/gtcesar/pudim/internal/database"
+	"github.com/gtcesar/pudim/internal/workspace"
+)
+
+// dbConnection is a connection as the command line prints it: what the
+// file has, where it is kept, and whether a password is kept for it.
+// Never the password.
+type dbConnection struct {
+	database.Connection
+	Scope       string `json:"scope"`
+	Address     string `json:"address"`
+	HasPassword bool   `json:"hasPassword"`
+}
+
+// runDB handles "pudim db ...". ok is false when the arguments match no
+// command, and the caller prints the usage.
+func runDB(ctx context.Context, args []string) (code int, ok bool) {
+	root, err := workspace.FindRoot(".")
+	if err != nil {
+		root = ""
+	}
+	store := database.Open(root, database.DefaultSecrets())
+	done := func(err error) (int, bool) {
+		if err != nil {
+			return fail(err), true
+		}
+		return 0, true
+	}
+	describe := func(c database.Connection) dbConnection {
+		pw, _ := store.Secret(&c, database.SecretPassword)
+		return dbConnection{Connection: c, Scope: c.Scope, Address: c.Address(), HasPassword: pw != ""}
+	}
+	// flags reads "-d database" and "-s schema" after the fixed arguments.
+	flags := func(rest []string) (db, schema string, ok bool) {
+		for i := 0; i < len(rest); i++ {
+			switch {
+			case rest[i] == "-d" && i+1 < len(rest):
+				i++
+				db = rest[i]
+			case rest[i] == "-s" && i+1 < len(rest):
+				i++
+				schema = rest[i]
+			default:
+				return "", "", false
+			}
+		}
+		return db, schema, true
+	}
+	// with opens a connection for one question.
+	with := func(id string, ask func(*database.Session) (any, error)) (int, bool) {
+		se, err := store.Connect(ctx, id)
+		if err != nil {
+			return fail(err), true
+		}
+		defer se.Close()
+		v, err := ask(se)
+		if err != nil {
+			return fail(err), true
+		}
+		return printJSON(v), true
+	}
+
+	switch {
+	case len(args) == 1 && args[0] == "list":
+		list, err := store.List()
+		if err != nil {
+			return fail(err), true
+		}
+		out := make([]dbConnection, 0, len(list))
+		for _, c := range list {
+			out = append(out, describe(c))
+		}
+		return printJSON(out), true
+
+	case len(args) >= 2 && args[0] == "add":
+		c, password, err := dbFromFlags(args[1], args[2:])
+		if err != nil {
+			return fail(err), true
+		}
+		if c.Scope == database.ScopeProject && root == "" {
+			return fail(errors.New("there is no Go project here; add --global to keep the connection with your own")), true
+		}
+		if err := store.Save(c); err != nil {
+			return fail(err), true
+		}
+		if password != "" {
+			if err := store.SetSecret(&c, database.SecretPassword, password); err != nil {
+				return fail(err), true
+			}
+			warnSecrets(store)
+		}
+		return printJSON(describe(c)), true
+
+	case (len(args) == 2 || len(args) == 3 && args[2] == "--ssh") && args[0] == "password":
+		c, err := store.Get(args[1])
+		if err != nil {
+			return fail(err), true
+		}
+		kind := database.SecretPassword
+		if len(args) == 3 {
+			kind = database.SecretSSH
+		}
+		value, err := readSecret()
+		if err != nil {
+			return fail(err), true
+		}
+		if err := store.SetSecret(c, kind, value); err != nil {
+			return fail(err), true
+		}
+		if value == "" {
+			fmt.Fprintln(os.Stderr, "forgotten")
+		} else {
+			warnSecrets(store)
+		}
+		return 0, true
+
+	case len(args) == 2 && args[0] == "remove":
+		return done(store.Delete(args[1]))
+
+	case len(args) == 3 && args[0] == "copy":
+		return done(store.Duplicate(args[1], args[2]))
+
+	case len(args) == 2 && args[0] == "test":
+		return with(args[1], func(se *database.Session) (any, error) {
+			version, err := se.Version(ctx)
+			if err != nil {
+				return nil, err
+			}
+			db, schema, err := se.Current(ctx)
+			if err != nil {
+				return nil, err
+			}
+			enforced, how := se.ReadOnly()
+			return struct {
+				OK       bool   `json:"ok"`
+				Version  string `json:"version"`
+				Database string `json:"database,omitempty"`
+				Schema   string `json:"schema,omitempty"`
+				ReadOnly bool   `json:"readOnly"`
+				// ReadOnlyBy is how the server refuses changes; empty
+				// for a read-only connection means it does not.
+				ReadOnlyBy string `json:"readOnlyBy,omitempty"`
+			}{true, version, db, schema, se.Conn.ReadOnly && enforced, how}, nil
+		})
+
+	case (len(args) == 1 || len(args) == 2 && args[1] == "--save") && args[0] == "import-env":
+		if root == "" {
+			return fail(errors.New("there is no Go project here to read a .env from")), true
+		}
+		proposals, err := database.FromEnvFile(filepath.Join(root, ".env"))
+		if err != nil {
+			return fail(err), true
+		}
+		type proposal struct {
+			database.Proposal
+			HasPassword bool `json:"hasPassword"`
+			Saved       bool `json:"saved"`
+		}
+		out := make([]proposal, 0, len(proposals))
+		for _, p := range proposals {
+			item := proposal{Proposal: p, HasPassword: p.Password != ""}
+			if len(args) == 2 {
+				if err := store.Save(p.Connection); err != nil {
+					return fail(err), true
+				}
+				if err := store.SetSecret(&p.Connection, database.SecretPassword, p.Password); err != nil {
+					return fail(err), true
+				}
+				item.Saved = true
+			}
+			out = append(out, item)
+		}
+		if len(args) == 2 && len(out) > 0 {
+			warnSecrets(store)
+		}
+		return printJSON(out), true
+
+	case len(args) == 2 && args[0] == "databases":
+		return with(args[1], func(se *database.Session) (any, error) { return se.Databases(ctx) })
+
+	case len(args) >= 2 && (args[0] == "schemas" || args[0] == "tables" || args[0] == "routines" || args[0] == "sequences"):
+		db, schema, ok := flags(args[2:])
+		if !ok {
+			return 0, false
+		}
+		return with(args[1], func(se *database.Session) (any, error) {
+			switch args[0] {
+			case "schemas":
+				return se.Schemas(ctx, db)
+			case "routines":
+				return se.Routines(ctx, db, schema)
+			case "sequences":
+				return se.Sequences(ctx, db, schema)
+			}
+			return se.Objects(ctx, db, schema)
+		})
+
+	case len(args) >= 3 && args[0] == "describe":
+		db, schema, ok := flags(args[3:])
+		if !ok {
+			return 0, false
+		}
+		return with(args[1], func(se *database.Session) (any, error) {
+			return se.Table(ctx, database.Ref{Database: db, Schema: schema, Name: args[2]})
+		})
+	}
+	return 0, false
+}
+
+// warnSecrets says so when a password just given will not be there the
+// next time.
+func warnSecrets(store *database.Store) {
+	if !store.SecretsLast() {
+		fmt.Fprintln(os.Stderr, "note: this machine has no credential store that answers; the password is not kept, and is asked for again")
+	}
+}
+
+// readSecret reads a secret from the standard input: one line. It is not
+// an argument because arguments are seen by every process of the user
+// and kept in the shell's history.
+func readSecret() (string, error) {
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && line == "" {
+		return "", nil // nothing piped in: the secret is forgotten
+	}
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
+// dbFromFlags reads the settings of "db add".
+func dbFromFlags(id string, args []string) (c database.Connection, password string, err error) {
+	c = database.Connection{ID: id, Scope: database.ScopeProject}
+	tls, ssh := database.TLS{}, database.SSH{}
+	number := func(s, what string) int {
+		n, convErr := strconv.Atoi(s)
+		if convErr != nil && err == nil {
+			err = fmt.Errorf("%s is a number, not %q", what, s)
+		}
+		return n
+	}
+	for i := 0; i < len(args); i++ {
+		flag := args[i]
+		switch flag {
+		case "--read-only":
+			c.ReadOnly = true
+			continue
+		case "--global":
+			c.Scope = database.ScopeGlobal
+			continue
+		case "--password-stdin":
+			if password, err = readSecret(); err != nil {
+				return c, "", err
+			}
+			continue
+		}
+		if i+1 >= len(args) {
+			return c, "", fmt.Errorf("%s is not an option of db add, or lacks its value", flag)
+		}
+		i++
+		v := args[i]
+		switch flag {
+		case "--driver":
+			c.Driver = v
+		case "--name":
+			c.Name = v
+		case "--host":
+			c.Host = v
+		case "--port":
+			c.Port = number(v, "the port")
+		case "--user":
+			c.User = v
+		case "--database":
+			c.Database = v
+		case "--file":
+			c.File = v
+		case "--env":
+			c.Environment = v
+		case "--timeout":
+			c.TimeoutSeconds = number(v, "the timeout")
+		case "--tls":
+			tls.Mode = v
+		case "--tls-ca":
+			tls.CAFile = v
+		case "--tls-cert":
+			tls.CertFile = v
+		case "--tls-key":
+			tls.KeyFile = v
+		case "--tls-name":
+			tls.ServerName = v
+		case "--ssh":
+			// user@host[:port]
+			user, host, found := strings.Cut(v, "@")
+			if !found {
+				return c, "", fmt.Errorf("--ssh is user@host or user@host:port, not %q", v)
+			}
+			ssh.User, ssh.Host = user, host
+			if h, p, cut := strings.Cut(host, ":"); cut {
+				ssh.Host, ssh.Port = h, number(p, "the SSH port")
+			}
+		case "--ssh-key":
+			ssh.KeyFile = v
+		default:
+			return c, "", fmt.Errorf("%s is not an option of db add", flag)
+		}
+	}
+	if err != nil {
+		return c, "", err
+	}
+	if tls != (database.TLS{}) {
+		c.TLS = &tls
+	}
+	if ssh != (database.SSH{}) {
+		c.SSH = &ssh
+	}
+	return c, password, nil
+}

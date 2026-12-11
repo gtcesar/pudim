@@ -95,6 +95,21 @@ Usage:
   {cmd} api env secret <env> <name>   read a secret's value from standard input
   {cmd} api env unset <env> <name>
   {cmd} api history [-n N]     requests sent from this machine (JSON); "history clear" forgets them
+  {cmd} db list                saved database connections (JSON, never a password)
+  {cmd} db add <id> --driver mysql|mariadb|postgres|sqlite|sqlserver [--host h] [--port n] [--user u]
+                                 [--database d] [--file f] [--name n] [--env development|staging|production]
+                                 [--read-only] [--timeout seconds] [--global] [--password-stdin]
+                                 [--tls require|verify-ca|verify-full] [--tls-ca f] [--tls-cert f --tls-key f] [--tls-name n]
+                                 [--ssh user@host[:port]] [--ssh-key f]
+                               save a connection, with the project or (--global) with your own
+  {cmd} db password <id> [--ssh]   keep the password read from standard input in the system's credential store
+  {cmd} db copy <id> <new>     duplicate a connection;  db remove <id>  deletes it and its password
+  {cmd} db test <id>           connect and say what answered (JSON)
+  {cmd} db import-env [--save] connections the project's .env describes; --save keeps them
+  {cmd} db databases <id>      databases of the server (JSON)
+  {cmd} db schemas|tables|routines|sequences <id> [-d database] [-s schema]
+  {cmd} db describe <id> <table> [-d database] [-s schema]
+                               columns, keys, indexes, constraints and triggers (JSON)
   {cmd} doctor                 show the Go installation and the tools the IDE uses
   {cmd} tools                  the same tools as JSON
   {cmd} tools install <name>[@version]   go install gopls, dlv or govulncheck
@@ -179,6 +194,11 @@ func run(args []string) int {
 
 	case len(args) >= 2 && args[0] == "api":
 		if code, ok := runAPI(ctx, args[1:]); ok {
+			return code
+		}
+
+	case len(args) >= 2 && args[0] == "db":
+		if code, ok := runDB(ctx, args[1:]); ok {
 			return code
 		}
 

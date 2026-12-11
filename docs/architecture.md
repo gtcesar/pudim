@@ -7,6 +7,7 @@ cmd/pudim          one binary: `open`, `run`, `build`, `modules`, `project inspe
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
 assets             artwork: icon, wordmark, mascot, splash; embedded where the IDE uses it
+internal/database  saved database connections, opening them, reading the catalogue
 internal/apiclient saved HTTP requests, environments, variables and sending them
 internal/goroutes  the HTTP routes a project's Go code registers, read from its syntax
 internal/apiexchange  collections in other tools' formats: curl, Postman, OpenAPI, Insomnia, Bruno
@@ -663,6 +664,60 @@ Not built yet: talking to a running IDE window over local IPC so the UI
 shows MCP activity as it happens and can draw the confirmation itself
 (which would remove the limit above), per-client rules, and remembering an
 approval for a session. The MCP tab reloads when opened or on Refresh.
+
+## Databases
+
+`internal/database` is the database client's core, with no GTK. Stage 1
+of 6 (see [database.md](database.md)): connections and the catalogue.
+
+**Connections** (`Store`) are JSON in two places, the project's
+`.pudim/db/connections.json` and the user's configuration directory. An
+id belongs to one of them. Secrets are behind the `Secrets` interface,
+which has two implementations because both are used: the operating
+system's store (`github.com/zalando/go-keyring`) and memory, which is
+what a machine without a store gets and what tests use. A project's
+secret is keyed by the project's path, so two projects with a
+connection of the same id do not share a password.
+
+**A session** (`Session`) is an open connection: a small `database/sql`
+pool, the SSH tunnel it goes through, and a cache of what was read of
+the catalogue. The cache has no invalidation of its own; `Refresh`
+empties it, and whatever changes a structure must call it.
+
+**Dialects** (`dialect`, one file per server) hold everything particular
+to a server: how it is opened, how a name is quoted, and the catalogue
+queries. Two questions shape the rest and are answered by the dialect,
+not assumed:
+
+- `perDatabase`: a PostgreSQL connection reaches one database, so the
+  session keeps a pool per database asked about. The others reach every
+  database through one pool, by qualified names.
+- `hasSchemas`: PostgreSQL and SQL Server have schemas under a database;
+  MySQL, MariaDB and SQLite do not.
+
+The catalogue comes back in the same shapes for every server (`Object`,
+`Table`, `Column`, `Index`, `ForeignKey`, `Constraint`, `Trigger`,
+`Routine`), which is what a future diagram of relationships will read.
+
+**Read-only** is a session setting run on every connection the pool
+opens (`initConnector`), or a connection parameter; never a look at the
+SQL. `Session.ReadOnly` says in words what the server was asked, and
+says nothing for SQL Server, which cannot be asked.
+
+**The tunnel** gives the drivers a dial function, so nothing listens on
+the local machine; each pooled connection is a channel of one SSH
+connection, reopened once if it dropped. The host key is checked with
+`knownhosts`; there is no "accept anyway".
+
+Known limits: go-keyring runs `/usr/bin/security` on macOS by itself,
+outside `internal/process`, and the value is for a moment an argument of
+that command. SQLite check constraints are not listed (they exist only
+in the table's SQL). PostgreSQL routines need version 11.
+
+Tests talk to real servers: SQLite always, MySQL and PostgreSQL when
+`PUDIM_TEST_MYSQL` and `PUDIM_TEST_POSTGRES` name a throwaway database
+(the tests refuse one whose name does not say "test"). The SSH tunnel is
+tested with an SSH server inside the test, in front of those servers.
 
 ## API client
 

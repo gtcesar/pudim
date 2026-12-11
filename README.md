@@ -406,6 +406,56 @@ straight into a request, rather than kept as a secret, is in a file meant
 to be shared and agents read it like the rest; and a secret that a server
 returns transformed (encoded, hashed, cut) is not recognised.
 
+## Databases
+
+Pudim is growing a database client of its own, for MySQL, MariaDB,
+PostgreSQL, SQLite and Microsoft SQL Server. The first stage is done:
+connections, and reading what a server holds. It is reached from the
+command line for now; the explorer in the window, the data grid, the
+SQL editor and the MCP tools are the stages that follow
+([docs/database.md](docs/database.md) keeps the list).
+
+```bash
+pudim db add shop --driver postgres --host db.internal --user app --database shop \
+    --env production --read-only --tls verify-full --ssh ops@bastion.internal
+pudim db password shop < password.txt
+pudim db test shop
+pudim db tables shop -s public
+pudim db describe shop orders
+```
+
+- **Where a connection is kept.** With the project, in
+  `.pudim/db/connections.json`, which a team can commit; or with
+  `--global`, in your own configuration directory. Neither file ever
+  holds a password.
+- **Passwords** go to the operating system's credential store: the
+  Keychain on macOS, the Secret Service on Linux, the Credential Manager
+  on Windows. They are read from standard input, never from an argument.
+  On a machine with no credential store that answers, a password is not
+  kept at all and has to be given again.
+- **Read-only** is asked of the server, not guessed from the SQL:
+  PostgreSQL and MySQL/MariaDB sessions get read-only transactions, and
+  a SQLite file is opened read-only. SQL Server has no such setting, so
+  there a read-only connection is only as read-only as its login.
+  `pudim db test` says which applies.
+- **TLS** has three modes: `require` (encrypted, certificate not
+  checked), `verify-ca` and `verify-full`, with your own authorities
+  and a client certificate if the server wants one.
+- **SSH tunnel.** `--ssh user@host` reaches the server through another
+  machine, with a key file, a password or the running SSH agent. The
+  machine's key is checked against `~/.ssh/known_hosts`, like `ssh`
+  does; one that is not there is refused, and connecting once with
+  `ssh` records it.
+- **`.env`.** `pudim db import-env` shows the connections the project's
+  `.env` describes (`DATABASE_URL`, `DB_*`, `POSTGRES_*`, `MYSQL_*`) and
+  changes nothing; `--save` keeps them, with the password in the
+  credential store.
+- **Nothing counts rows.** The number beside a table is the server's own
+  estimate, or -1.
+
+Not verified: SQL Server and MariaDB. Their code is written and
+compiles, and no such server was at hand to run it against.
+
 ## Name
 
 | | |
