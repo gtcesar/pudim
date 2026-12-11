@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,6 +31,11 @@ type Result struct {
 	// opened to run this: a transaction that was open, and whatever the
 	// session had set, went with the old one.
 	Reconnected bool `json:"reconnected,omitempty"`
+	// Renewed says the answer was so much longer than what was kept
+	// that the connection was given up instead of reading it all, and
+	// the next statement runs on a new one: what the session had set
+	// (variables, temporary tables) is gone.
+	Renewed bool `json:"renewed,omitempty"`
 }
 
 // Console is one connection kept for somebody typing SQL: what a
@@ -41,10 +47,23 @@ type Console struct {
 
 	// mu is held while a statement runs: the connection does one thing
 	// at a time.
-	mu   sync.Mutex
+	mu sync.Mutex
+	// db holds conn and nothing else: the console's connection is its
+	// own, not one of the session's pool.
+	db   *sql.DB
 	conn *sql.Conn
 	tx   *sql.Tx
 }
+
+// drainBudget is how long Run waits for the rows it does not keep. A
+// connection is free for the next statement only when the answer to
+// this one has been read to its end, and the end of "SELECT * FROM" a
+// table of millions, over a network, is minutes away. After this long
+// the statement is stopped instead, which costs the connection: Run
+// opens another and says so (Result.Renewed). Inside a transaction
+// there is no such way out, since the transaction would go with the
+// connection, and the rows are read to the end.
+var drainBudget = 2 * time.Second
 
 // Console opens a console on a database of the server ("" for the
 // connection's own).
@@ -57,11 +76,7 @@ func (se *Session) Console(ctx context.Context, database string) (*Console, erro
 }
 
 func (c *Console) open(ctx context.Context) error {
-	db, err := c.se.pool(c.database)
-	if err != nil {
-		return err
-	}
-	conn, err := db.Conn(ctx)
+	db, conn, err := c.se.own(ctx, c.database)
 	if err != nil {
 		return err
 	}
@@ -70,16 +85,17 @@ func (c *Console) open(ctx context.Context) error {
 	if c.database != "" && !c.se.d.perDatabase() && c.se.Conn.Driver != SQLite {
 		if _, err := conn.ExecContext(ctx, "USE "+c.se.d.quote(c.database)); err != nil {
 			conn.Close()
+			c.se.disown(db)
 			return err
 		}
 	}
-	c.conn = conn
+	c.db, c.conn = db, conn
 	return nil
 }
 
-// discard gives the connection up for good. It does not go back to the
-// pool: what was typed may have left it in another database, or with
-// settings nobody else expects.
+// discard gives the connection up for good. Nobody else gets it: what
+// was typed may have left it in another database, or with settings
+// nobody else expects.
 func (c *Console) discard() {
 	if c.tx != nil {
 		c.tx.Rollback()
@@ -89,6 +105,10 @@ func (c *Console) discard() {
 		c.conn.Raw(func(any) error { return driver.ErrBadConn })
 		c.conn.Close()
 		c.conn = nil
+	}
+	if c.db != nil {
+		c.se.disown(c.db)
+		c.db = nil
 	}
 }
 
@@ -113,6 +133,15 @@ var errLost = errors.New("database: the connection was lost and opened again")
 // ready makes sure there is a connection that answers. Stopping a
 // statement can cost the connection it ran on.
 func (c *Console) ready(ctx context.Context) error {
+	// Closing a pool does not take away a connection somebody holds, so
+	// the console looks for itself.
+	c.se.mu.Lock()
+	closed := c.se.pools == nil
+	c.se.mu.Unlock()
+	if closed {
+		c.discard()
+		return errors.New("database: the connection is closed")
+	}
 	if c.conn != nil {
 		if c.tx != nil {
 			return nil
@@ -211,7 +240,11 @@ func (c *Console) Run(ctx context.Context, stmt string, maxRows int) (*Result, e
 			}
 			return nil
 		}
-		rows, err := q.QueryContext(ctx, stmt)
+		// Its own context, so that an answer much longer than what is
+		// kept can be stopped without stopping the caller's.
+		qctx, stop := context.WithCancel(ctx)
+		defer stop()
+		rows, err := q.QueryContext(qctx, stmt)
 		if err != nil {
 			return err
 		}
@@ -231,7 +264,26 @@ func (c *Console) Run(ctx context.Context, stmt string, maxRows int) (*Result, e
 		for rows.Next() {
 			if len(res.Rows) == maxRows {
 				res.More = true
-				break
+				if c.tx != nil {
+					break
+				}
+				// Closing reads what is left. If that takes too long the
+				// statement is stopped, and the connection with it.
+				var gaveUp atomic.Bool
+				timer := time.AfterFunc(drainBudget, func() {
+					gaveUp.Store(true)
+					stop()
+				})
+				if drainBudget <= 0 {
+					gaveUp.Store(true)
+					stop()
+				}
+				rows.Close()
+				timer.Stop()
+				if gaveUp.Load() {
+					res.Renewed = true
+				}
+				return nil
 			}
 			if err := rows.Scan(into...); err != nil {
 				return err
@@ -247,6 +299,11 @@ func (c *Console) Run(ctx context.Context, stmt string, maxRows int) (*Result, e
 	res.ElapsedMS = time.Since(started).Milliseconds()
 	if err != nil {
 		return nil, err
+	}
+	if res.Renewed {
+		// The old connection may be half way through an answer nobody
+		// will read. The next statement finds a new one.
+		c.discard()
 	}
 	return res, nil
 }

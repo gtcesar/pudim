@@ -4,8 +4,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
+
+// historyMu keeps two consoles of this program from reading the file,
+// each adding its statement, and one writing over the other's. Another
+// program (pudim db query while the window is open) is not kept out:
+// the file is replaced whole, so it is never half written, but of two
+// statements written in the same instant one can be lost.
+var historyMu sync.Mutex
 
 // History is the statements somebody ran on a connection, newest first.
 // It is kept in the user's own configuration directory, never with the
@@ -56,11 +64,19 @@ func (s *Store) writeHistory(all map[string][]HistoryEntry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	// Written beside and renamed: a file cut short would read as no
+	// history at all, and the next statement would write that down.
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // History lists what was run on a connection, newest first.
 func (s *Store) History(c *Connection) []HistoryEntry {
+	historyMu.Lock()
+	defer historyMu.Unlock()
 	return s.readHistory()[s.secretKey(c, "history")]
 }
 
@@ -85,6 +101,8 @@ func (s *Store) Remember(c *Connection, e HistoryEntry) error {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
+	historyMu.Lock()
+	defer historyMu.Unlock()
 	all := s.readHistory()
 	key := s.secretKey(c, "history")
 	list := all[key]
@@ -101,6 +119,8 @@ func (s *Store) Remember(c *Connection, e HistoryEntry) error {
 
 // ForgetHistory empties a connection's history.
 func (s *Store) ForgetHistory(c *Connection) error {
+	historyMu.Lock()
+	defer historyMu.Unlock()
 	all := s.readHistory()
 	delete(all, s.secretKey(c, "history"))
 	return s.writeHistory(all)

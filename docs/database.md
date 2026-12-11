@@ -9,7 +9,7 @@ The database client is built in six stages. This file says where it is.
 | 3 | Data grid: a reusable grid, pages, filters, ordering, editing | done |
 | 4 | SQL editor: running, results, history, completion, transactions | done |
 | 5 | Integrations: MCP tools, Go code from tables, import and export | done |
-| 6 | Quality: performance, memory, concurrency, documentation | next |
+| 6 | Quality: performance, memory, concurrency, documentation | done |
 
 ## Decided
 
@@ -91,9 +91,9 @@ The database client is built in six stages. This file says where it is.
 ## Decided in stage 4
 
 - A console is one connection of its own, closed for good when the tab
-  closes and never returned to the pool. A session's pool is four
-  connections, so three consoles with statements running leave one for
-  everything else on that connection.
+  closes. (Until stage 6 it was taken from the session's pool of four,
+  and the fourth open console left every table of that connection
+  waiting; see "Decided in stage 6".)
 - Reading a statement's words (`Split`, `Changes`, `Risky`) decides
   where to cut a script and when to ask "are you sure". It never
   decides what may run: a read-only connection is read-only because the
@@ -163,10 +163,9 @@ The database client is built in six stages. This file says where it is.
 
 ## Pending from stage 5
 
-- Import inserts row by row with a prepared statement. It is steady,
-  not fast: a million rows take minutes. There is no `COPY` or
-  `LOAD DATA`, no "update the rows that exist", and no mapping of a
-  file's columns to other names.
+- Import has no `COPY` or `LOAD DATA`, no "update the rows that
+  exist", and no mapping of a file's columns to other names. (It
+  inserted row by row until stage 6; now 500 rows a statement.)
 - CSV cannot tell a missing value from an empty text; both are written
   as an empty field, and an empty field is read as NULL where the
   column accepts it. Bytes are written as 0x and hexadecimal and are
@@ -188,3 +187,82 @@ The database client is built in six stages. This file says where it is.
   the rest is in the package's tests, on SQLite, with the read-only
   session also checked on PostgreSQL 16 and MySQL 8.
 - SQL Server and MariaDB: written, compiled, never run.
+
+## Decided in stage 6
+
+Stage 6 added no feature. It measured what was there against a table
+of a million rows, on SQLite, MySQL 8.0 and PostgreSQL 16 on the same
+machine, and fixed what the measuring and the race detector found.
+
+- **A console's connection is not the pool's.** It was, and a pool has
+  four: with four console tabs open, idle or not, the tree and every
+  grid of that connection waited for ever, with no message. A console
+  now opens a connection of its own (`Session.own`), which the session
+  still closes when it is closed.
+- **An answer nobody will read is not waited for.** A connection is
+  free only when the answer to the last statement was read to its end.
+  A console keeps 1000 rows; for the rest of `SELECT * FROM` a large
+  table it now waits two seconds (`drainBudget`), then stops the
+  statement and goes on with a new connection, saying so, since what
+  the session had set goes with the old one. In an open transaction it
+  reads to the end instead: giving the connection up would give the
+  transaction up.
+- **Import sends 500 rows a statement**, fewer where a server limits
+  the parameters of one. Each statement is behind a savepoint; when the
+  server refuses one, its rows are sent again one at a time, only to
+  find which line of the file to name. Then everything is undone, as
+  before.
+- **The history file** is written beside and renamed, and one process
+  writes it one statement at a time. It was read, changed and written
+  with nothing in between: two consoles finishing together lost a
+  statement, and a write cut short read back as an empty history.
+- A console of a closed session answers that it is closed. It could go
+  on using the connection it held.
+
+Measured (`PUDIM_TEST_BIG=1 go test -run TestBig -v ./internal/database`;
+one run, a laptop, servers on the same machine, so the network costs
+nothing here and would cost most of the time elsewhere):
+
+| a million rows of about 85 bytes | SQLite | MySQL 8 | PostgreSQL 16 |
+|---|---|---|---|
+| first page of 200 | 0.4 ms | 4 ms | 18 ms |
+| a page 900 000 rows in, by offset | 12 ms | 118 ms | 84 ms |
+| a page by key (`id > 900000`) | 0.1 ms | 0.9 ms | 0.8 ms |
+| a page filtered on a column with no index | 39 ms | 173 ms | 92 ms |
+| counting every row (asked for, never automatic) | 11 ms | 9 ms | 16 ms |
+| exporting all of it as CSV (85 MB) | 0.38 s | 0.34 s | 0.35 s |
+| heap above where it was, while exporting | 3 MB | 3 MB | 3 MB |
+| importing 100 000 rows from CSV, before | 0.11 s | 2.2 s | 2.3 s |
+| the same, in statements of 500 rows | 0.09 s | 0.18 s | 0.19 s |
+
+In the window (the self-test, SQLite): a table of 81 columns shows its
+first page in about a third of a second with seven consoles open on
+the same connection, and an answer of 1000 rows of 81 columns is on
+screen in about half a second. The grid makes widgets for the rows on
+screen only.
+
+## Pending from stage 6
+
+- Pages are by offset. Far into a large table each page costs the
+  server a walk over what comes before it (a tenth of a second at row
+  900 000 here; more on a slow disk). Paging by key would not, and is
+  not done: it needs an order by a unique key, which the user's own
+  ordering replaces.
+- Giving an answer up costs the session's settings. There is no way to
+  fetch the next thousand rows of an answer: a console shows the first
+  thousand, and the export button has the rest.
+- A cell is read whole before it is cut for the screen: a page of 200
+  rows with a megabyte in each passes 200 MB through memory, a row at
+  a time. Nothing asks the server for the beginning of a value only.
+- Two programs writing the history in the same instant (the window and
+  `pudim db query`) can lose one of the two statements.
+- The pool of a connection is four connections for the tree and all
+  its table tabs. More than four readings at once wait their turn;
+  that is on purpose, and a server with few connections to give is why.
+- Nothing was measured over a network, against a server under load, or
+  with tables wider than 81 columns. SQL Server and MariaDB were never
+  run: the import's savepoint on SQL Server (`SAVE TRANSACTION`) and
+  its limit of 2100 parameters are written from the manual.
+- Still open from earlier stages and not taken up here: an EXPLAIN
+  view, ER diagrams, editing a table's structure, and what each
+  "Pending" section above lists.

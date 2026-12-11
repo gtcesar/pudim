@@ -414,15 +414,9 @@ func (se *Session) Import(ctx context.Context, r io.Reader, ref Ref, format stri
 		}
 		defer tx.Rollback()
 	}
-	// One prepared statement for each set of columns rows come with: a
-	// CSV file has one, JSON objects may differ.
-	prepared := map[string]*sql.Stmt{}
-	defer func() {
-		for _, st := range prepared {
-			st.Close()
-		}
-	}()
 	table := se.d.qualified(t.Ref)
+	b := &batch{ctx: ctx, tx: tx, d: se.d, driver: se.Conn.Driver, table: table, prepared: map[string]*sql.Stmt{}}
+	defer b.close()
 	for {
 		rec, where, err := next()
 		if err == io.EOF {
@@ -451,23 +445,6 @@ func (se *Session) Import(ctx context.Context, r io.Reader, ref Ref, format stri
 		if dry {
 			continue
 		}
-		key := strings.Join(names, "\x00")
-		st := prepared[key]
-		if st == nil {
-			query := se.d.insertDefaults(table)
-			if len(names) > 0 {
-				cols := make([]string, len(names))
-				params := make([]string, len(names))
-				for i, name := range names {
-					cols[i], params[i] = se.d.quote(name), se.d.param(i+1)
-				}
-				query = "INSERT INTO " + table + " (" + strings.Join(cols, ", ") + ") VALUES (" + strings.Join(params, ", ") + ")"
-			}
-			if st, err = tx.PrepareContext(ctx, query); err != nil {
-				return nil, fmt.Errorf("database: %s: %w; nothing was imported", where, err)
-			}
-			prepared[key] = st
-		}
 		args := make([]any, len(names))
 		for i, name := range names {
 			v := rec[name]
@@ -476,8 +453,13 @@ func (se *Session) Import(ctx context.Context, r io.Reader, ref Ref, format stri
 			}
 			args[i] = v
 		}
-		if _, err := st.ExecContext(ctx, args...); err != nil {
-			return nil, fmt.Errorf("database: %s: %w; nothing was imported", where, err)
+		if err := b.add(names, args, where); err != nil {
+			return nil, err
+		}
+	}
+	if !dry {
+		if err := b.flush(); err != nil {
+			return nil, err
 		}
 	}
 	for _, c := range t.Columns {
@@ -598,4 +580,149 @@ func reader(r io.Reader, format string) (func() (record, string, error), error) 
 		}, nil
 	}
 	return nil, fmt.Errorf("database: rows are read from %s, not %q", strings.Join(ImportFormats, ", "), format)
+}
+
+// importRows is how many rows one INSERT carries at most. One row a
+// statement is one trip to the server a row, and over a network the
+// trips are what an import takes.
+const importRows = 500
+
+// batch gathers the rows of an import into INSERTs of many rows. Rows
+// stay in the file's order; a row with other columns than the one
+// before it starts another statement.
+type batch struct {
+	ctx    context.Context
+	tx     *sql.Tx
+	d      dialect
+	driver string
+	table  string
+
+	names  []string
+	key    string
+	args   []any
+	wheres []string
+	// prepared are the statements of a full batch, one for each set of
+	// columns: a CSV file has one set, JSON objects may differ.
+	prepared map[string]*sql.Stmt
+}
+
+func (b *batch) close() {
+	for _, st := range b.prepared {
+		st.Close()
+	}
+}
+
+// room is how many rows of these columns fit a statement: servers
+// limit the parameters of one (SQL Server 2100, SQLite 32766, the
+// others 65535).
+func (b *batch) room() int {
+	if len(b.names) == 0 {
+		return 1
+	}
+	most := 30000
+	if b.driver == SQLServer {
+		most = 2000
+	}
+	return max(1, min(importRows, most/len(b.names)))
+}
+
+func (b *batch) add(names []string, args []any, where string) error {
+	key := strings.Join(names, "\x00")
+	if len(b.wheres) > 0 && key != b.key {
+		if err := b.flush(); err != nil {
+			return err
+		}
+	}
+	b.names, b.key = names, key
+	b.args = append(b.args, args...)
+	b.wheres = append(b.wheres, where)
+	if len(b.wheres) >= b.room() {
+		return b.flush()
+	}
+	return nil
+}
+
+// insert is the statement that adds n rows of the batch's columns.
+func (b *batch) insert(n int) string {
+	if len(b.names) == 0 {
+		return b.d.insertDefaults(b.table)
+	}
+	cols := make([]string, len(b.names))
+	for i, name := range b.names {
+		cols[i] = b.d.quote(name)
+	}
+	var q strings.Builder
+	q.WriteString("INSERT INTO " + b.table + " (" + strings.Join(cols, ", ") + ") VALUES ")
+	p := 0
+	for r := 0; r < n; r++ {
+		if r > 0 {
+			q.WriteString(", ")
+		}
+		q.WriteByte('(')
+		for i := range b.names {
+			if i > 0 {
+				q.WriteString(", ")
+			}
+			p++
+			q.WriteString(b.d.param(p))
+		}
+		q.WriteByte(')')
+	}
+	return q.String()
+}
+
+// flush sends the rows gathered. When the server refuses them, the row
+// it refused is found by sending them again one at a time, so that the
+// message names a line of the file and not five hundred of them.
+func (b *batch) flush() error {
+	n := len(b.wheres)
+	if n == 0 {
+		return nil
+	}
+	defer func() { b.args, b.wheres = b.args[:0], b.wheres[:0] }()
+	// A savepoint, because a refused statement leaves a PostgreSQL
+	// transaction refusing everything after it.
+	save, back, release := "SAVEPOINT pudim_import", "ROLLBACK TO SAVEPOINT pudim_import", "RELEASE SAVEPOINT pudim_import"
+	if b.driver == SQLServer {
+		save, back, release = "SAVE TRANSACTION pudim_import", "ROLLBACK TRANSACTION pudim_import", ""
+	}
+	if n > 1 {
+		if _, err := b.tx.ExecContext(b.ctx, save); err != nil {
+			return fmt.Errorf("database: %s: %w; nothing was imported", b.wheres[0], err)
+		}
+	}
+	var err error
+	if n == b.room() && n > 1 {
+		st := b.prepared[b.key]
+		if st == nil {
+			if st, err = b.tx.PrepareContext(b.ctx, b.insert(n)); err == nil {
+				b.prepared[b.key] = st
+			}
+		}
+		if err == nil {
+			_, err = st.ExecContext(b.ctx, b.args...)
+		}
+	} else {
+		_, err = b.tx.ExecContext(b.ctx, b.insert(n), b.args...)
+	}
+	if err == nil {
+		if n > 1 && release != "" {
+			b.tx.ExecContext(b.ctx, release)
+		}
+		return nil
+	}
+	if n == 1 || b.ctx.Err() != nil {
+		return fmt.Errorf("database: %s: %w; nothing was imported", b.wheres[0], err)
+	}
+	if _, berr := b.tx.ExecContext(b.ctx, back); berr != nil {
+		return fmt.Errorf("database: %s to %s: %w; nothing was imported", b.wheres[0], b.wheres[n-1], err)
+	}
+	one, width := b.insert(1), len(b.names)
+	for i := 0; i < n; i++ {
+		if _, rerr := b.tx.ExecContext(b.ctx, one, b.args[i*width:(i+1)*width]...); rerr != nil {
+			return fmt.Errorf("database: %s: %w; nothing was imported", b.wheres[i], rerr)
+		}
+	}
+	// Each row alone was accepted: what was refused is the statement.
+	return fmt.Errorf("database: %s to %s: %w; nothing was imported", b.wheres[0], b.wheres[n-1], err)
 }

@@ -759,13 +759,21 @@ answers completion from the catalogue the session already caches.
 History (`history.go`) is a file in the user's configuration directory,
 keyed like a connection's secrets and removed with the connection.
 
+**Connections.** A session keeps a pool of four connections for each
+database it reads, and everything short goes through it: the tree, a
+page of a grid, a count, an export. What keeps a connection for as
+long as a tab is open does not: a `Console` asks the session for one
+of its own (`Session.own`), so that consoles cannot leave the grids
+without any. `Session.Close` closes both kinds.
+
 **Files** (`transfer.go`). `Export` and `ExportQuery` copy rows from
 `sql.Rows` to a writer one at a time, whole, in CSV, JSON, JSONL or as
 `INSERT` statements written for the server at hand (how it quotes,
 escapes a backslash, writes bytes and booleans). `Import` reads CSV,
 JSON or JSONL the same way, a row at a time, into one transaction with
-a prepared `INSERT` for each set of columns; with `dry` it only reads
-and checks. `GoStructs` (`gogen.go`) turns `Table`s into Go source and
+`INSERT`s of up to 500 rows (`batch`), each behind a savepoint so that
+a refused one can be sent again row by row to name the line; with
+`dry` it only reads and checks. `GoStructs` (`gogen.go`) turns `Table`s into Go source and
 runs it through `go/format`, so what it returns always parses.
 
 **Over MCP** (`internal/mcp/db.go`) a tool names a saved connection by

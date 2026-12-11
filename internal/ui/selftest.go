@@ -2227,6 +2227,9 @@ func selfTestDBTransfer(w *window, dir string, say, fail func(string, ...any), t
 	in := filepath.Join(dir, "more.csv")
 	result := filepath.Join(dir, "result.sql")
 	var c *dbConsole
+	var many []*dbConsole
+	var wide *dbTab
+	var started time.Time
 	steps = []step{
 		{"go page", func() bool { return people.table != nil && !people.spinner.Spinning() }, func() {
 			start, end := people.gosrc.Bounds()
@@ -2280,7 +2283,59 @@ func selfTestDBTransfer(w *window, dir string, say, fail func(string, ...any), t
 		}},
 		{"console change", func() bool { return c.stop == nil && c.last != nil }, func() {
 			say("db transfer: a statement that changes is not run again for export, offered=%v", c.exportBtn.Sensitive())
+			// A table wider and longer than a screen, for the grid.
+			var cols, vals []string
+			for i := 1; i <= 80; i++ {
+				cols = append(cols, fmt.Sprintf("c%d TEXT", i))
+				vals = append(vals, fmt.Sprintf("'value %d of row ' || i", i))
+			}
+			c.last = nil
+			c.buf.SetText("create table wide (id integer primary key, " + strings.Join(cols, ", ") + ");\n" +
+				"insert into wide with recursive n(i) as (select 1 union all select i + 1 from n where i < 3000) select i, " + strings.Join(vals, ", ") + " from n")
+			c.run(true)
+		}},
+		{"wide table made", func() bool { return c.stop == nil && len(c.last) == 2 }, func() {
+			// More consoles than a pool has connections, each holding
+			// one, while a table is opened beside them.
+			for i := 0; i < 6; i++ {
+				extra := p.newConsole(se, "selftest-edit", "main", "select 1")
+				extra.run(false)
+				many = append(many, extra)
+			}
+			started = time.Now()
+			p.openTable(&dbNode{kind: dbTable, conn: "selftest-edit", database: "main", name: "wide"})
+		}},
+		{"wide table shown", func() bool {
+			for _, t := range p.tabs {
+				if t.ref.Name == "wide" {
+					wide = t
+				}
+			}
+			for _, extra := range many {
+				if extra.stop != nil || extra.console == nil {
+					return false
+				}
+			}
+			return wide != nil && wide.table != nil && !wide.spinner.Spinning() && len(wide.data.rows) == dbPageRows
+		}, func() {
+			took := time.Since(started)
+			say("db quality: a table of 81 columns opened beside %d consoles holding a connection each: rows=%d columns=%d within 3s=%v", len(many)+1, len(wide.data.rows), len(wide.data.cols), took < 3*time.Second)
+			say("db quality timing: "+"wide table, first page: %s", took.Round(time.Millisecond))
+			for _, extra := range many {
+				p.closeConsole(extra)
+			}
+			c.last = nil
+			c.buf.SetText("select * from wide")
+			started = time.Now()
+			c.run(false)
+		}},
+		{"long answer", func() bool { return c.stop == nil && c.last != nil }, func() {
+			took := time.Since(started)
+			say("db quality: an answer of 3000 rows of 81 columns: kept=%d shown=%d cut=%v within 3s=%v consoles left=%d",
+				len(c.last[0].res.Rows), len(c.grid.rows), c.last[0].res.More, took < 3*time.Second, len(p.consoles))
+			say("db quality timing: "+"answer of 1000 rows of 81 columns: %s", took.Round(time.Millisecond))
 			p.closeConsole(c)
+			p.closeTab(wide)
 		}},
 	}
 	run(0)

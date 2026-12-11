@@ -512,7 +512,7 @@ func (c *dbConsole) show(answers []dbAnswer, asked int, fatal error, stopped boo
 	var lines []string
 	var rows *database.Result
 	var failed error
-	structure, lost := false, false
+	structure, lost, renewed := false, false, false
 	for _, a := range answers {
 		head := firstLine(a.sql)
 		if a.err != nil {
@@ -534,6 +534,7 @@ func (c *dbConsole) show(answers []dbAnswer, asked int, fatal error, stopped boo
 			what = "done"
 		}
 		lost = lost || a.res.Reconnected
+		renewed = renewed || a.res.Renewed
 		lines = append(lines, fmt.Sprintf("✓ %s\n    %s · %s", head, what, took(a.res.ElapsedMS)))
 		if w := strings.ToUpper(strings.Fields(a.sql + " x")[0]); w == "CREATE" || w == "ALTER" || w == "DROP" || w == "RENAME" {
 			structure = true
@@ -548,6 +549,9 @@ func (c *dbConsole) show(answers []dbAnswer, asked int, fatal error, stopped boo
 	}
 	if lost {
 		lines = append(lines, "The connection had been lost and was opened again: a transaction that was open is gone.")
+	}
+	if renewed {
+		lines = append(lines, "The rest of that answer was not waited for: the console is on a new connection, and what the session had set (variables, temporary tables) is gone. Add a LIMIT, or export the query to have all of it.")
 	}
 	if structure {
 		// What the tree and the completion know may be old now.

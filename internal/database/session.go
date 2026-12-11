@@ -25,6 +25,8 @@ type Session struct {
 
 	mu    sync.Mutex
 	pools map[string]*sql.DB
+	// owned are the connections outside the pools; see own.
+	owned map[*sql.DB]bool
 	cache map[string]any
 	// home is the database and schema a query with no names lands in.
 	home     [2]string
@@ -139,6 +141,58 @@ func (se *Session) pool(database string) (*sql.DB, error) {
 	return db, nil
 }
 
+// own opens one connection that is nobody else's: it is not one of a
+// pool's. A pool has few connections, and the explorer and the grids
+// wait for one; something that keeps a connection for as long as a tab
+// is open (a console) would leave them waiting for good after a few
+// tabs. Whoever asks for it gives it back with disown.
+func (se *Session) own(ctx context.Context, database string) (*sql.DB, *sql.Conn, error) {
+	key := ""
+	if se.d.perDatabase() && database != se.Conn.Database {
+		key = database
+	}
+	se.mu.Lock()
+	closed := se.pools == nil
+	se.mu.Unlock()
+	if closed {
+		return nil, nil, errors.New("database: the connection is closed")
+	}
+	o := se.open
+	o.database = key
+	connector, err := se.d.connector(&se.Conn, o)
+	if err != nil {
+		return nil, nil, err
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+	se.mu.Lock()
+	if se.pools == nil {
+		se.mu.Unlock()
+		conn.Close()
+		db.Close()
+		return nil, nil, errors.New("database: the connection is closed")
+	}
+	if se.owned == nil {
+		se.owned = map[*sql.DB]bool{}
+	}
+	se.owned[db] = true
+	se.mu.Unlock()
+	return db, conn, nil
+}
+
+// disown closes a connection own opened.
+func (se *Session) disown(db *sql.DB) {
+	se.mu.Lock()
+	delete(se.owned, db)
+	se.mu.Unlock()
+	db.Close()
+}
+
 // Ping checks that the server answers, within the connection's timeout.
 // A pool reconnects by itself, so this is also "reconnect".
 func (se *Session) Ping(ctx context.Context) error {
@@ -162,9 +216,15 @@ func (se *Session) Ping(ctx context.Context) error {
 func (se *Session) Close() {
 	se.mu.Lock()
 	pools := se.pools
-	se.pools = nil
+	owned := se.owned
+	se.pools, se.owned = nil, nil
 	se.mu.Unlock()
 	for _, db := range pools {
+		db.Close()
+	}
+	// A console left open does not keep a connection the tunnel is about
+	// to take away.
+	for db := range owned {
 		db.Close()
 	}
 	if se.tunnel != nil {

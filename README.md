@@ -410,12 +410,13 @@ returns transformed (encoded, hashed, cut) is not recognised.
 ## Databases
 
 Pudim is growing a database client of its own, for MySQL, MariaDB,
-PostgreSQL, SQLite and Microsoft SQL Server. Five stages of six are
-done: connections and reading what a server holds, the explorer in the
-window, the data grid with filters, ordering and editing, the SQL
-console, and the MCP tools, Go structs and files in and out. What is
-left is a pass for quality ([docs/database.md](docs/database.md) keeps
-the list).
+PostgreSQL, SQLite and Microsoft SQL Server: connections and reading
+what a server holds, the explorer in the window, the data grid with
+filters, ordering and editing, the SQL console, and the MCP tools, Go
+structs and files in and out. It was measured against tables of a
+million rows on SQLite, MySQL 8 and PostgreSQL 16;
+[docs/database.md](docs/database.md) has the numbers, what was decided
+at each stage and what is still missing.
 
 In the window, **Data** in the rail opens the explorer: connections,
 then databases, schemas, tables, views, procedures, functions and
@@ -553,8 +554,8 @@ production also wants `--production`.
   line the column names; commas, semicolons or tabs), a JSON array of
   objects or a JSONL file, checks it against the table, says how many
   rows it has and asks. Then all of them are inserted in one
-  transaction, or none: the first row the server refuses undoes the
-  import and is named by its line. Rows that exist are not updated. On
+  transaction, 500 rows a statement, or none: the first row the server
+  refuses undoes the import and is named by its line. Rows that exist are not updated. On
   production the table's name has to be typed.
 - **Go structs.** The *Go* page of a table's tab, and `pudim db gen`,
   write a table as a Go struct: a field a column, a pointer where the
