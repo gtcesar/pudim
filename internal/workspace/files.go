@@ -161,3 +161,21 @@ func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// LocalDir returns the project's directory for state that belongs to this
+// machine only, .goforge/local, creating it if needed. The directory
+// carries a .gitignore of its own, so what is kept there stays out of
+// version control whatever the project's ignore rules say.
+func LocalDir(root string) (string, error) {
+	dir := filepath.Join(root, ".goforge", "local")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	ignore := filepath.Join(dir, ".gitignore")
+	if data, err := os.ReadFile(ignore); err != nil || string(data) != "*\n" {
+		if err := os.WriteFile(ignore, []byte("*\n"), 0o644); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}

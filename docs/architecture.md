@@ -160,6 +160,29 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Session
+
+`internal/session` remembers, per project, which files were open and
+where the cursor was in each, which tab was in front, the sidebar page,
+the window size and the two divider positions. It lives in
+`.goforge/local/session.json` (mode 0600), next to the run environment
+values and equally outside version control; `workspace.LocalDir` creates
+that directory with its own `.gitignore`.
+
+The state is saved when a tab opens or closes and when the window closes,
+and restored when the project is opened; a file named on the command line
+opens in addition and ends up in front. Only names and positions are
+stored, never file contents: unsaved text is not kept. Files outside the
+project, such as the standard library reached by go-to-definition, are
+not recorded. On load, paths that are absolute or leave the project are
+dropped, missing files are skipped silently, and a damaged file means an
+empty session, never a failure to open the project.
+
+This is window state, so it has no command-line or MCP counterpart.
+
+Known limitations: collapsed blocks, the bottom tab in front and scroll
+positions other than the cursor's are not remembered.
+
 ## Replace
 
 In one file, replacing is GtkSourceView's: the find bar's Replace and All

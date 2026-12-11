@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"goforge/internal/runner"
+	"goforge/internal/workspace"
 )
 
 // Config is one run configuration.
@@ -238,13 +239,7 @@ func Save(root string, configs []Config) error {
 		f.Configurations = append(f.Configurations, s)
 	}
 
-	local := filepath.Dir(localPath(root))
-	if err := os.MkdirAll(local, 0o700); err != nil {
-		return err
-	}
-	// Whatever the project's own .gitignore says, this directory keeps
-	// itself out of version control.
-	if err := os.WriteFile(filepath.Join(local, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+	if _, err := workspace.LocalDir(root); err != nil {
 		return err
 	}
 	if err := writeJSON(localPath(root), values, 0o600); err != nil {

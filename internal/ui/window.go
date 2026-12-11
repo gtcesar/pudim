@@ -12,11 +12,13 @@ import (
 	"time"
 
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"goforge/internal/lsp"
+	"goforge/internal/session"
 	"goforge/internal/settings"
 	"goforge/internal/workspace"
 )
@@ -53,7 +55,14 @@ func Run(path string) int {
 	app.ConnectActivate(func() {
 		gtksource.Init()
 		w := newWindow(app, root)
+		// The self-test needs the same window every time.
+		var last session.State
+		if !selfTesting {
+			last = session.Load(root)
+		}
+		w.restoreLayout(last)
 		w.win.Present()
+		w.restoreFiles(last)
 		if initial != "" {
 			w.openFile(initial)
 		}
@@ -91,6 +100,13 @@ type window struct {
 	goTo     *gotoDialog // nil unless the prompt is open
 	findBar  *findBar
 	sidebar  *gtk.Stack
+	// sidePane divides sidebar and editor, split the editor and the
+	// bottom panel; their positions are part of the session.
+	sidePane *gtk.Paned
+	split    *gtk.Paned
+	// restoring is set while a session is being reopened, so the partial
+	// state is not saved over the one being restored.
+	restoring bool
 
 	// theme is the editor colour scheme in use; settingsPath is where the
 	// choice is remembered, empty if that location is unavailable.
@@ -155,6 +171,12 @@ func newWindow(app *gtk.Application, root string) *window {
 	})
 	switcher := gtk.NewStackSwitcher()
 	switcher.SetStack(w.sidebar)
+	// The theme gives every switcher button a 100 px minimum, which with
+	// five pages would force the sidebar to more than half the window.
+	switcher.AddCSSClass("goforge-side-switcher")
+	css := gtk.NewCSSProvider()
+	css.LoadFromString(".goforge-side-switcher button { min-width: 0; padding-left: 7px; padding-right: 7px; font-size: 0.92em; }")
+	gtk.StyleContextAddProviderForDisplay(gdk.DisplayGetDefault(), css, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 	switcher.SetMarginTop(6)
 	switcher.SetMarginStart(6)
 	switcher.SetMarginEnd(6)
@@ -175,6 +197,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	paned.SetResizeStartChild(false)
 	paned.SetShrinkStartChild(false)
 	paned.SetShrinkEndChild(false)
+	w.sidePane = paned
 
 	w.win = gtk.NewApplicationWindow(app)
 	w.win.SetTitle("GoForge — " + filepath.Base(root))
@@ -198,6 +221,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	split.SetResizeEndChild(false)
 	split.SetShrinkStartChild(false)
 	split.SetShrinkEndChild(false)
+	w.split = split
 	split.SetVExpand(true)
 
 	content := gtk.NewBox(gtk.OrientationVertical, 0)
@@ -302,6 +326,7 @@ func (w *window) openFile(path string) {
 	w.notebook.SetTabReorderable(d.page, true)
 	w.notebook.SetCurrentPage(n)
 	d.view.GrabFocus()
+	w.saveSession()
 
 	if d.isGo() {
 		d.showDiagnostics(w.diags[path])
@@ -488,12 +513,18 @@ func (w *window) removeDoc(d *document) {
 	if d.client != nil {
 		d.client.DidClose(d.path)
 	}
+	// While the window is closing the session was already saved, with
+	// every tab still in it.
+	if !w.closing {
+		w.saveSession()
+	}
 }
 
 // onCloseRequest keeps the window open while there are unsaved changes the
 // user has not decided about. Returning true blocks the close.
 func (w *window) onCloseRequest() bool {
 	if w.closing {
+		w.saveSession()
 		return false
 	}
 	var modified []*document
@@ -505,6 +536,7 @@ func (w *window) onCloseRequest() bool {
 		}
 	}
 	if len(modified) == 0 {
+		w.saveSession()
 		return false
 	}
 	choose(&w.win.Window,

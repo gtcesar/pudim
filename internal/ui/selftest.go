@@ -7,6 +7,7 @@ import (
 	"goforge/internal/permissions"
 	"goforge/internal/runconfig"
 	"goforge/internal/search"
+	"goforge/internal/session"
 	"goforge/internal/settings"
 	"goforge/internal/toolchain"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
 // selfTest drives the window the way a person would and prints what
@@ -27,6 +29,11 @@ func selfTest(w *window) {
 		w.closing = true
 		w.app.Quit()
 	}
+
+	// The sidebar must stay a sidebar: its switcher once forced it to more
+	// than half the window.
+	sideMin, _, _, _ := gtk.BaseWidget(w.sidePane.StartChild()).Measure(gtk.OrientationHorizontal, -1)
+	say("layout: sidebar width=%d (minimum %d) of a %d wide window", w.sidePane.Position(), sideMin, w.win.Width())
 
 	// Tree: lazy expansion must add rows.
 	before := w.tree.model.NItems()
@@ -516,7 +523,10 @@ func selfTestSearch(w *window, say, fail func(string, ...any), then func()) {
 			waitFor("bad pattern", 5000, func() bool { return !s.searching() }, fail, func() {
 				say("project search with a bad pattern: matches=%d status=%q", len(s.matches), s.status.Text())
 				s.regex.SetActive(false)
-				selfTestReplace(w, say, fail, then)
+				selfTestReplace(w, say, fail, func() {
+					selfTestSession(w, say)
+					then()
+				})
 			})
 		})
 	})
@@ -883,4 +893,41 @@ func selfTestReplace(w *window, say, fail func(string, ...any), then func()) {
 			then()
 		})
 	})
+}
+
+// selfTestSession records the window, closes every tab and restores it.
+func selfTestSession(w *window, say func(string, ...any)) {
+	mainGo := filepath.Join(w.root, "main.go")
+	util := filepath.Join(w.root, "internal", "util", "util.go")
+	for _, d := range append([]*document{}, w.docs...) {
+		if d.buf.Modified() {
+			w.save(d)
+		}
+		w.removeDoc(d)
+	}
+	w.openFileAt(util, 3, 6, false)
+	w.openFileAt(mainGo, 5, 3, false)
+	w.openFile(filepath.Join(w.root, "go.mod"))
+	w.openFile(mainGo)
+	w.sidebar.SetVisibleChildName("search")
+	w.saveSession()
+	saved := session.Load(w.root)
+	say("session: saved files=%v active=%q sidebar=%q size=%dx%d dividers=%d/%d",
+		saved.Files, saved.Active, saved.Sidebar, saved.Width, saved.Height, saved.SidebarWidth, saved.EditorHeight)
+
+	for _, d := range append([]*document{}, w.docs...) {
+		w.removeDoc(d)
+	}
+	w.sidebar.SetVisibleChildName("files")
+	// A tab whose file has gone, and one pointing outside, must not matter.
+	saved.Files = append(saved.Files, session.File{Path: "gone.go", Line: 1, Column: 1})
+	afterClose := len(session.Load(w.root).Files)
+	w.restoreLayout(saved)
+	opened := w.restoreFiles(saved)
+	cur := w.current()
+	ud := w.find(util)
+	at := ud.buf.IterAtMark(ud.buf.GetInsert())
+	say("session: after closing all tabs the file had %d; restored %d tabs, front=%q sidebar=%q, util.go cursor=%d:%d, dialogs=%d",
+		afterClose, opened, filepath.Base(cur.path), w.sidebar.VisibleChildName(), at.Line()+1, at.LineIndex()+1, closeModals())
+	w.sidebar.SetVisibleChildName("files")
 }
