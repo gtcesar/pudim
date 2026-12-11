@@ -274,8 +274,22 @@ func (s *Store) readProjectFile(name string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("apiclient: cannot read %s: %w", name, err)
 	}
-	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, err := filepath.Rel(root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, "", fmt.Errorf("apiclient: %s is outside the project", name)
+	}
+	// Where the secrets and the history are: never a thing to send,
+	// whoever asks.
+	local, _ := filepath.Rel(s.root, filepath.Join(filepath.Dir(s.base()), "local"))
+	if rel == local || strings.HasPrefix(rel, local+string(filepath.Separator)) {
+		return nil, "", fmt.Errorf("apiclient: %s is in the folder that holds this machine's secrets and cannot be sent", name)
+	}
+	if s.guarded {
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if strings.HasPrefix(part, ".") {
+				return nil, "", fmt.Errorf("apiclient: %s is hidden, and hidden files are not sent on an agent's behalf", name)
+			}
+		}
 	}
 	data, err := os.ReadFile(real)
 	return data, real, err

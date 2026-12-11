@@ -31,10 +31,16 @@ const (
 	Execute Class = "execute"
 	// Dependencies changes go.mod and go.sum and downloads third-party code.
 	Dependencies Class = "dependencies"
+	// Network sends HTTP requests from the user's machine through the
+	// API client, and changes the requests and environments it keeps.
+	// The two go together: a saved request does nothing until it is
+	// sent, and what it can reach is what the machine can reach,
+	// including services that only listen locally.
+	Network Class = "network"
 )
 
 // Classes lists every class, least dangerous first.
-var Classes = []Class{Read, Build, Execute, Dependencies}
+var Classes = []Class{Read, Build, Execute, Dependencies, Network}
 
 // Describe says in plain words what a class permits.
 func Describe(c Class) string {
@@ -47,6 +53,8 @@ func Describe(c Class) string {
 		return "run project code"
 	case Dependencies:
 		return "add, update or remove dependencies"
+	case Network:
+		return "send HTTP requests with the API client and change its saved requests"
 	}
 	return string(c)
 }
@@ -69,7 +77,7 @@ type Policy map[Class]Decision
 // Default is the policy of a workspace the user has said nothing about:
 // reading is allowed, everything else needs confirmation.
 func Default() Policy {
-	return Policy{Read: Allow, Build: Ask, Execute: Ask, Dependencies: Ask}
+	return Policy{Read: Allow, Build: Ask, Execute: Ask, Dependencies: Ask, Network: Ask}
 }
 
 // For returns the decision for a class. A class missing from the policy, or
@@ -90,7 +98,7 @@ func ParseClass(s string) (Class, error) {
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("permissions: unknown class %q (want read, build, execute or dependencies)", s)
+	return "", fmt.Errorf("permissions: unknown class %q (want read, build, execute, dependencies or network)", s)
 }
 
 func ParseDecision(s string) (Decision, error) {

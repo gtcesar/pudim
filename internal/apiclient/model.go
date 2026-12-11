@@ -81,7 +81,8 @@ type Body struct {
 
 // Request is one saved request.
 type Request struct {
-	Name    string `json:"name"`
+	// Name is filled in from the file's name when the request is saved.
+	Name    string `json:"name,omitempty"`
 	Method  string `json:"method"`
 	URL     string `json:"url"`
 	Doc     string `json:"doc,omitempty"`

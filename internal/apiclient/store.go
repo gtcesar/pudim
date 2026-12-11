@@ -27,11 +27,23 @@ import (
 //
 // One request per file, so two people editing different requests do not
 // conflict and a diff shows exactly what changed.
-type Store struct{ root string }
+type Store struct {
+	root string
+	// guarded is set for a store that acts for somebody other than the
+	// user: see OpenGuarded.
+	guarded bool
+}
 
 // Open returns the store of the project at root. Nothing is created
 // until something is saved.
 func Open(root string) *Store { return &Store{root: root} }
+
+// OpenGuarded returns a store for a front end that acts for somebody
+// other than the user, such as the MCP server. It differs in one thing:
+// a request may not upload a hidden file or anything in a hidden folder
+// (.env, .git, .ssh). Sent by the user those are the user's business;
+// sent by an agent they are a way to carry a credential out.
+func OpenGuarded(root string) *Store { return &Store{root: root, guarded: true} }
 
 const (
 	collectionFile = "collection.json"

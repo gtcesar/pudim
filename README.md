@@ -62,9 +62,9 @@ breakpoint through the IDE, under permissions you set per project.
 
 **For AI agents**
 - `pudim mcp serve`: an MCP server over stdio, confined to one project,
-  with eighteen tools
+  with twenty-eight tools
 - Permissions per project and per kind of action (read, build, execute,
-  dependencies): allow, ask or deny, enforced in the server
+  dependencies, network): allow, ask or deny, enforced in the server
 - An audit log of every call. No tool runs arbitrary commands, and
   credentials are never exposed to a client
 
@@ -74,7 +74,7 @@ breakpoint through the IDE, under permissions you set per project.
   `modules`, `project inspect`. Run `pudim` with no arguments for the list
 
 Not there yet: multiple cursors, merge and conflict handling, installers,
-and MCP tools and imports for the [API client](#api-client). See
+and imports for the [API client](#api-client). See
 [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Building (macOS)
@@ -243,9 +243,42 @@ count or delay; a path into JSON has no wildcards or filters; there is no
 check on XML other than on its text; a file to upload has
 to be inside the project; cookies, the timeout and a request's notes are
 edited in its file, not in the window; the history has no page in the
-window yet (`pudim api history`); no OAuth 2.0, GraphQL, WebSocket
-or import from other tools yet; and the MCP server has no
-tools for it yet.
+window yet (`pudim api history`); and no OAuth 2.0, GraphQL, WebSocket
+or import from other tools yet.
+
+### Agents and the API client
+
+Ten of the MCP tools are the API client. Reading is in the `read` class:
+`api_list`, `api_request_get`, `api_routes`, `api_history` and `api_code`.
+Everything that changes a saved request or sends one is in a class of its
+own, `network`, which starts at `ask`: `api_request_save`,
+`api_environment_save`, `api_routes_import`, `api_send` and `api_run`.
+
+What an agent never gets is a secret's value:
+
+- Environments list secrets by name and whether a value is set. No tool
+  returns a value or takes one; you set them, in the window or with
+  `pudim api env secret`.
+- A response is searched for the secrets that were sent and for the values
+  kept from earlier responses, and they come back as `{{name}}`. Kept values
+  stay in the server's process.
+- A request sent for an agent cannot upload a hidden file (`.env`, `.git`),
+  and nobody's request can upload `.pudim/local`, where the secrets are.
+
+Protected environments: anything but GET, HEAD and OPTIONS there needs your
+confirmation each time, even with `network` set to `allow`, and so does
+changing the environment. An agent can mark an environment protected, not
+unmark it. A client that cannot show a prompt is refused.
+
+The prompt for a send names the hosts it goes to and the secrets it
+carries, and the audit log records both. Read them: an agent that may
+change requests and send them can aim a request carrying a secret at any
+host, and hiding the value in the answer does not undo that. With `network`
+on `allow` nobody is looking, so keep it on `ask` in projects whose
+environments hold real credentials. Two more limits: a credential typed
+straight into a request, rather than kept as a secret, is in a file meant
+to be shared and agents read it like the rest; and a secret that a server
+returns transformed (encoded, hashed, cut) is not recognised.
 
 ## Name
 

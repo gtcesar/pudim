@@ -601,6 +601,15 @@ per workspace:
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
+| network | `api_request_save`, `api_environment_save`, `api_routes_import`, `api_send`, `api_run` | ask |
+
+The API client's reading tools (`api_list`, `api_request_get`,
+`api_routes`, `api_history`, `api_code`) are in read.
+
+A tool can also demand confirmation for one call whatever the policy says,
+by setting `Confirm` in what it describes: under `allow` the call is then
+treated as `ask`, and `deny` stays `deny`. The API client uses it for
+protected environments.
 
 `register` in `internal/mcp/server.go` is the only way a tool is added, and
 it puts the check in front of the tool's code. Rules that hold:
@@ -754,5 +763,38 @@ through `go/format`, so code that does not parse is an error rather than
 a file. The unit test compiles and runs a generated test against a
 server, because parsing proves little.
 
-Not done: the MCP tools (with a network permission class of their own),
-import and export.
+### Over MCP
+
+`internal/mcp/api.go` is a thin layer over the two packages. The decisions
+in it:
+
+- One class, network, for sending and for changing. They were not split
+  because a saved request does nothing until it is sent, and an agent that
+  can do only one of the two is of little use; what matters is that the
+  user sees where a request goes when it goes. So the prompt and the audit
+  entry of `api_send` and `api_run` are built from `Store.Use`, which says
+  without sending: method, host, and the names of the secrets the request
+  would carry, inherited authentication included.
+- No tool takes or returns a secret's value. `api_environment_save` adds
+  secret names and replaces plain variables, and refuses a variable named
+  like a secret, which would put the value in the shared file.
+- Answers are redacted with the scope that built the request, after adding
+  the values the response itself filled in. Kept values live in the server
+  process, per environment, and are never returned; `api_send` reports
+  their names.
+- The server opens the store with `OpenGuarded`, which refuses to read a
+  hidden file for a request's body or parts. `.pudim/local` is refused for
+  every store.
+- A protected environment sets `Confirm` when a request is not a read, or
+  when the environment or a request cannot be read at all: what cannot be
+  told is not taken for harmless. Having passed the gate is the consent
+  that `AllowWrites` stands for in `Run`. `api_environment_save` can set
+  the mark and never clears it.
+- Bodies are returned only when they are text, up to 64 KB.
+
+What this does not do: stop an allowed agent from sending a secret to a
+host of its choosing. The host is shown and logged, not restricted; an
+allow-list of hosts per environment would be the next step if that proves
+too weak.
+
+Not done: import and export.

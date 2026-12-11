@@ -18,6 +18,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/permissions"
 	"github.com/gtcesar/pudim/internal/product"
 )
@@ -39,6 +40,12 @@ type Server struct {
 	// keyed by the single-use token sent to the client.
 	mu      sync.Mutex
 	pending map[string]pendingCall
+
+	// api is the project's API client. kept holds, per environment, the
+	// values responses filled in for later requests; they stay in this
+	// process and are never sent to the client.
+	api  *apiclient.Store
+	kept map[string]map[string]string
 }
 
 // pendingCall ties a confirmation to the exact call the user was shown.
@@ -91,6 +98,8 @@ func NewServer(root, version string, opts Options) (*Server, error) {
 		store:   opts.Store,
 		log:     opts.Log,
 		pending: map[string]pendingCall{},
+		api:     apiclient.OpenGuarded(root),
+		kept:    map[string]map[string]string{},
 	}
 	s.registerTools()
 	return s, nil
@@ -133,6 +142,10 @@ type request struct {
 	// Params are the arguments to record in the audit log. Leave out
 	// anything that might be a secret.
 	Params map[string]any
+	// Confirm, when not empty, makes this call need the user's
+	// confirmation even where the policy allows its class, and says
+	// why. A policy that denies the class still denies it.
+	Confirm string
 }
 
 // outcome is what a tool reports back to the gate.
@@ -169,7 +182,7 @@ func register[In, Out any](s *Server, tool *sdk.Tool, class permissions.Class,
 		}
 
 		var zero Out
-		verdict, ask, err := s.authorize(req, tool.Name, class, r.Summary)
+		verdict, ask, err := s.authorize(req, tool.Name, class, r)
 		if ask != nil {
 			// The confirmation round is not a call that happened; the
 			// log gets its entry when the answer comes back.
@@ -205,7 +218,8 @@ func register[In, Out any](s *Server, tool *sdk.Tool, class permissions.Class,
 // The prompt is shown by the client, so "ask" relies on the client being
 // honest about it: it stops a model from acting without the user noticing,
 // not a client program built to approve itself. Use "deny" for that.
-func (s *Server) authorize(req *sdk.CallToolRequest, tool string, class permissions.Class, summary string) (permissions.Outcome, *sdk.CallToolResult, error) {
+func (s *Server) authorize(req *sdk.CallToolRequest, tool string, class permissions.Class, r request) (permissions.Outcome, *sdk.CallToolResult, error) {
+	summary := r.Summary
 	policy, err := s.store.Load(s.root)
 	if err != nil {
 		// Unreadable policy means refuse, never fall back to defaults.
@@ -213,12 +227,21 @@ func (s *Server) authorize(req *sdk.CallToolRequest, tool string, class permissi
 	}
 	howTo := fmt.Sprintf("Only the user can change this, by running: pudim mcp permissions set %s allow", class)
 
-	switch policy.For(class) {
+	decision := policy.For(class)
+	if decision == permissions.Allow && r.Confirm != "" {
+		decision = permissions.Ask
+	}
+	switch decision {
 	case permissions.Allow:
 		return permissions.Allowed, nil, nil
 
 	case permissions.Ask:
 		if !canAsk(req) {
+			if r.Confirm != "" {
+				return permissions.Denied, nil, fmt.Errorf(
+					"permission denied: %s, so the user has to confirm it, and this MCP client cannot show a confirmation prompt. The user can do it in the IDE",
+					r.Confirm)
+			}
 			return permissions.Denied, nil, fmt.Errorf(
 				"permission denied: %q operations need the user's confirmation, and this MCP client cannot show a confirmation prompt. %s",
 				class, howTo)

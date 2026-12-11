@@ -236,6 +236,8 @@ func (s *Server) registerTools() {
 	}, permissions.Dependencies, func(in dirInput) request {
 		return request{Summary: "run go mod tidy", Params: map[string]any{"dir": in.Dir}}
 	}, s.moduleTidy)
+
+	s.registerAPITools(readOnly)
 }
 
 func pkgLabel(pkg string) string {

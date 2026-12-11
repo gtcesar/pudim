@@ -14,7 +14,7 @@ func TestDefaultPolicyOnlyAllowsReading(t *testing.T) {
 	if p.For(Read) != Allow {
 		t.Errorf("read = %s, want allow", p.For(Read))
 	}
-	for _, c := range []Class{Build, Execute, Dependencies} {
+	for _, c := range []Class{Build, Execute, Dependencies, Network} {
 		if p.For(c) != Ask {
 			t.Errorf("%s = %s, want ask", c, p.For(c))
 		}

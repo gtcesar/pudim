@@ -94,7 +94,7 @@ Usage:
   {cmd} mcp serve [dir]        serve MCP over stdio, confined to dir
   {cmd} mcp permissions [dir]  show what MCP clients may do in dir
   {cmd} mcp permissions set <class> <allow|ask|deny> [dir]
-                                 class: read, build, execute or dependencies
+                                 class: read, build, execute, dependencies or network
   {cmd} mcp log [-n N] [dir]   show the last N (default 30) MCP calls in dir
   {cmd} version
 
