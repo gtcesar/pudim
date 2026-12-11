@@ -160,6 +160,28 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Environment and tools
+
+`internal/toolchain` reports the Go installation (`go env`) and the three
+tools the IDE relies on: gopls, dlv and govulncheck. A tool is looked for
+on PATH and then where `go install` puts binaries, because a desktop
+application rarely inherits a shell's PATH. Versions are read from the
+build information inside each binary; nothing is executed to find out.
+
+Installing is `go install <package>@latest`, nothing more. It writes one
+binary into GOBIN (or GOPATH/bin). It does not touch the Go installation,
+PATH or shell configuration, and it happens only after the user confirms a
+dialog that shows the exact command and the destination, or types
+`goforge tools install <name>`. The package paths are fixed in the code;
+the version, when given, must be `latest` or a semantic version.
+
+Over MCP, `go_tools` says which tools are installed and their versions,
+without paths. Installing is not offered to MCP clients.
+
+Not built yet: installing or switching Go versions, checking whether a
+newer version of a tool exists before updating, and using dlv and
+govulncheck themselves.
+
 ## References and rename
 
 gopls answers both; `internal/lsp` turns the answers into things a front
@@ -342,7 +364,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |

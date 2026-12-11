@@ -86,6 +86,7 @@ type window struct {
 	search   *searchPanel
 	git      *gitPanel
 	refs     *refsPanel
+	env      *envPanel
 	findBar  *findBar
 	sidebar  *gtk.Stack
 
@@ -173,6 +174,13 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.run.bottom.AppendPage(w.git.diffPage, gtk.NewLabel("Diff"))
 	w.refs = newRefsPanel(w)
 	w.run.bottom.AppendPage(w.refs.widget, gtk.NewLabel("References"))
+	w.env = newEnvPanel(w)
+	w.run.bottom.AppendPage(w.env.widget, gtk.NewLabel("Environment"))
+	w.run.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
+		if page == envPage {
+			w.env.shown()
+		}
+	})
 	split := gtk.NewPaned(gtk.OrientationVertical)
 	split.SetStartChild(paned)
 	split.SetEndChild(w.run.bottom)

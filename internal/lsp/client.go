@@ -10,12 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"goforge/internal/toolchain"
 	"io"
 	"net/url"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -351,42 +350,12 @@ func PathFromURI(uri string) string {
 // ErrNoGopls means gopls is not installed anywhere FindGopls looks.
 var ErrNoGopls = errors.New("lsp: gopls not found; install it with: go install golang.org/x/tools/gopls@latest")
 
-// FindGopls locates the gopls executable. PATH is tried first, then the
-// places "go install" puts binaries: GOBIN and the bin directory of each
-// GOPATH entry. The fallback matters because those directories are often
-// missing from PATH, always so for an application launched from a desktop
-// rather than a shell.
+// FindGopls locates the gopls executable, on PATH or where "go install"
+// puts binaries; see toolchain.Find.
 func FindGopls(ctx context.Context) (string, error) {
-	if path, err := exec.LookPath("gopls"); err == nil {
-		return path, nil
+	path, err := toolchain.Find(ctx, "gopls")
+	if err != nil {
+		return "", ErrNoGopls
 	}
-	name := "gopls"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-
-	var dirs []string
-	out, err := exec.CommandContext(ctx, "go", "env", "GOBIN", "GOPATH").Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
-		if len(lines) > 0 && strings.TrimSpace(lines[0]) != "" {
-			dirs = append(dirs, strings.TrimSpace(lines[0]))
-		}
-		if len(lines) > 1 {
-			for _, gopath := range filepath.SplitList(strings.TrimSpace(lines[1])) {
-				dirs = append(dirs, filepath.Join(gopath, "bin"))
-			}
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		// The default GOPATH, for when the go command itself is not on PATH.
-		dirs = append(dirs, filepath.Join(home, "go", "bin"))
-	}
-	for _, dir := range dirs {
-		candidate := filepath.Join(dir, name)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, nil
-		}
-	}
-	return "", ErrNoGopls
+	return path, nil
 }

@@ -7,6 +7,7 @@ import (
 	"goforge/internal/permissions"
 	"goforge/internal/runconfig"
 	"goforge/internal/settings"
+	"goforge/internal/toolchain"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,8 +105,10 @@ func selfTest(w *window) {
 								selfTestFiles(w, say)
 								selfTestGit(w, say, fail, func() {
 									selfTestRefactor(w, say, fail, func() {
-										selfTestTests(w, say, fail, func() {
-											selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+										selfTestEnv(w, say, fail, func() {
+											selfTestTests(w, say, fail, func() {
+												selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+											})
 										})
 									})
 								})
@@ -712,6 +715,44 @@ func selfTestRefactor(w *window, say, fail func(string, ...any), then func()) {
 					})
 				})
 			})
+		})
+	})
+}
+
+// selfTestEnv checks the Environment tab. Run it with GOPROXY=off: the
+// install it attempts must fail without touching anything.
+func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
+	p := w.env
+	idle := func() bool { return p.loaded && !p.busy }
+	say("env: loaded before the tab is shown=%v", p.loaded)
+	w.run.bottom.SetCurrentPage(envPage)
+	waitFor("environment", 30000, idle, fail, func() {
+		var gopls, dlv toolchain.Status
+		for _, st := range p.tools {
+			switch st.Name {
+			case "gopls":
+				gopls = st
+			case "dlv":
+				dlv = st
+			}
+		}
+		say("env: go=%q tools=%d gopls installed=%v version read=%v status=%q",
+			p.env.Version, len(p.tools), gopls.Installed, gopls.Version != "", p.status.Text())
+
+		p.request(dlv.Tool)
+		say("env: asking to install: started without an answer=%v dialogs dismissed=%d", p.busy, closeModals())
+		before := dlv.Installed
+		p.install(dlv.Tool)
+		waitFor("go install to fail offline", 60000, idle, fail, func() {
+			after := false
+			for _, st := range p.tools {
+				if st.Name == "dlv" {
+					after = st.Installed
+				}
+			}
+			say("env: install with the proxy off: status=%q dlv installed before=%v after=%v", p.status.Text(), before, after)
+			w.run.bottom.SetCurrentPage(0)
+			then()
 		})
 	})
 }

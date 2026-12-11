@@ -24,6 +24,7 @@ import (
 	"goforge/internal/runconfig"
 	"goforge/internal/runner"
 	"goforge/internal/search"
+	"goforge/internal/toolchain"
 	"goforge/internal/ui"
 	"goforge/internal/workspace"
 )
@@ -48,6 +49,9 @@ Usage:
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
   goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
   goforge modules tidy           add missing and drop unused requirements
+  goforge doctor                 show the Go installation and the tools the IDE uses
+  goforge tools                  the same tools as JSON
+  goforge tools install <name>[@version]   go install gopls, dlv or govulncheck
   goforge project inspect [dir]  describe the Go project in dir (JSON)
   goforge mcp serve [dir]        serve MCP over stdio, confined to dir
   goforge mcp permissions [dir]  show what MCP clients may do in dir
@@ -156,6 +160,25 @@ func run(args []string) int {
 		if len(res.Matches) == 0 {
 			return 1
 		}
+		return 0
+
+	case len(args) == 1 && args[0] == "doctor":
+		return doctor(ctx)
+
+	case len(args) == 1 && args[0] == "tools":
+		return printJSON(toolchain.Inspect(ctx))
+
+	case len(args) == 3 && args[0] == "tools" && args[1] == "install":
+		name, version, _ := strings.Cut(args[2], "@")
+		tool, ok := toolchain.Lookup(name)
+		if !ok {
+			return fail(fmt.Errorf("unknown tool %q; known: gopls, dlv, govulncheck", name))
+		}
+		st, err := toolchain.Install(ctx, tool, version, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Printf("%s %s installed at %s\n", st.Name, st.Version, st.Path)
 		return 0
 
 	case len(args) == 2 && args[0] == "references":
@@ -514,4 +537,36 @@ func parsePlace(s string) (file string, line, col int, err error) {
 		return "", 0, 0, bad
 	}
 	return s[:i], line, col, nil
+}
+
+// doctor prints what a person needs to know when something does not work:
+// which Go is in use and which tools are missing. It exits 1 if Go itself
+// is missing, since nothing else can work then.
+func doctor(ctx context.Context) int {
+	env, err := toolchain.Environment(ctx, ".")
+	if err != nil {
+		return fail(err)
+	}
+	fmt.Printf("Go        %s (%s/%s)\n", strings.TrimPrefix(env.Version, "go"), env.GOOS, env.GOARCH)
+	fmt.Printf("go        %s\n", env.Go)
+	fmt.Printf("GOROOT    %s\n", env.GOROOT)
+	fmt.Printf("GOPATH    %s\n", env.GOPATH)
+	onPath := ""
+	if !env.BinDirOnPath {
+		onPath = "  (not on PATH; GoForge finds tools there anyway)"
+	}
+	fmt.Printf("tools in  %s%s\n\n", env.BinDir, onPath)
+	for _, st := range toolchain.Inspect(ctx) {
+		switch {
+		case !st.Installed:
+			fmt.Printf("%-12s missing    %s\n%14sinstall: goforge tools install %s\n", st.Name, st.Purpose, "", st.Name)
+		default:
+			version := st.Version
+			if version == "" {
+				version = "unknown version"
+			}
+			fmt.Printf("%-12s %-10s %s\n%14s%s\n", st.Name, version, st.Purpose, "", st.Path)
+		}
+	}
+	return 0
 }

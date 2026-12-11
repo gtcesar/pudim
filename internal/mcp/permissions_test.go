@@ -339,6 +339,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"git_status": true, "git_diff": true,
 		"run_config_list": true,
 		"go_references":   true,
+		"go_tools":        true,
 		"build_execute":   false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
@@ -766,5 +767,26 @@ func TestGoReferences(t *testing.T) {
 		if res := h.call(t, "go_references", bad, nil); !res.IsError {
 			t.Errorf("go_references %v was accepted", bad)
 		}
+	}
+}
+
+func TestGoToolsHidesPaths(t *testing.T) {
+	h := connect(t, program(t, ""))
+	var out struct {
+		Tools []struct {
+			Name      string
+			Installed bool
+		}
+	}
+	res := h.call(t, "go_tools", nil, &out)
+	if res.IsError || len(out.Tools) != 3 || out.Tools[0].Name != "gopls" {
+		t.Fatalf("go_tools: %s %+v", resultText(res), out)
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	if home, err := os.UserHomeDir(); err == nil && strings.Contains(string(raw), home) {
+		t.Errorf("go_tools exposes a path under the home directory: %s", raw)
+	}
+	if strings.Contains(string(raw), `"path"`) {
+		t.Errorf("go_tools returns paths: %s", raw)
 	}
 }

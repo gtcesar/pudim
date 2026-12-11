@@ -21,6 +21,7 @@ import (
 	"goforge/internal/runconfig"
 	"goforge/internal/runner"
 	"goforge/internal/search"
+	"goforge/internal/toolchain"
 	"goforge/internal/workspace"
 )
 
@@ -97,6 +98,15 @@ func (s *Server) registerTools() {
 		return request{Summary: "find the references to a symbol",
 			Params: map[string]any{"path": in.Path, "line": in.Line, "column": in.Column}}
 	}, s.goReferences)
+
+	register(s, &sdk.Tool{
+		Name: "go_tools",
+		Description: "Report which Go tools the IDE relies on (gopls, dlv, govulncheck) are installed " +
+			"on this machine, and their versions. Installing them is not available here.",
+		Annotations: readOnly("Go tools status"),
+	}, permissions.Read, func(struct{}) request {
+		return request{Summary: "check which Go tools are installed"}
+	}, s.goTools)
 
 	register(s, &sdk.Tool{
 		Name: "build_execute",
@@ -224,6 +234,27 @@ func (s *Server) gitStatus(ctx context.Context, in dirInput) (outcome[*git.Statu
 		st.Root = ""
 	}
 	return outcome[*git.Status]{Result: &st}, nil
+}
+
+type toolInfo struct {
+	Name      string `json:"name"`
+	Purpose   string `json:"purpose"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
+}
+
+type goToolsOutput struct {
+	Tools []toolInfo `json:"tools"`
+}
+
+func (s *Server) goTools(ctx context.Context, _ struct{}) (outcome[*goToolsOutput], error) {
+	out := &goToolsOutput{Tools: []toolInfo{}}
+	for _, st := range toolchain.Inspect(ctx) {
+		// Not the path: it lies outside the workspace and names the
+		// user's home directory.
+		out.Tools = append(out.Tools, toolInfo{Name: st.Name, Purpose: st.Purpose, Installed: st.Installed, Version: st.Version})
+	}
+	return outcome[*goToolsOutput]{Result: out}, nil
 }
 
 type placeInput struct {
