@@ -29,9 +29,6 @@ import (
 	"goforge/internal/workspace"
 )
 
-// version is overridden at release time with -ldflags "-X main.version=...".
-var version = "0.0.0-dev"
-
 const usage = `GoForge IDE — Built in Go. Built for Go.
 
 Usage:
@@ -92,7 +89,7 @@ func run(args []string) int {
 
 	switch {
 	case len(args) == 2 && args[0] == "open":
-		ui.Version = version
+		ui.Version = buildVersion()
 		return ui.Run(args[1])
 
 	case len(args) == 2 && args[0] == "run" && args[1] == "--list":
@@ -451,7 +448,7 @@ func run(args []string) int {
 		return printJSON(p)
 
 	case len(args) >= 2 && len(args) <= 3 && args[0] == "mcp" && args[1] == "serve":
-		srv, err := mcp.NewServer(arg(2, "."), version, mcp.Options{})
+		srv, err := mcp.NewServer(arg(2, "."), buildVersion(), mcp.Options{})
 		if err != nil {
 			return fail(err)
 		}
@@ -486,7 +483,7 @@ func run(args []string) int {
 		return showLog(dir, n)
 
 	case len(args) == 1 && args[0] == "version":
-		fmt.Println("goforge", version)
+		fmt.Println("goforge", buildVersion())
 		return 0
 
 	case len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help"):

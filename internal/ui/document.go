@@ -30,6 +30,9 @@ type document struct {
 	hover   hoverState
 	fold    foldState
 	marks   changeMarks
+	// scrollPending is set while a scroll to the cursor waits for the
+	// tab to be shown.
+	scrollPending bool
 	// search is the find-in-file state, created when first needed.
 	search *gtksource.SearchContext
 }
@@ -38,7 +41,7 @@ func newDocument(w *window, path, text string) *document {
 	d := &document{path: path, readOnly: !inside(w.root, path)}
 
 	d.buf = gtksource.NewBuffer(nil)
-	if lang := gtksource.LanguageManagerGetDefault().GuessLanguage(filepath.Base(path), ""); lang != nil {
+	if lang := sourceLanguage(path); lang != nil {
 		d.buf.SetLanguage(lang)
 	}
 	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(w.theme); scheme != nil {
@@ -148,4 +151,33 @@ func (d *document) attachLSP(client *lsp.Client) {
 func inside(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// borrowed maps file types GtkSourceView has no grammar for to the nearest
+// one it has, so they are at least coloured. Highlighting only: these
+// files get no tooling, as for every language but Go.
+var borrowed = map[string]string{
+	".vue": "html", ".svelte": "html", ".templ": "html", ".tmpl": "html", ".gohtml": "html",
+	".gitignore": "sh", ".dockerignore": "sh",
+	"Makefile": "makefile", "go.mod": "go", "go.work": "go",
+}
+
+// sourceLanguage picks the highlighting for a file, or nil.
+func sourceLanguage(path string) *gtksource.Language {
+	m := gtksource.LanguageManagerGetDefault()
+	name := filepath.Base(path)
+	if lang := m.GuessLanguage(name, ""); lang != nil {
+		return lang
+	}
+	id, ok := borrowed[name]
+	if !ok {
+		id, ok = borrowed[filepath.Ext(name)]
+	}
+	if !ok && strings.HasPrefix(name, ".env") {
+		id, ok = "sh", true
+	}
+	if !ok {
+		return nil
+	}
+	return m.Language(id)
 }

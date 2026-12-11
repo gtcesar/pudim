@@ -103,6 +103,15 @@ The status line shows the Git branch, the cursor's line and column, the Go
 version in use and the machine (OS, architecture, CPUs). A splash is shown
 while the first window is built; `GOFORGE_NO_SPLASH=1` turns it off.
 
+## Versioning
+
+GoForge has had no release yet. Builds report `0.1.0-dev+<commit>`, with
+`.dirty` when the tree had uncommitted changes; the commit comes from what
+the go command records in the binary, not from a number typed by hand.
+`0.x` means the IDE is still changing shape; `0.1.0` will be the first
+tagged release, and `1.0.0` is for when the debugger and the daily editing
+flow are complete and stable. `goforge version` prints it.
+
 ## License
 
 [MIT](LICENSE) for the code. The TIBRAS logotype and pennant belong to

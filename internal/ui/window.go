@@ -64,6 +64,11 @@ func Run(path string) int {
 			}
 			glib.TimeoutAdd(60, func() bool {
 				openProject(app, root, initial)
+				if os.Getenv("GOFORGE_DEBUG_STARTUP") != "" {
+					glib.IdleAdd(func() {
+						fmt.Printf("startup: %s (60ms of it is the splash going up first)\n", time.Since(start).Round(time.Millisecond))
+					})
+				}
 				glib.TimeoutAdd(hold, func() bool {
 					splash.Destroy()
 					return false
@@ -505,10 +510,24 @@ func (w *window) openFileAt(path string, line, column int, utf16 bool) {
 	}
 	d.reveal(iter)
 	d.buf.PlaceCursor(iter)
-	// Scroll after the view has been laid out; a new tab has no size yet.
-	glib.IdleAdd(func() {
-		d.view.ScrollToMark(d.buf.GetInsert(), 0.25, false, 0, 0)
-	})
+	// Scroll once the view has a size. A new tab has none yet, and a tab
+	// that is not in front has none until it is shown; scrolling a view
+	// without a size leaves it a line down and a column across. A file
+	// opened at its start needs no scrolling at all.
+	if (line > 1 || byteCol > 0) && !d.scrollPending {
+		d.scrollPending = true
+		glib.TimeoutAdd(40, func() bool {
+			if w.find(d.path) != d {
+				return false // closed meanwhile
+			}
+			if !d.view.Mapped() || d.view.Height() <= 1 {
+				return true
+			}
+			d.scrollPending = false
+			d.view.ScrollToMark(d.buf.GetInsert(), 0.25, false, 0, 0)
+			return false
+		})
+	}
 	d.view.GrabFocus()
 }
 
