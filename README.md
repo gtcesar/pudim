@@ -95,6 +95,7 @@ The first build compiles the GTK bindings and takes about a minute.
 
 ```bash
 bin/pudim open .            # a project folder, or a file inside one
+bin/pudim open              # the project opened last, or a dialog that asks for one
 bin/pudim doctor            # what Go and which tools Pudim found
 bin/pudim test ./...
 bin/pudim mcp serve .       # the MCP server for this project

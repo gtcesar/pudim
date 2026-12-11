@@ -28,6 +28,9 @@ import (
 // may be a directory, or a file, which is then opened in its project. It
 // returns the process exit code.
 func Run(path string) int {
+	if path == "" {
+		return start("", "")
+	}
 	path, err := filepath.Abs(path)
 	if err == nil {
 		// Resolve symlinks so the paths we hand to gopls match the ones it
@@ -50,12 +53,78 @@ func Run(path string) int {
 		}
 	}
 
+	return start(root, initial)
+}
+
+// RunLast starts the IDE without being told what to open, which is what
+// clicking its icon does: on the project opened last if its folder is
+// still there, and otherwise on a dialog that asks for one.
+func RunLast() int {
+	if path, err := settings.Path(); err == nil {
+		last := settings.Load(path).LastProject
+		if info, err := os.Stat(last); last != "" && err == nil && info.IsDir() {
+			return Run(last)
+		}
+	}
+	return Run("")
+}
+
+// rememberProject notes root as the project RunLast opens.
+func rememberProject(root string) {
+	path, err := settings.Path()
+	if err != nil {
+		return
+	}
+	s := settings.Load(path)
+	if s.LastProject == root {
+		return
+	}
+	s.LastProject = root
+	// Failing to remember a preference is not worth a dialog.
+	_ = settings.Save(path, s)
+}
+
+// chooseProject asks for a folder before there is any window, and
+// opens it. Closing the dialog without choosing ends the program:
+// there is nothing else on the screen to go back to.
+func chooseProject(app *gtk.Application) {
+	// Without a window the application would end at once.
+	app.Hold()
+	dialog := gtk.NewFileDialog()
+	dialog.SetTitle("Open a Go project")
+	dialog.SelectFolder(context.Background(), nil, func(res gio.AsyncResulter) {
+		defer app.Release()
+		file, err := dialog.SelectFolderFinish(res)
+		if err != nil || file == nil {
+			return
+		}
+		path, err := filepath.EvalSymlinks(file.Path())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, product.Command+":", err)
+			return
+		}
+		root, err := workspace.FindRoot(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, product.Command+":", err)
+			return
+		}
+		openProject(app, root, "")
+	})
+}
+
+// start runs the application on a project, or, when root is empty, on
+// the dialog that asks for one.
+func start(root, initial string) int {
 	installLogFilter()
-	start := time.Now()
+	began := time.Now()
 	app := gtk.NewApplication(product.AppID, gio.ApplicationNonUnique)
 	app.ConnectActivate(func() {
 		gtksource.Init()
 		installStyle()
+		if root == "" {
+			chooseProject(app)
+			return
+		}
 		// The picture goes up first and the window is built behind it;
 		// the self-test wants neither the picture nor the wait.
 		if !selfTesting && product.Getenv("NO_SPLASH") == "" {
@@ -68,7 +137,7 @@ func Run(path string) int {
 				openProject(app, root, initial)
 				if product.Getenv("DEBUG_STARTUP") != "" {
 					glib.IdleAdd(func() {
-						fmt.Printf("startup: %s (60ms of it is the splash going up first)\n", time.Since(start).Round(time.Millisecond))
+						fmt.Printf("startup: %s (60ms of it is the splash going up first)\n", time.Since(began).Round(time.Millisecond))
 					})
 				}
 				glib.TimeoutAdd(hold, func() bool {
@@ -84,7 +153,7 @@ func Run(path string) int {
 		// window is presented, which approximates time-to-first-frame.
 		if product.Getenv("DEBUG_STARTUP") != "" {
 			glib.IdleAdd(func() {
-				fmt.Printf("startup: %s\n", time.Since(start).Round(time.Millisecond))
+				fmt.Printf("startup: %s\n", time.Since(began).Round(time.Millisecond))
 			})
 		}
 		if selfTesting {
@@ -115,6 +184,9 @@ func openProject(app *gtk.Application, root, initial string) *window {
 	}
 	if !selfTesting {
 		w.saveSession()
+	}
+	if !selfTesting && tourDir == "" {
+		rememberProject(root)
 	}
 	return w
 }

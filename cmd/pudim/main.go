@@ -37,6 +37,7 @@ const usageText = `{name} — {slogan}
 
 Usage:
   {cmd} open <path>            open a project directory, or a file in its project
+  {cmd} open                   open the project opened last, or ask for one
   {cmd} run [pkg] [-- args]    build and run a main package of the project here
   {cmd} run -c <name> [-- args] run a saved configuration; extra args are appended
   {cmd} run --list             list saved run configurations (JSON, no env values)
@@ -177,8 +178,17 @@ func run(args []string) int {
 
 	switch {
 	case len(args) == 2 && args[0] == "open":
+		// The window has no use for the context: with the signals back
+		// to what they do by default, the system can end the program.
+		stop()
 		ui.Version = buildVersion()
 		return ui.Run(args[1])
+
+	case len(args) == 1 && args[0] == "open":
+		// How the application's icon starts it: nobody said which project.
+		stop()
+		ui.Version = buildVersion()
+		return ui.RunLast()
 
 	case len(args) == 2 && args[0] == "run" && args[1] == "--list":
 		configs, err := runconfig.LoadShared(".")

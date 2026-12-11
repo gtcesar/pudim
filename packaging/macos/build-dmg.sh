@@ -178,6 +178,11 @@ if ! command -v go >/dev/null 2>&1; then
 	export PATH
 fi
 
+# Clicking the icon gives no arguments: that is "open", which goes to
+# the project opened last or asks for one.
+if [ $# -eq 0 ]; then
+	set -- open
+fi
 exec "$here/pudim-bin" "$@"
 SH
 chmod 755 "$APP/Contents/MacOS/pudim"

@@ -17,6 +17,9 @@ type Settings struct {
 	// NoHints turns off the types and parameter names the editor writes
 	// beside lines of Go.
 	NoHints bool `json:"noHints,omitempty"`
+	// LastProject is the folder of the project opened last, which is
+	// the one opened when the IDE is started without being told which.
+	LastProject string `json:"lastProject,omitempty"`
 	// Minimap shows a small picture of the whole file beside the editor.
 	Minimap bool `json:"minimap,omitempty"`
 	// Whitespace draws the tabs and the spaces of the files.
