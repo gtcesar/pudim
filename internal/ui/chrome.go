@@ -1,8 +1,16 @@
 package ui
 
 import (
+	"context"
+	"fmt"
+	"os"
+	goruntime "runtime"
+	"strings"
+
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"goforge/internal/toolchain"
+	"goforge/internal/workspace"
 	"path/filepath"
-	"runtime"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -78,21 +86,47 @@ func (w *window) placeTools(windowWidth, width int) {
 // newHeader builds the window's top bar: what the project is, a way to
 // find anything in it, and the actions on the program.
 func (w *window) newHeader() *gtk.HeaderBar {
-	badge := gtk.NewLabel("Go")
-	badge.AddCSSClass("goforge-badge")
-	badge.SetVAlign(gtk.AlignCenter)
 	brand := gtk.NewLabel("GoForge")
 	brand.AddCSSClass("goforge-brand")
-	project := gtk.NewBox(gtk.OrientationHorizontal, 6)
-	project.Append(newIcon("folder", 15, "dim"))
+	// The project's name opens the menu for going somewhere else.
+	inner := gtk.NewBox(gtk.OrientationHorizontal, 6)
+	inner.Append(newIcon("folder", 15, "dim"))
 	name := gtk.NewLabel(filepath.Base(w.root))
 	name.SetEllipsize(pango.EllipsizeMiddle)
 	name.SetMaxWidthChars(24)
-	project.Append(name)
+	inner.Append(name)
+	inner.Append(newIcon("chevron-down", 13, "dim"))
+	project := gtk.NewMenuButton()
+	project.SetChild(inner)
 	project.SetTooltipText(w.root)
-	project.SetMarginStart(10)
+	project.SetMarginStart(8)
+	menu := gtk.NewBox(gtk.OrientationVertical, 2)
+	projectPop := gtk.NewPopover()
+	item := func(icon, text, key string, run func()) {
+		row := gtk.NewBox(gtk.OrientationHorizontal, 10)
+		row.Append(newIcon(icon, 16, ""))
+		label := gtk.NewLabel(text)
+		label.SetXAlign(0)
+		label.SetHExpand(true)
+		row.Append(label)
+		hint := gtk.NewLabel(key)
+		hint.AddCSSClass("goforge-key")
+		row.Append(hint)
+		b := gtk.NewButton()
+		b.SetChild(row)
+		b.SetHasFrame(false)
+		b.ConnectClicked(func() {
+			projectPop.Popdown()
+			run()
+		})
+		menu.Append(b)
+	}
+	item("file-text", "Open file…", "⌘O", w.openFileDialog)
+	item("folder-open", "Open project…", "⌘⇧O", w.openProjectDialog)
+	projectPop.SetChild(menu)
+	project.SetPopover(projectPop)
 	left := gtk.NewBox(gtk.OrientationHorizontal, 8)
-	left.Append(badge)
+	left.Append(brandMark(24))
 	left.Append(brand)
 	left.Append(project)
 
@@ -137,7 +171,7 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	w.toolsToggle = panel
 
 	header := gtk.NewHeaderBar()
-	if runtime.GOOS == "darwin" {
+	if goruntime.GOOS == "darwin" {
 		// Where a Mac user looks for them.
 		header.SetDecorationLayout("close,minimize,maximize:")
 	}
@@ -179,4 +213,97 @@ func (w *window) newWelcome() gtk.Widgetter {
 		box.Append(row)
 	}
 	return box
+}
+
+// addStatusItems puts the facts worth a glance at the right of the status
+// line: the branch, where the cursor is, the Go in use and the machine.
+func (w *window) addStatusItems() {
+	item := func(icon string, label *gtk.Label, tooltip string) {
+		box := gtk.NewBox(gtk.OrientationHorizontal, 5)
+		if icon != "" {
+			box.Append(newIcon(icon, 13, "dim"))
+		}
+		box.Append(label)
+		box.SetTooltipText(tooltip)
+		w.run.statusBar.Append(box)
+	}
+	w.statusBranch = gtk.NewLabel("")
+	w.statusCursor = gtk.NewLabel("")
+	w.statusGo = gtk.NewLabel("Go …")
+	item("git-branch", w.statusBranch, "Git branch")
+	item("", w.statusCursor, "Line and column of the cursor")
+	item("box", w.statusGo, "Go version in use for this project")
+	machine := gtk.NewLabel(fmt.Sprintf("%s/%s · %d CPUs", goruntime.GOOS, goruntime.GOARCH, goruntime.NumCPU()))
+	item("", machine, "This machine: operating system, architecture and processors")
+	w.statusBranch.Parent().(*gtk.Box).SetVisible(false)
+}
+
+// showBranch updates the status line; an empty name means no repository.
+func (w *window) showBranch(name string) {
+	w.statusBranch.SetText(name)
+	w.statusBranch.Parent().(*gtk.Box).SetVisible(name != "")
+}
+
+// showGo updates the status line with the Go version found.
+func (w *window) showGo(env toolchain.Env, err error) {
+	if err != nil {
+		w.statusGo.SetText("Go not found")
+		return
+	}
+	w.statusGo.SetText("Go " + strings.TrimPrefix(env.Version, "go"))
+}
+
+// showCursor shows where the cursor of the tab in front is.
+func (w *window) showCursor() {
+	d := w.current()
+	if d == nil {
+		w.statusCursor.SetText("")
+		return
+	}
+	it := d.buf.IterAtMark(d.buf.GetInsert())
+	w.statusCursor.SetText(fmt.Sprintf("Ln %d, Col %d", it.Line()+1, it.LineOffset()+1))
+}
+
+// openFileDialog asks for a file and opens it in a tab. A file outside
+// the project opens read-only, as one reached by go-to-definition does.
+func (w *window) openFileDialog() {
+	dialog := gtk.NewFileDialog()
+	dialog.SetTitle("Open file")
+	dialog.SetInitialFolder(gio.NewFileForPath(w.root))
+	dialog.Open(context.Background(), &w.win.Window, func(res gio.AsyncResulter) {
+		file, err := dialog.OpenFinish(res)
+		if err != nil || file == nil {
+			return // dismissed
+		}
+		if path, err := filepath.EvalSymlinks(file.Path()); err == nil {
+			w.openFile(path)
+		}
+	})
+}
+
+// openProjectDialog asks for a folder and opens it in a window of its
+// own; this window and its unsaved work are left alone.
+func (w *window) openProjectDialog() {
+	dialog := gtk.NewFileDialog()
+	dialog.SetTitle("Open project")
+	dialog.SelectFolder(context.Background(), &w.win.Window, func(res gio.AsyncResulter) {
+		file, err := dialog.SelectFolderFinish(res)
+		if err != nil || file == nil {
+			return
+		}
+		path, err := filepath.EvalSymlinks(file.Path())
+		if err != nil {
+			showError(&w.win.Window, "Cannot open the project", err)
+			return
+		}
+		root, err := workspace.FindRoot(path)
+		if err != nil {
+			showError(&w.win.Window, "Cannot open the project", err)
+			return
+		}
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			return
+		}
+		openProject(w.app, root, "")
+	})
 }

@@ -291,6 +291,20 @@ Known limitations: the outline has no filter and does not highlight the
 declaration the cursor is in; the go-to prompt has no keyboard movement
 from the entry into the list beyond Tab, Enter opens the first result.
 
+## Brand, splash and terminal
+
+`internal/ui/brand` holds the TIBRAS logotype and pennant and the Go
+gopher, embedded in the binary; `NOTICE` there says whose they are. The
+splash is one SVG composed at start (`splash.go`) so its layout does not
+depend on widget allocation. It follows the brand manual: navy `#000A66`,
+gold `#FFCC00`, Exo 2 when installed.
+
+The Terminal tab (`terminal.go`) runs each command through
+`internal/process` with the user's shell, so Stop ends the whole process
+tree. It has no TTY: VTE is not available to the binding in use. It is
+deliberately GUI-only; arbitrary command execution is never offered to
+MCP clients.
+
 ## Environment and tools
 
 `internal/toolchain` reports the Go installation (`go env`) and the three

@@ -16,6 +16,9 @@ import (
 // envPage is the position of the Environment tab in the bottom notebook.
 const envPage = 6
 
+// termPage is the position of the Terminal tab.
+const termPage = 7
+
 // envPanel shows which Go is in use and which of the tools the IDE relies
 // on are installed, and installs them on request. internal/toolchain does
 // the work. Nothing is installed without the user confirming it.
@@ -24,7 +27,7 @@ type envPanel struct {
 	widget *gtk.Box
 	goInfo *gtk.Label
 	status *gtk.Label
-	list   *gtk.ListBox
+	grid   *gtk.Grid
 	env    toolchain.Env
 	tools  []toolchain.Status
 	// loaded once the tab has been shown; busy while reading or installing.
@@ -34,32 +37,34 @@ type envPanel struct {
 
 func newEnvPanel(w *window) *envPanel {
 	p := &envPanel{w: w}
+	// One line above the table: how many tools are missing, where they
+	// are installed, and a way to look again.
+	p.status = gtk.NewLabel("")
+	p.status.SetXAlign(0)
+	p.status.AddCSSClass("goforge-section")
 	p.goInfo = gtk.NewLabel("")
 	p.goInfo.SetXAlign(0)
 	p.goInfo.SetSelectable(true)
 	p.goInfo.SetEllipsize(pango.EllipsizeMiddle)
 	p.goInfo.SetHExpand(true)
-	top := gtk.NewBox(gtk.OrientationHorizontal, 6)
+	p.goInfo.AddCSSClass("dim-label")
+	top := gtk.NewBox(gtk.OrientationHorizontal, 14)
+	top.Append(p.status)
 	top.Append(p.goInfo)
 	top.Append(iconButton("refresh-cw", "Check again", p.load))
 
-	p.status = gtk.NewLabel("")
-	p.status.SetXAlign(0)
-	p.status.SetEllipsize(pango.EllipsizeEnd)
-	p.status.AddCSSClass("dim-label")
-
-	p.list = gtk.NewListBox()
-	p.list.SetSelectionMode(gtk.SelectionNone)
+	p.grid = gtk.NewGrid()
+	p.grid.SetColumnSpacing(22)
+	p.grid.SetRowSpacing(6)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetVExpand(true)
-	scroll.SetChild(p.list)
+	scroll.SetChild(p.grid)
 
 	p.widget = gtk.NewBox(gtk.OrientationVertical, 6)
 	p.widget.SetMarginTop(6)
-	p.widget.SetMarginStart(8)
-	p.widget.SetMarginEnd(8)
+	p.widget.SetMarginStart(12)
+	p.widget.SetMarginEnd(12)
 	p.widget.Append(top)
-	p.widget.Append(p.status)
 	p.widget.Append(scroll)
 	return p
 }
@@ -94,19 +99,32 @@ func (p *envPanel) load() {
 func (p *envPanel) show(env toolchain.Env, err error, tools []toolchain.Status) {
 	p.env, p.tools = env, tools
 	p.w.tools.update(env, err, tools)
+	p.w.showGo(env, err)
 	if err != nil {
 		p.goInfo.SetText(strings.TrimPrefix(err.Error(), "toolchain: "))
 	} else {
-		p.goInfo.SetText(fmt.Sprintf("Go %s  ·  %s/%s  ·  %s", strings.TrimPrefix(env.Version, "go"), env.GOOS, env.GOARCH, env.GOROOT))
-		p.goInfo.SetTooltipText("go command: " + env.Go + "\nGOPATH: " + env.GOPATH + "\nTools are installed in: " + env.BinDir)
+		p.goInfo.SetText(fmt.Sprintf("Tools are installed in %s", env.BinDir))
+		p.goInfo.SetTooltipText("go command: " + env.Go + "\nGOPATH: " + env.GOPATH)
 	}
-	p.list.RemoveAll()
+	for c := p.grid.FirstChild(); c != nil; c = p.grid.FirstChild() {
+		p.grid.Remove(c)
+	}
+	for col, title := range []string{"Tool", "Version", "Status", "Used for", ""} {
+		head := gtk.NewLabel(title)
+		head.SetXAlign(0)
+		head.AddCSSClass("goforge-th")
+		p.grid.Attach(head, col, 0, 1, 1)
+	}
+	// Go itself heads the table: every tool below needs it.
+	goState := toolchain.Status{Tool: toolchain.Tool{Name: "go", Purpose: "the Go toolchain: build, test, modules"},
+		Installed: err == nil, Version: env.Version, Path: env.Go}
+	p.row(1, goState, false, false)
 	missing := 0
-	for _, st := range tools {
+	for i, st := range tools {
 		if !st.Installed {
 			missing++
 		}
-		p.list.Append(p.row(st, err == nil))
+		p.row(i+2, st, true, err == nil)
 	}
 	switch {
 	case err != nil:
@@ -119,45 +137,46 @@ func (p *envPanel) show(env toolchain.Env, err error, tools []toolchain.Status) 
 	p.status.SetTooltipText("")
 }
 
-func (p *envPanel) row(st toolchain.Status, canInstall bool) gtk.Widgetter {
-	name := gtk.NewLabel(st.Name)
-	name.SetXAlign(0)
-	name.SetWidthChars(12)
-	name.AddCSSClass("heading")
-	state, action := "not installed", "Install"
-	if st.Installed {
-		action = "Update"
-		if state = st.Version; state == "" {
-			state = "installed"
+// row fills one line of the table. Every line has the same five cells,
+// so names, versions and buttons line up whatever their text.
+func (p *envPanel) row(n int, st toolchain.Status, action, canInstall bool) {
+	cell := func(text string, classes ...string) *gtk.Label {
+		l := gtk.NewLabel(text)
+		l.SetXAlign(0)
+		for _, c := range classes {
+			l.AddCSSClass(c)
 		}
+		return l
 	}
-	version := gtk.NewLabel(state)
-	version.SetXAlign(0)
-	version.SetWidthChars(14)
-	version.AddCSSClass("monospace")
-	if !st.Installed {
-		version.AddCSSClass("warning")
+	version := st.Version
+	if version == "" {
+		version = "—"
 	}
-	purpose := gtk.NewLabel(st.Purpose)
-	purpose.SetXAlign(0)
+	icon, tint, state, label := "triangle-alert", "amber", "Not installed", "Install"
+	if st.Installed {
+		icon, tint, state, label = "circle-check", "green", "Installed", "Update"
+	}
+	status := gtk.NewBox(gtk.OrientationHorizontal, 6)
+	status.Append(newIcon(icon, 15, tint))
+	status.Append(cell(state))
+	purpose := cell(st.Purpose, "dim-label")
 	purpose.SetHExpand(true)
 	purpose.SetEllipsize(pango.EllipsizeEnd)
-	purpose.AddCSSClass("dim-label")
 	if st.Path != "" {
 		purpose.SetTooltipText(st.Path)
 	}
-	btn := gtk.NewButtonWithLabel(action)
-	btn.SetSensitive(canInstall)
-	btn.ConnectClicked(func() { p.request(st.Tool) })
-
-	row := gtk.NewBox(gtk.OrientationHorizontal, 10)
-	row.SetMarginTop(3)
-	row.SetMarginBottom(3)
-	row.Append(name)
-	row.Append(version)
-	row.Append(purpose)
-	row.Append(btn)
-	return row
+	p.grid.Attach(cell(st.Name, "goforge-td-name"), 0, n, 1, 1)
+	p.grid.Attach(cell(version, "goforge-value"), 1, n, 1, 1)
+	p.grid.Attach(status, 2, n, 1, 1)
+	p.grid.Attach(purpose, 3, n, 1, 1)
+	if action {
+		btn := gtk.NewButtonWithLabel(label)
+		btn.SetSizeRequest(92, -1)
+		btn.SetSensitive(canInstall)
+		btn.SetTooltipText("go install " + st.Package + "@latest")
+		btn.ConnectClicked(func() { p.request(st.Tool) })
+		p.grid.Attach(btn, 4, n, 1, 1)
+	}
 }
 
 // request asks before installing: it downloads code from the network and

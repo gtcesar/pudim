@@ -53,18 +53,26 @@ func Run(path string) int {
 	app := gtk.NewApplication("org.tibras.goforge", gio.ApplicationNonUnique)
 	app.ConnectActivate(func() {
 		gtksource.Init()
-		w := newWindow(app, root)
-		// The self-test needs the same window every time.
-		var last session.State
-		if !selfTesting {
-			last = session.Load(root)
+		installStyle()
+		// The picture goes up first and the window is built behind it;
+		// the self-test wants neither the picture nor the wait.
+		if !selfTesting && os.Getenv("GOFORGE_NO_SPLASH") == "" {
+			splash := showSplash(app, root)
+			hold := uint(splashMillis)
+			if os.Getenv("GOFORGE_DEBUG_SPLASH") != "" {
+				hold = 20000 // long enough to look at it
+			}
+			glib.TimeoutAdd(60, func() bool {
+				openProject(app, root, initial)
+				glib.TimeoutAdd(hold, func() bool {
+					splash.Destroy()
+					return false
+				})
+				return false
+			})
+			return
 		}
-		w.restoreLayout(last)
-		w.win.Present()
-		w.restoreFiles(last)
-		if initial != "" {
-			w.openFile(initial)
-		}
+		w := openProject(app, root, initial)
 		// GOFORGE_DEBUG_STARTUP prints the time to the first idle after the
 		// window is presented, which approximates time-to-first-frame.
 		if os.Getenv("GOFORGE_DEBUG_STARTUP") != "" {
@@ -78,6 +86,28 @@ func Run(path string) int {
 	})
 	// Pass no arguments to GTK: the command line is ours.
 	return app.Run(nil)
+}
+
+// openProject opens a window on a project as it was left, and initial,
+// if not empty, in a tab. The first use creates the project's .goforge
+// folder, where the IDE keeps what it knows about the project.
+func openProject(app *gtk.Application, root, initial string) *window {
+	w := newWindow(app, root)
+	// The self-test needs the same window every time.
+	var last session.State
+	if !selfTesting {
+		last = session.Load(root)
+	}
+	w.restoreLayout(last)
+	w.win.Present()
+	w.restoreFiles(last)
+	if initial != "" {
+		w.openFile(initial)
+	}
+	if !selfTesting {
+		w.saveSession()
+	}
+	return w
 }
 
 // window is one project window: a file tree, a notebook of open documents
@@ -108,9 +138,12 @@ type window struct {
 	sideTitle *gtk.Label
 	rail      map[string]*gtk.ToggleButton
 	// centre shows the welcome page or the editor tabs.
-	centre    *gtk.Stack
-	tools     *toolPanel
-	toolsPane *gtk.Paned
+	centre *gtk.Stack
+	term   *termPanel
+	// The status line's facts about where the user is.
+	statusBranch, statusCursor, statusGo *gtk.Label
+	tools                                *toolPanel
+	toolsPane                            *gtk.Paned
 	// toolsToggle is the header button that shows or hides the panel.
 	toolsToggle *gtk.ToggleButton
 	// sidePane divides sidebar and editor, split the editor and the
@@ -153,7 +186,6 @@ func newWindow(app *gtk.Application, root string) *window {
 			w.theme = lightTheme
 		}
 	}
-	installStyle()
 	w.setTheme(w.theme, false)
 
 	w.notebook = gtk.NewNotebook()
@@ -163,7 +195,10 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.tree = newFileTree(w)
 	// After the switch, when current() already answers with the new tab.
 	w.notebook.ConnectSwitchPage(func(gtk.Widgetter, uint) {
-		glib.IdleAdd(func() { w.outline.refresh() })
+		glib.IdleAdd(func() {
+			w.outline.refresh()
+			w.showCursor()
+		})
 	})
 
 	// The sidebar switches between tools; each page other than the file
@@ -241,9 +276,16 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.tools = newToolPanel(w)
 	w.env = newEnvPanel(w)
 	w.run.bottom.AppendPage(w.env.widget, tabLabel("wrench", gtk.NewLabel("Environment")))
+	w.term = newTermPanel(w)
+	w.run.bottom.AppendPage(w.term.widget, tabLabel("terminal", gtk.NewLabel("Terminal")))
 	w.run.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
-		if page == envPage {
+		switch page {
+		case envPage:
 			w.env.shown()
+		case diffPage:
+			w.git.diffForCurrent()
+		case termPage:
+			glib.IdleAdd(func() { w.term.entry.GrabFocus() })
 		}
 	})
 	split := gtk.NewPaned(gtk.OrientationVertical)
@@ -278,6 +320,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	content := gtk.NewBox(gtk.OrientationVertical, 0)
 	content.Append(body)
 	content.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+	w.addStatusItems()
 	content.Append(w.run.statusBar)
 	w.win.SetChild(content)
 	w.win.SetTitlebar(w.newHeader())
@@ -286,7 +329,11 @@ func newWindow(app *gtk.Application, root string) *window {
 	glib.IdleAdd(func() {
 		w.env.shown()
 		w.tools.loadModule()
+		w.git.shown()
 	})
+	w.addAction("open-file", w.openFileDialog, "<Meta>o", "<Control>o")
+	w.addAction("open-project", w.openProjectDialog, "<Meta><Shift>o", "<Control><Shift>o")
+	w.addAction("show-terminal", func() { w.run.bottom.SetCurrentPage(termPage) }, "<Control>grave")
 
 	w.addAction("save", func() {
 		if d := w.current(); d != nil {
@@ -302,7 +349,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
 	w.addAction("find-references", w.findReferences, "<Shift>F12")
 	w.addAction("goto-anything", w.showGoto, "<Meta>p", "<Control>p")
-	w.addAction("show-outline", func() { w.sidebar.SetVisibleChildName("outline") }, "<Meta><Shift>o", "<Control><Shift>o")
+	w.addAction("show-outline", func() { w.sidebar.SetVisibleChildName("outline") }, "<Meta><Shift>l", "<Control><Shift>l")
 	w.addAction("rename-symbol", w.renameSymbol, "F2")
 	w.addAction("code-actions", w.showActions, "<Alt>Return")
 	w.addAction("find", w.findBar.show, "<Meta>f", "<Control>f")
@@ -331,6 +378,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.win.ConnectCloseRequest(w.onCloseRequest)
 	app.ConnectShutdown(func() {
 		w.run.shutdown()
+		w.term.shutdown()
 		if w.client != nil {
 			w.client.Close()
 		}

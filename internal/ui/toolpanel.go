@@ -49,10 +49,7 @@ func newToolPanel(w *window) *toolPanel {
 	}
 
 	title := gtk.NewBox(gtk.OrientationHorizontal, 8)
-	badge := gtk.NewLabel("Go")
-	badge.AddCSSClass("goforge-badge")
-	badge.SetVAlign(gtk.AlignCenter)
-	title.Append(badge)
+	title.Append(brandMark(22))
 	name := gtk.NewLabel("Go Toolchain")
 	name.AddCSSClass("goforge-brand")
 	title.Append(name)

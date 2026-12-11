@@ -79,6 +79,32 @@ bin/goforge project inspect
 bin/goforge mcp serve .
 ```
 
+## Opening files and projects
+
+The project's name in the header opens a menu with **Open file…** (⌘O) and
+**Open project…** (⌘⇧O). A project opens in a window of its own; the one
+you were in is left alone. The first time a project is opened GoForge
+creates `.goforge/` in it: `run.json` (run configurations, meant to be
+shared) and `local/` (window layout, open tabs and run environment,
+ignored by Git through its own `.gitignore`).
+
+## Terminal tab
+
+The bottom panel has a Terminal tab (Ctrl+`) that runs commands in the
+project folder with your shell and shows their output; `cd`, command
+history (↑/↓), Stop and Clear work. It is **not** a terminal emulator:
+commands get no TTY and no keyboard input, so interactive and full-screen
+programs do not work there. It is a GUI convenience only and is not
+reachable from the MCP server.
+
+## Status line and splash
+
+The status line shows the Git branch, the cursor's line and column, the Go
+version in use and the machine (OS, architecture, CPUs). A splash is shown
+while the first window is built; `GOFORGE_NO_SPLASH=1` turns it off.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the code. The TIBRAS logotype and pennant belong to
+TIBRAS, and the Go gopher was designed by Renee French (CC BY 4.0); see
+[internal/ui/brand/NOTICE](internal/ui/brand/NOTICE).

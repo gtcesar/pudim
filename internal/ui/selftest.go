@@ -741,6 +741,11 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 	p := w.env
 	idle := func() bool { return p.loaded && !p.busy }
 	say("env: loaded before the tab is shown=%v", p.loaded)
+	if selfTestTermDone == false {
+		selfTestTermDone = true
+		selfTestTerm(w, say, fail, func() { selfTestEnv(w, say, fail, then) })
+		return
+	}
 	w.run.bottom.SetCurrentPage(envPage)
 	waitFor("environment", 30000, idle, fail, func() {
 		var gopls, dlv toolchain.Status
@@ -754,6 +759,12 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 		}
 		say("env: go=%q tools=%d gopls installed=%v version read=%v status=%q",
 			p.env.Version, len(p.tools), gopls.Installed, gopls.Version != "", p.status.Text())
+		rows := 0
+		for c := p.grid.FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+			rows++
+		}
+		say("env: table cells=%d status line go=%q branch=%q cursor=%q",
+			rows, w.statusGo.Text(), w.statusBranch.Text(), w.statusCursor.Text())
 
 		p.request(dlv.Tool)
 		say("env: asking to install: started without an answer=%v dialogs dismissed=%d", p.busy, closeModals())
@@ -1063,6 +1074,43 @@ func selfTestGitMore(w *window, say, fail func(string, ...any), then func()) {
 						})
 					})
 				})
+			})
+		})
+	})
+}
+
+var selfTestTermDone bool
+
+// selfTestTerm runs commands in the Terminal tab: output, a failing
+// command, cd, and stopping one that would not end by itself.
+func selfTestTerm(w *window, say, fail func(string, ...any), then func()) {
+	t := w.term
+	text := func() string { return t.buf.Text(t.buf.StartIter(), t.buf.EndIter(), false) }
+	run := func(cmd string) {
+		t.entry.SetText(cmd)
+		t.submit()
+	}
+	done := func() bool { return t.cancel == nil }
+	w.run.bottom.SetCurrentPage(termPage)
+	run("echo forge-$((40+2)); echo oops >&2; exit 3")
+	waitFor("terminal command", 15000, done, fail, func() {
+		out := text()
+		say("terminal: output=%v stderr=%v exit status=%v", strings.Contains(out, "forge-42"),
+			strings.Contains(out, "oops"), strings.Contains(out, "exit status 3"))
+		run("cd cmd")
+		run("pwd")
+		waitFor("terminal pwd", 15000, done, fail, func() {
+			say("terminal: cd kept=%v prompt=%q", strings.Contains(text(), filepath.Join(w.root, "cmd")), t.prompt.Text())
+			run("cd")
+			run("sleep 60")
+			glib.TimeoutAdd(400, func() bool {
+				running := t.cancel != nil
+				t.stop.Activate()
+				waitFor("terminal stop", 15000, done, fail, func() {
+					say("terminal: was running=%v stopped=%v", running, strings.Contains(text(), "stopped"))
+					then()
+				})
+				return false
 			})
 		})
 	})

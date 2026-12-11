@@ -15,7 +15,7 @@ const appCSS = `
 }
 .goforge-rail button label { font-size: 0.8em; }
 .goforge-rail button:hover { background-color: alpha(@theme_fg_color, 0.07); }
-.goforge-rail button:checked { background-color: alpha(@theme_selected_bg_color, 0.22); }
+.goforge-rail button:checked { background-color: alpha(#FFCC00, 0.20); }
 
 .goforge-side-title { font-weight: 700; padding: 9px 12px 5px 12px; }
 .goforge-tree, .goforge-tree row { background: none; }
@@ -51,6 +51,12 @@ notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 	border-radius: 4px; background-color: alpha(@theme_fg_color, 0.1);
 }
 .goforge-status { padding: 3px 10px; font-size: 0.9em; }
+.goforge-status > box { margin-left: 8px; opacity: 0.85; }
+
+.goforge-th { font-size: 0.85em; font-weight: 700; opacity: 0.6; padding-bottom: 2px; }
+.goforge-td-name { font-weight: 700; }
+
+.goforge-splash { background-color: #000A66; }
 
 .goforge-tools { padding: 10px; }
 .goforge-section { font-weight: 700; margin-top: 8px; }

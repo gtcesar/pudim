@@ -144,7 +144,10 @@ func newGitPanel(w *window) *gitPanel {
 	if lang := gtksource.LanguageManagerGetDefault().Language("diff"); lang != nil {
 		g.diffBuf.SetLanguage(lang)
 	}
+	g.diffBuf.SetText(diffHint)
 	g.diffView = gtksource.NewViewWithBuffer(g.diffBuf)
+	g.diffView.SetLeftMargin(10)
+	g.diffView.SetTopMargin(6)
 	g.diffView.SetEditable(false)
 	g.diffView.SetMonospace(true)
 	g.diffView.SetCursorVisible(false)
@@ -184,6 +187,11 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 			g.busy = false
 			g.show(st, statusErr)
 			g.showHistory(branches, commits)
+			if statusErr == nil {
+				g.w.showBranch(st.Branch)
+			} else {
+				g.w.showBranch("")
+			}
 			g.w.refreshAllChangeMarks()
 			if after != nil {
 				after(err)
@@ -531,4 +539,29 @@ func (g *gitPanel) doDiscard(path string) {
 			}
 			g.filesChanged()
 		})
+}
+
+// diffHint is what the Diff tab says until there is a diff in it.
+const diffHint = "Nothing to compare yet.\n\n" +
+	"Click a changed file on the Git page to see its changes here,\n" +
+	"or a commit under History to see what it did.\n"
+
+// diffForCurrent fills an empty Diff tab with the changes of the file in
+// front, so opening the tab is not met with a blank page.
+func (g *gitPanel) diffForCurrent() {
+	d := g.w.current()
+	if d == nil || d.readOnly || g.diffText() != diffHint {
+		return
+	}
+	root, path := g.w.root, d.path
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		diff, err := git.Diff(ctx, root, path, false)
+		glib.IdleAdd(func() {
+			if err == nil && diff != "" && g.diffText() == diffHint {
+				g.diffBuf.SetText(diff)
+			}
+		})
+	}()
 }

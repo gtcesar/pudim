@@ -81,6 +81,11 @@ func newDocument(w *window, path, text string) *document {
 
 	d.updateTitle()
 	d.buf.ConnectModifiedChanged(d.updateTitle)
+	d.buf.NotifyProperty("cursor-position", func() {
+		if w.current() == d {
+			w.showCursor()
+		}
+	})
 	d.buf.ConnectChanged(func() {
 		if d.client != nil {
 			d.version++
