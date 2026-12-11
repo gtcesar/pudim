@@ -5,14 +5,13 @@ import (
 	"strings"
 )
 
-// version is the release this build belongs to. Pudim has had no
-// release yet, so it is the next one with -dev: 0.x says the IDE is still
-// changing shape, and -dev says this is not a tagged build. A release
-// build sets it with -ldflags "-X main.version=0.1.0".
-var version = "0.1.0-dev"
+// version is the release this build belongs to, with -dev: 0.x says the
+// IDE is still changing shape, and -dev says this is not a release build.
+// A release build sets it with -ldflags "-X main.version=0.3.0".
+var version = "0.3.0-dev"
 
 // buildVersion is version plus the commit the binary was built from, as
-// the go command recorded it: "0.1.0-dev+8bf63c4", with ".dirty" when the
+// the go command recorded it: "0.3.0-dev+8bf63c4", with ".dirty" when the
 // tree had uncommitted changes. Nothing here is typed by hand, so a build
 // cannot claim a commit it was not made from. A release build (no -dev)
 // is reported as it is.
