@@ -486,7 +486,75 @@ func selfTestTests(w *window, say, fail func(string, ...any), then func()) {
 				row.Name, filepath.Base(d.path), d.buf.IterAtMark(d.buf.GetInsert()).Line()+1)
 			break
 		}
-		then()
+		selfTestOneTestAndCoverage(w, say, fail, then)
+	})
+}
+
+// selfTestOneTestAndCoverage runs the test the cursor is in, then every
+// test with coverage, and reads the colours the editor was given.
+func selfTestOneTestAndCoverage(w *window, say, fail func(string, ...any), then func()) {
+	t := w.run.tests
+	dir := filepath.Join(w.root, "covdemo")
+	os.MkdirAll(dir, 0o755)
+	code := filepath.Join(dir, "cov.go")
+	test := filepath.Join(dir, "cov_test.go")
+	os.WriteFile(code, []byte("package covdemo\n\nfunc Sign(n int) string {\n\tif n < 0 {\n\t\treturn \"minus\"\n\t}\n\tif n == 0 {\n\t\treturn \"zero\"\n\t}\n\treturn \"plus\"\n}\n"), 0o644)
+	os.WriteFile(test, []byte("package covdemo\n\nimport \"testing\"\n\nfunc TestSign(t *testing.T) {\n\tif Sign(-1) != \"minus\" || Sign(3) != \"plus\" {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n\nfunc TestOther(t *testing.T) {}\n"), 0o644)
+	idle := func() bool { return !w.run.running() }
+
+	// Outside a test function there is nothing to run, and it says so.
+	w.openFileAt(test, 3, 1, false)
+	t.startHere()
+	outside := w.run.notice.Text()
+	w.run.setNotice("")
+	w.openFileAt(test, 6, 1, false)
+	d := w.find(test)
+	t.startHere()
+	say("tests: outside a test notice=%q, inside started=%v, editor menu=%v", outside, w.run.running(), d != nil && d.view.ExtraMenu() != nil)
+	waitFor("the one test", 120000, idle, fail, func() {
+		r := t.report
+		name := ""
+		if len(r.Packages) == 1 && len(r.Packages[0].Tests) == 1 {
+			name = r.Packages[0].Tests[0].Name
+		}
+		say("tests: at the cursor ran only %q passed=%d failed=%d status=%q", name, r.Passed, r.Failed, w.run.status.Text())
+		w.openFileAt(code, 1, 1, false)
+		t.startCover()
+		waitFor("tests with coverage", 180000, idle, fail, func() {
+			c := t.report.Coverage
+			if c == nil {
+				fail("tests: the run with coverage measured nothing")
+				then()
+				return
+			}
+			d := w.find(code)
+			row := -1
+			for i, r := range t.rows {
+				if r.File == code {
+					row = i
+				}
+			}
+			say("tests: coverage measured files=%d status has it=%v painted hit=%v missed=%v no statement=%v row for the file=%v",
+				len(c.Files), strings.Contains(w.run.status.Text(), "coverage"), d.coverState(5) == gotest.Hit, d.coverState(8) == gotest.Missed,
+				d.coverState(1) == gotest.Uncounted, row >= 0)
+			if row >= 0 {
+				t.list.RowAtIndex(row).Activate()
+				say("tests: the file's row goes to the first line not run=%d", d.buf.IterAtMark(d.buf.GetInsert()).Line()+1)
+			}
+			// A file opened after the run is painted too.
+			w.closeDoc(d)
+			w.openFileAt(code, 1, 1, false)
+			d = w.find(code)
+			later := d.coverState(8) == gotest.Missed
+			w.showCoverage(nil)
+			say("tests: painted when opened later=%v cleared=%v", later, d.coverState(8) == gotest.Uncounted && d.coverState(5) == gotest.Uncounted)
+			w.closeDoc(d)
+			if td := w.find(test); td != nil {
+				w.closeDoc(td)
+			}
+			os.RemoveAll(dir)
+			then()
+		})
 	})
 }
 

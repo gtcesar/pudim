@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gtcesar/pudim/internal/product"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -62,6 +64,9 @@ type Report struct {
 	BuildFailed bool   `json:"buildFailed"`
 	BuildOutput string `json:"buildOutput,omitempty"`
 	ExitCode    int    `json:"exitCode"`
+	// Coverage is there when the run was asked to measure it and the
+	// tests compiled.
+	Coverage *Coverage `json:"coverage,omitempty"`
 }
 
 // OK reports whether everything compiled and no test failed.
@@ -88,6 +93,8 @@ type Config struct {
 	// Run, if set, selects tests by name as "go test -run" does.
 	Run  string
 	Race bool
+	// Cover measures which statements the tests execute.
+	Cover bool
 }
 
 // ErrBadRun means the test name filter cannot be passed to go test.
@@ -132,6 +139,16 @@ func Run(ctx context.Context, cfg Config, onTest func(Test)) (Report, error) {
 		// another flag whatever it contains.
 		args = append(args, "-run="+cfg.Run)
 	}
+	profile := ""
+	if cfg.Cover {
+		tmp, err := os.MkdirTemp("", product.Command+"-cover-")
+		if err != nil {
+			return Report{}, err
+		}
+		defer os.RemoveAll(tmp)
+		profile = filepath.Join(tmp, "cover.out")
+		args = append(args, "-coverprofile="+profile)
+	}
 	args = append(args, patterns...)
 
 	c := newCollector(onTest)
@@ -141,8 +158,18 @@ func Run(ctx context.Context, cfg Config, onTest func(Test)) (Report, error) {
 	}
 	report := c.report()
 	report.ExitCode = res.ExitCode
+	var dirs map[string]string
 	if len(report.Failures()) > 0 {
-		locate(ctx, cfg.Dir, patterns, &report)
+		dirs = packageDirs(ctx, cfg.Dir, patterns)
+		locate(dirs, &report)
+	}
+	if profile != "" {
+		if data, err := os.ReadFile(profile); err == nil {
+			if dirs == nil {
+				dirs = packageDirs(ctx, cfg.Dir, patterns)
+			}
+			report.Coverage = parseProfile(data, dirs)
+		}
 	}
 	return report, nil
 }
@@ -260,6 +287,23 @@ func (c *collector) report() Report {
 	return r
 }
 
+// packageDirs asks the go command where each package of the patterns
+// is: import path to folder.
+func packageDirs(ctx context.Context, dir string, patterns []string) map[string]string {
+	dirs := map[string]string{}
+	args := append([]string{"list", "-e", "-f", "{{.ImportPath}}\t{{.Dir}}"}, patterns...)
+	out, err := process.Output(ctx, process.Spec{Name: "go", Args: args, Dir: dir})
+	if err != nil {
+		return dirs
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if path, d, ok := strings.Cut(line, "\t"); ok {
+			dirs[path] = d
+		}
+	}
+	return dirs
+}
+
 // failureLine matches what t.Error and friends print: indented
 // "name_test.go:12: message".
 var failureLine = regexp.MustCompile(`(?m)^\s+([^\s:]+\.go):(\d+): `)
@@ -267,18 +311,7 @@ var failureLine = regexp.MustCompile(`(?m)^\s+([^\s:]+\.go):(\d+): `)
 // locate fills in File and Line for failed tests. Test output names files
 // relative to their package, so the package directories are asked of the
 // go command.
-func locate(ctx context.Context, dir string, patterns []string, r *Report) {
-	args := append([]string{"list", "-e", "-f", "{{.ImportPath}}\t{{.Dir}}"}, patterns...)
-	out, err := process.Output(ctx, process.Spec{Name: "go", Args: args, Dir: dir})
-	if err != nil {
-		return
-	}
-	dirs := map[string]string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		if path, d, ok := strings.Cut(line, "\t"); ok {
-			dirs[path] = d
-		}
-	}
+func locate(dirs map[string]string, r *Report) {
 	for i := range r.Packages {
 		for j := range r.Packages[i].Tests {
 			t := &r.Packages[i].Tests[j]

@@ -189,6 +189,7 @@ func (w *window) newWelcome() gtk.Widgetter {
 		{"⌘⇧F", "Search in the project"},
 		{"⌘R", "Run the program"},
 		{"⌘T", "Run the tests"},
+		{"⌘⇧T", "Run the test at the cursor"},
 		{"⌥↩", "Fix or rewrite at the cursor"},
 	} {
 		key := gtk.NewLabel(line[0])

@@ -556,8 +556,23 @@ Tests execute project code, so over MCP `test_run` needs the execute
 permission, not build. It returns counts, package statuses and the failed
 tests only (at most 50); passing tests are counted, not listed.
 
-Not built yet: running one test or one package from the editor, re-running
-only failures, coverage, benchmarks, and live results while a long suite is
+One test: `gotest.Funcs` parses a `_test.go` file for what `go test -run`
+can choose (tests, fuzz targets, examples; not benchmarks or `TestMain`)
+and `gotest.AtFile` turns a file and a line into the run of that one
+function in its package. The window (⌘⇧T, the editor's menu),
+`pudim test --at` and `test_run` with `file` and `line` all go through
+it, and debugging a test hands the same name to `debug.StartTest`.
+
+Coverage: `Config.Cover` adds `-coverprofile` to a temporary file and the
+report carries its blocks per source file, with the absolute path asked
+of `go list`. `FileCoverage.Lines` reduces the blocks to a state per line
+(run, not run, some of each) and `MissedRanges` to the runs of lines not
+run; the editor paints the first, the command line and MCP print the
+second. MCP lists at most 150 files, least covered first, and 40 runs
+of lines each.
+
+Not built yet: running one subtest, re-running
+only failures, benchmarks, and live results while a long suite is
 still running (the status line shows a count).
 
 ## Dependencies

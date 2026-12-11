@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -214,7 +215,9 @@ func (s *Server) registerTools() {
 		Name: "test_run",
 		Description: "Run the project's tests with go test and return a structured report: counts, each " +
 			"package's status, and for every failed test its output and the file and line of the first " +
-			"failure. Tests run project code, so this needs the 'execute' permission.",
+			"failure. With cover, also which statements the tests executed: a percentage and, per file, the " +
+			"lines no test ran. With file and line, only the test function that line of a _test.go file is in. " +
+			"Tests run project code, so this needs the 'execute' permission.",
 		Annotations: &sdk.ToolAnnotations{Title: "Run tests"},
 	}, permissions.Execute, func(in testInput) request {
 		summary := "run the tests of " + pkgLabel(in.Package)
@@ -224,7 +227,14 @@ func (s *Server) registerTools() {
 		if in.Run != "" {
 			summary += fmt.Sprintf(" matching %q", in.Run)
 		}
-		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "run": in.Run, "race": in.Race}}
+		if in.File != "" {
+			summary = fmt.Sprintf("run the test at %s:%d", in.File, in.Line)
+		}
+		if in.Cover {
+			summary += ", measuring coverage"
+		}
+		return request{Summary: summary, Params: map[string]any{"dir": in.Dir, "package": in.Package, "run": in.Run, "race": in.Race,
+			"cover": in.Cover, "file": in.File, "line": in.Line}}
 	}, s.testRun)
 
 	register(s, &sdk.Tool{
@@ -722,6 +732,9 @@ type testInput struct {
 	Package        string `json:"package,omitempty" jsonschema:"package pattern relative to dir, such as ./internal/store or ./...; defaults to ./..."`
 	Run            string `json:"run,omitempty" jsonschema:"only run tests whose name matches this regular expression, as go test -run does"`
 	Race           bool   `json:"race,omitempty" jsonschema:"enable the race detector"`
+	Cover          bool   `json:"cover,omitempty" jsonschema:"measure which statements the tests execute"`
+	File           string `json:"file,omitempty" jsonschema:"a _test.go file, absolute or relative to the workspace root; with line, runs only the test function there, and dir, package and run must be left out"`
+	Line           int    `json:"line,omitempty" jsonschema:"1-based line inside the test function to run; needs file"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"stop the run after this long; default 300, maximum 1800"`
 }
 
@@ -736,6 +749,24 @@ type testOutput struct {
 	BuildOutput string           `json:"buildOutput,omitempty"`
 	Packages    []testPackageOut `json:"packages"`
 	Failures    []gotest.Test    `json:"failures" jsonschema:"the failed tests with their output and location; passing tests are only counted"`
+	Ran         string           `json:"ran,omitempty" jsonschema:"the test function chosen by file and line"`
+	Coverage    *coverageOut     `json:"coverage,omitempty" jsonschema:"present when cover was asked for and the tests compiled"`
+}
+
+type coverageOut struct {
+	Percent    float64           `json:"percent" jsonschema:"share of statements executed, of the files listed"`
+	Covered    int               `json:"covered"`
+	Statements int               `json:"statements"`
+	Files      []coverageFileOut `json:"files" jsonschema:"least covered first"`
+	Truncated  bool              `json:"truncated,omitempty" jsonschema:"more files were measured than are listed"`
+}
+
+type coverageFileOut struct {
+	File       string   `json:"file" jsonschema:"relative to the workspace root when inside it"`
+	Percent    float64  `json:"percent"`
+	Covered    int      `json:"covered"`
+	Statements int      `json:"statements"`
+	NotRun     []string `json:"notRun,omitempty" jsonschema:"lines no test executed, as 12 or 12-18; at most 40 runs per file"`
 }
 
 type testPackageOut struct {
@@ -750,6 +781,10 @@ const (
 	maxTestTimeout     = 1800 * time.Second
 	// maxFailures bounds the result when a change breaks everything.
 	maxFailures = 50
+	// maxCoverFiles and maxCoverRanges bound the coverage of a large
+	// project: the least covered files are the ones worth the room.
+	maxCoverFiles  = 150
+	maxCoverRanges = 40
 )
 
 func (s *Server) testRun(ctx context.Context, in testInput) (outcome[*testOutput], error) {
@@ -765,9 +800,27 @@ func (s *Server) testRun(ctx context.Context, in testInput) (outcome[*testOutput
 	case in.TimeoutSeconds > 0:
 		timeout = min(time.Duration(in.TimeoutSeconds)*time.Second, maxTestTimeout)
 	}
-	cfg := gotest.Config{Dir: dir, Run: in.Run, Race: in.Race}
+	cfg := gotest.Config{Dir: dir, Run: in.Run, Race: in.Race, Cover: in.Cover}
 	if in.Package != "" {
 		cfg.Packages = []string{in.Package}
+	}
+	ran := ""
+	switch {
+	case in.File == "" && in.Line != 0:
+		return none, errors.New("line needs file")
+	case in.File != "" && (in.Dir != "" || in.Package != "" || in.Run != ""):
+		return none, errors.New("file and line choose the test and its package: leave out dir, package and run")
+	case in.File != "":
+		file, err := s.resolve(in.File)
+		if err != nil {
+			return none, err
+		}
+		one, fn, err := gotest.AtFile(file, in.Line)
+		if err != nil {
+			return none, err
+		}
+		one.Race, one.Cover = in.Race, in.Cover
+		cfg, ran = one, fn.Name
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -786,6 +839,34 @@ func (s *Server) testRun(ctx context.Context, in testInput) (outcome[*testOutput
 	}
 	if timedOut {
 		out.Summary = "Timed out"
+	}
+	out.Ran = ran
+	if c := report.Coverage; c != nil {
+		cov := &coverageOut{Percent: c.Percent, Covered: c.Covered, Statements: c.Statements, Files: []coverageFileOut{}}
+		files := append([]gotest.FileCoverage{}, c.Files...)
+		sort.SliceStable(files, func(i, j int) bool { return files[i].Percent < files[j].Percent })
+		if cov.Truncated = len(files) > maxCoverFiles; cov.Truncated {
+			files = files[:maxCoverFiles]
+		}
+		for _, f := range files {
+			name := f.File
+			if rel, err := filepath.Rel(s.root, name); err == nil && filepath.IsLocal(rel) {
+				name = filepath.ToSlash(rel)
+			}
+			fo := coverageFileOut{File: name, Percent: f.Percent, Covered: f.Covered, Statements: f.Statements}
+			for i, r := range f.MissedRanges() {
+				if i == maxCoverRanges {
+					break
+				}
+				if r[0] == r[1] {
+					fo.NotRun = append(fo.NotRun, strconv.Itoa(r[0]))
+				} else {
+					fo.NotRun = append(fo.NotRun, fmt.Sprintf("%d-%d", r[0], r[1]))
+				}
+			}
+			cov.Files = append(cov.Files, fo)
+		}
+		out.Coverage = cov
 	}
 	for _, p := range report.Packages {
 		out.Packages = append(out.Packages, testPackageOut{p.Path, p.Status, len(p.Tests), p.Seconds})

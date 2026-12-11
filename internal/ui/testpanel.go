@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -27,6 +29,8 @@ type testPanel struct {
 	list   *gtk.ListBox
 	tab    *gtk.Label
 	button *gtk.Button
+	// more opens the menu of the other ways to test.
+	more *gtk.MenuButton
 	// rows are the tests behind the list rows; a row for something other
 	// than a test (compiler output, a package line) has an empty entry.
 	rows   []gotest.Test
@@ -46,14 +50,85 @@ func newTestPanel(p *runPanel) *testPanel {
 	t.widget.SetChild(t.list)
 	t.tab = gtk.NewLabel("Tests")
 	t.button = textButton("flask-conical", "", "Test", "Run all tests (⌘T)", t.start)
+	// A menu of window actions: see the project menu in chrome.go for
+	// why not buttons in a popover.
+	menu := gio.NewMenu()
+	menu.Append("Run all tests  (⌘T)", "win.test")
+	menu.Append("Run the test at the cursor  (⌘⇧T)", "win.test-here")
+	menu.Append("Debug the test at the cursor  (⌘⇧D)", "win.debug-test-here")
+	cover := gio.NewMenu()
+	cover.Append("Run all tests with coverage", "win.test-cover")
+	cover.Append("Clear coverage", "win.clear-coverage")
+	menu.AppendSection("", cover)
+	t.more = gtk.NewMenuButton()
+	t.more.SetChild(newIcon("chevron-down", 13, "dim"))
+	t.more.SetTooltipText("One test, a test under the debugger, coverage")
+	t.more.SetMenuModel(menu)
 	return t
+}
+
+// enableTestMenu adds, to the menu a right-click opens in a Go test
+// file, running and debugging the test the cursor is in.
+func (d *document) enableTestMenu() {
+	if !strings.HasSuffix(d.path, "_test.go") {
+		return
+	}
+	menu := gio.NewMenu()
+	menu.Append("Run this test", "win.test-here")
+	menu.Append("Debug this test", "win.debug-test-here")
+	d.view.SetExtraMenu(menu)
+}
+
+// atCursor is what to run for the test the cursor is in. The file is
+// saved first: the lines on disk are the ones the test is looked for
+// in.
+func (t *testPanel) atCursor() (gotest.Config, gotest.Func, bool) {
+	w := t.p.w
+	d := w.current()
+	if d == nil || !strings.HasSuffix(d.path, "_test.go") {
+		t.p.setNotice("Put the cursor inside a test function of a _test.go file")
+		return gotest.Config{}, gotest.Func{}, false
+	}
+	if d.buf.Modified() && !w.save(d) {
+		return gotest.Config{}, gotest.Func{}, false
+	}
+	line := d.buf.IterAtMark(d.buf.GetInsert()).Line() + 1
+	cfg, fn, err := gotest.AtFile(d.path, line)
+	if err != nil {
+		t.p.setNotice(fmt.Sprintf("Line %d of %s is not inside a test function", line, filepath.Base(d.path)))
+		return gotest.Config{}, gotest.Func{}, false
+	}
+	return cfg, fn, true
+}
+
+// startHere runs the test the cursor is in, alone.
+func (t *testPanel) startHere() {
+	if cfg, fn, ok := t.atCursor(); ok {
+		t.run(cfg, "Testing "+fn.Name+"…")
+	}
+}
+
+// debugHere runs the test the cursor is in under the debugger.
+func (t *testPanel) debugHere() {
+	if cfg, fn, ok := t.atCursor(); ok {
+		t.p.w.dbg.startTest(cfg.Dir, fn.Name)
+	}
+}
+
+// startCover runs every test and paints what they ran.
+func (t *testPanel) startCover() {
+	t.run(gotest.Config{Dir: t.p.w.root, Cover: true}, "Testing with coverage…")
 }
 
 // start runs every test in the project. Modified documents are saved
 // first, as for Run: what is tested must be what is on screen.
-func (t *testPanel) start() {
+func (t *testPanel) start() { t.run(gotest.Config{Dir: t.p.w.root}, "Testing…") }
+
+// run runs some tests; what is the status line while they do.
+func (t *testPanel) run(cfg gotest.Config, what string) {
 	p := t.p
 	if p.running() {
+		p.setNotice("Stop what is running before testing")
 		return
 	}
 	for _, d := range p.w.docs {
@@ -62,7 +137,7 @@ func (t *testPanel) start() {
 		}
 	}
 	p.clear()
-	p.status.SetText("Testing…")
+	p.status.SetText(what)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
@@ -73,7 +148,7 @@ func (t *testPanel) start() {
 	go func() {
 		defer close(done)
 		var finished atomic.Int64
-		report, err := gotest.Run(ctx, gotest.Config{Dir: p.w.root}, func(gotest.Test) {
+		report, err := gotest.Run(ctx, cfg, func(gotest.Test) {
 			n := finished.Add(1)
 			// Progress for long suites, without a callback per test.
 			if n%25 == 0 {
@@ -89,6 +164,12 @@ func (t *testPanel) start() {
 			p.done = nil
 			p.setRunning(false)
 			t.finish(report, err)
+			// A run that measured replaces what was painted; one that
+			// did not leaves it, so that a single test run after a
+			// coverage run does not wipe the colours.
+			if err == nil && report.Coverage != nil {
+				p.w.showCoverage(report.Coverage)
+			}
 		})
 	}()
 }
@@ -103,6 +184,9 @@ func (t *testPanel) finish(report gotest.Report, err error) {
 		msg = "Tests could not run: " + err.Error()
 	default:
 		msg = report.Summary()
+		if c := report.Coverage; c != nil {
+			msg += fmt.Sprintf(", coverage %.1f%%", c.Percent)
+		}
 	}
 	p.status.SetText(msg)
 	if err == nil {
@@ -129,6 +213,9 @@ func (t *testPanel) show(report gotest.Report) {
 	}
 	for _, f := range report.Failures() {
 		add("circle-x", shortPackage(f.Package)+"  "+f.Name, failureDetail(f), f)
+	}
+	if report.Coverage != nil {
+		coverageRows(report.Coverage, add)
 	}
 	for _, pkg := range report.Packages {
 		for _, test := range pkg.Tests {

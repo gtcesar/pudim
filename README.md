@@ -40,9 +40,10 @@ breakpoint through the IDE, under permissions you set per project.
 - Run configurations: arguments, working directory and environment per
   program. Environment values stay on your machine, out of Git
 - A Tests tab that runs `go test`, lists the results and opens the
-  failing line
-- A debugger on Delve: breakpoints in the margin, step, call stack,
-  variables, evaluate
+  failing line; one test at the cursor, run or debugged; coverage painted
+  on the lines of the editor
+- A debugger on Delve: breakpoints in the margin, with conditions, step,
+  call stack, goroutines, variables, evaluate; programs and tests
 - A real terminal in the bottom panel (your shell, with a TTY)
 
 **Git**
@@ -727,6 +728,37 @@ Not there yet: merging or rebasing diverged branches, resolving
 conflicts, choosing among several remotes, tags, and force push (which
 will need its own confirmation). MCP clients get no fetch, pull or push
 tool: `git_status` reports ahead and behind, and that is all.
+
+## Tests
+
+**Test** (⌘T) runs every test of the project; the Tests tab lists what
+failed first, and a row opens the failing line. The arrow beside the
+button has the rest:
+
+- **Run the test at the cursor** (⌘⇧T): in a `_test.go` file, only the
+  test, fuzz target or example the cursor is in. A right-click in the
+  editor offers the same.
+- **Debug the test at the cursor** (⌘⇧D): that test under the debugger,
+  stopping at your breakpoints.
+- **Run all tests with coverage:** afterwards the lines the tests ran
+  are green in the editor, the ones they did not are red, and a line
+  with some of each is amber. The Tests tab lists the files, least
+  covered first; a row goes to the first line not run. **Clear
+  coverage** removes the colours.
+
+```bash
+pudim test ./...
+pudim test -cover ./internal/cart      # percentages and the lines not run
+pudim test --at cart_test.go:42        # the test that line is in
+```
+
+MCP clients have `test_run`, which takes `cover` and `file` with `line`
+the same way and answers with the lines no test ran, per file.
+
+Known limitations: the colours are of the last run with coverage and do
+not follow edits made since (a file saved after the run is not painted
+when opened); subtests are run with their test, not one by one;
+benchmarks are not run; results appear when the run ends.
 
 ## Debugging
 

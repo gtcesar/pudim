@@ -73,6 +73,8 @@ func newDocument(w *window, path, text string) *document {
 	d.enableFolding()
 	d.enableChangeMarks(w)
 	d.enableBreakpoints(w)
+	d.enableTestMenu()
+	d.paintCoverage(w)
 
 	d.page = gtk.NewScrolledWindow()
 	d.page.SetChild(d.view)

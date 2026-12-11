@@ -852,3 +852,50 @@ func TestSymbolsAndFilesOverMCP(t *testing.T) {
 		t.Errorf("go_symbols query: %s %+v", resultText(res), out)
 	}
 }
+
+func TestTestRunOneTestAndCoverage(t *testing.T) {
+	root := program(t, "")
+	lib := "package main\n\nfunc half(n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\treturn n / 2\n}\n"
+	src := "package main\n\nimport \"testing\"\n\nfunc TestHalf(t *testing.T) {\n\tif half(4) != 2 {\n\t\tt.Fatal(\"no\")\n\t}\n}\n\nfunc TestBad(t *testing.T) {\n\tt.Error(\"nope\")\n}\n"
+	for name, body := range map[string]string{"half.go": lib, "main_test.go": src} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := connect(t, root)
+	h.store.Set(h.root, permissions.Execute, permissions.Allow)
+
+	var out testOutput
+	res := h.call(t, "test_run", map[string]any{"file": "main_test.go", "line": 6, "cover": true}, &out)
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	// TestBad, in the same file, did not run.
+	if !out.OK || out.Ran != "TestHalf" || out.Passed != 1 || out.Failed != 0 {
+		t.Fatalf("one test: %+v", out)
+	}
+	if out.Coverage == nil {
+		t.Fatal("no coverage")
+	}
+	var half *coverageFileOut
+	for i, f := range out.Coverage.Files {
+		if f.File == "half.go" {
+			half = &out.Coverage.Files[i]
+		}
+	}
+	if half == nil || half.Statements != 3 || half.Covered != 2 || len(half.NotRun) != 1 || half.NotRun[0] != "5" {
+		t.Fatalf("coverage of half.go: %+v in %+v", half, out.Coverage)
+	}
+
+	for name, args := range map[string]map[string]any{
+		"a line outside any test": {"file": "main_test.go", "line": 3},
+		"not a test file":         {"file": "half.go", "line": 4},
+		"line without file":       {"line": 4},
+		"file with a package":     {"file": "main_test.go", "line": 6, "package": "./..."},
+		"a file outside the root": {"file": "../elsewhere_test.go", "line": 1},
+	} {
+		if res := h.call(t, "test_run", args, nil); !res.IsError {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

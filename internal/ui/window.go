@@ -126,16 +126,18 @@ type window struct {
 	tree     *fileTree
 	notebook *gtk.Notebook
 	docs     []*document
-	run      *runPanel
-	modules  *modulesPanel
-	api      *apiPanel
-	db       *dbPanel
-	search   *searchPanel
-	git      *gitPanel
-	refs     *refsPanel
-	env      *envPanel
-	outline  *outlinePanel
-	goTo     *gotoDialog // nil unless the prompt is open
+	// cover is the last coverage run, nil when none is shown.
+	cover   *coverage
+	run     *runPanel
+	modules *modulesPanel
+	api     *apiPanel
+	db      *dbPanel
+	search  *searchPanel
+	git     *gitPanel
+	refs    *refsPanel
+	env     *envPanel
+	outline *outlinePanel
+	goTo    *gotoDialog // nil unless the prompt is open
 	// actionMenu is the Alt+Enter menu while it is up, with how many
 	// actions it lists.
 	actionMenu  *gtk.Popover
@@ -434,6 +436,10 @@ func newWindow(app *gtk.Application, root string) *window {
 		w.search.entry.GrabFocus()
 	}, "<Meta><Shift>f", "<Control><Shift>f")
 	w.addAction("test", func() { w.run.tests.start() }, "<Meta>t", "<Control>t")
+	w.addAction("test-here", func() { w.run.tests.startHere() }, "<Meta><Shift>t", "<Control><Shift>t")
+	w.addAction("debug-test-here", func() { w.run.tests.debugHere() }, "<Meta><Shift>d", "<Control><Shift>d")
+	w.addAction("test-cover", func() { w.run.tests.startCover() })
+	w.addAction("clear-coverage", func() { w.showCoverage(nil) })
 	w.addAction("toggle-fold", func() {
 		if d := w.current(); d != nil {
 			d.toggleFoldAtCursor()

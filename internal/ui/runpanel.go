@@ -137,6 +137,7 @@ func newRunPanel(w *window) *runPanel {
 	p.tests = newTestPanel(p)
 	p.bottom.AppendPage(p.tests.widget, tabLabel("flask-conical", p.tests.tab))
 	p.toolbar.InsertChildAfter(p.tests.button, p.buildBtn)
+	p.toolbar.InsertChildAfter(p.tests.more, p.tests.button)
 	p.bottom.ConnectSwitchPage(func(_ gtk.Widgetter, page uint) {
 		if page == mcpPage {
 			p.mcp.reload()
@@ -188,6 +189,7 @@ func (p *runPanel) setRunning(running bool) {
 	p.buildBtn.SetSensitive(!running)
 	if p.tests != nil {
 		p.tests.button.SetSensitive(!running)
+		p.tests.more.SetSensitive(!running)
 	}
 	p.stopBtn.SetSensitive(running)
 	p.pkgDrop.SetSensitive(!running)

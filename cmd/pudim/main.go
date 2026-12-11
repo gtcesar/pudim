@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -43,6 +44,8 @@ Usage:
   {cmd} debug [pkg] [--test <regexp>] --break <file:line> [--if <condition>]... [-- args]
                                  run under dlv to the first stop; print stack and variables (JSON)
   {cmd} test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
+  {cmd} test -cover [pkg]      also say which statements the tests ran, file by file
+  {cmd} test --at <file:line>  run only the test that line is in
   {cmd} search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
   {cmd} replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
   {cmd} files <name>           find files by name, best match first
@@ -744,15 +747,52 @@ func showLog(dir string, n int) int {
 	return 0
 }
 
+// cutLast cuts s around the last sep: a file name may hold one too.
+func cutLast(s, sep string) (before, after string, found bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+len(sep):], true
+}
+
+// missedText lists a file's lines no test ran, at most max runs of them.
+func missedText(f gotest.FileCoverage, max int) string {
+	ranges := f.MissedRanges()
+	if len(ranges) == 0 {
+		return ""
+	}
+	var parts []string
+	for i, r := range ranges {
+		if i == max {
+			parts = append(parts, fmt.Sprintf("and %d more", len(ranges)-max))
+			break
+		}
+		if r[0] == r[1] {
+			parts = append(parts, strconv.Itoa(r[0]))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d-%d", r[0], r[1]))
+		}
+	}
+	return "  not run: " + strings.Join(parts, ", ")
+}
+
 func runTests(ctx context.Context, args []string) int {
 	cfg := gotest.Config{Dir: "."}
 	asJSON := false
+	// at is file:line, the test to run alone.
+	at := ""
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "-json":
 			asJSON = true
 		case args[i] == "-race":
 			cfg.Race = true
+		case args[i] == "-cover":
+			cfg.Cover = true
+		case args[i] == "--at" && i+1 < len(args):
+			i++
+			at = args[i]
 		case args[i] == "-run" && i+1 < len(args):
 			i++
 			cfg.Run = args[i]
@@ -761,6 +801,27 @@ func runTests(ctx context.Context, args []string) int {
 		default:
 			cfg.Packages = append(cfg.Packages, args[i])
 		}
+	}
+	if at != "" {
+		if cfg.Run != "" || len(cfg.Packages) > 0 {
+			return fail(errors.New("test: --at chooses the test and its package; leave out -run and the packages"))
+		}
+		file, lineText, ok := cutLast(at, ":")
+		line, err := strconv.Atoi(lineText)
+		if !ok || err != nil {
+			return fail(fmt.Errorf("test: --at wants file:line, got %q", at))
+		}
+		abs, err := filepath.Abs(file)
+		if err != nil {
+			return fail(err)
+		}
+		one, fn, err := gotest.AtFile(abs, line)
+		if err != nil {
+			return fail(err)
+		}
+		one.Race, one.Cover = cfg.Race, cfg.Cover
+		cfg = one
+		fmt.Fprintln(os.Stderr, "running", fn.Name)
 	}
 	var onTest func(gotest.Test)
 	if !asJSON {
@@ -787,6 +848,17 @@ func runTests(ctx context.Context, args []string) int {
 			fmt.Printf("%-4s  %s  (%d tests, %.2fs)\n", p.Status, p.Path, len(p.Tests), p.Seconds)
 		}
 		fmt.Println(report.Summary())
+		if c := report.Coverage; c != nil {
+			wd, _ := os.Getwd()
+			for _, f := range c.Files {
+				name := f.File
+				if rel, err := filepath.Rel(wd, name); err == nil && filepath.IsLocal(rel) {
+					name = rel
+				}
+				fmt.Printf("%5.1f%%  %s%s\n", f.Percent, name, missedText(f, 8))
+			}
+			fmt.Printf("coverage: %.1f%% of %d statements\n", c.Percent, c.Statements)
+		}
 	}
 	if !report.OK() {
 		return 1
