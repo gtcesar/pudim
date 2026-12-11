@@ -1,15 +1,10 @@
 <p align="center">
-  <img src="assets/icons/pudim-app-icon.png" width="128" alt="Pudim icon">
-</p>
-<p align="center">
-  <img src="assets/branding/pudim-wordmark-light.png" width="300" alt="Pudim">
+  <img src="assets/branding/pudim-splash.png" width="820" alt="Pudim, a native Go IDE: the splash screen, with the name, the gopher mascot holding a pudding and the TIBRAS signature">
 </p>
 <p align="center">
   <b>Native Go IDE</b> · Built in Go. Built for Go.<br>
   A TIBRAS open source project · MIT
 </p>
-
-![The Pudim splash screen](assets/branding/pudim-splash.png)
 
 Pudim is a lightweight, native desktop IDE made for one language: Go. It
 is written in Go with GTK4, starts fast, and leans on the official Go
@@ -21,7 +16,7 @@ can do too, because all three sit on the same code. An AI agent such as
 Claude or Codex can inspect a project, run its tests or stop at a
 breakpoint through the IDE, under permissions you set per project.
 
-> **Status: early development, version 0.1.** Pudim is developed and tested
+> **Status: early development, version 0.4.** Pudim is developed and tested
 > on macOS (Apple Silicon). Linux and Windows are planned and
 > have not been tried yet. Expect rough edges.
 

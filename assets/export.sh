@@ -51,7 +51,7 @@ sed "s/currentColor/$NIGHT/g" branding/pudim-wordmark.svg | rsvg-convert -w 1320
 sed "s/currentColor/$LIGHT/g" branding/pudim-wordmark.svg | rsvg-convert -w 1320 -o branding/pudim-wordmark-light.png
 rsvg-convert -w 800 branding/pudim-mascot.svg -o branding/pudim-mascot.png
 # The splash as the application shows it, with sample words.
-sed -e 's/{tagline}/Native Go IDE/' -e 's/{workspace}/my-project/' -e 's/{version}/0.1.0/' -e 's/{license}/MIT/' \
+sed -e 's/{tagline}/Native Go IDE/' -e 's/{workspace}/my-project/' -e 's/{version}/0.4.0/' -e 's/{license}/MIT/' \
 	branding/pudim-splash.svg >branding/.splash-sample.svg
 rsvg-convert -w 1600 branding/.splash-sample.svg -o branding/pudim-splash.png
 rm branding/.splash-sample.svg
