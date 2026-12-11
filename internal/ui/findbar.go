@@ -16,6 +16,7 @@ type findBar struct {
 	w        *window
 	widget   *gtk.Box
 	entry    *gtk.SearchEntry
+	replace  *gtk.Entry
 	count    *gtk.Label
 	settings *gtksource.SearchSettings
 }
@@ -45,6 +46,19 @@ func newFindBar(w *window) *findBar {
 	f.widget.Append(f.count)
 	f.widget.Append(iconButton("go-up-symbolic", "Previous match (Shift+Enter)", func() { f.step(false) }))
 	f.widget.Append(iconButton("go-down-symbolic", "Next match (Enter)", func() { f.step(true) }))
+	f.replace = gtk.NewEntry()
+	f.replace.SetPlaceholderText("Replace with")
+	f.replace.SetHExpand(true)
+	f.replace.ConnectActivate(f.replaceOne)
+	one := gtk.NewButtonWithLabel("Replace")
+	one.SetTooltipText("Replace this match and go to the next (Enter in the field)")
+	one.ConnectClicked(f.replaceOne)
+	all := gtk.NewButtonWithLabel("All")
+	all.SetTooltipText("Replace every match in this file; one Undo takes it back")
+	all.ConnectClicked(func() { f.replaceAll() })
+	f.widget.Append(f.replace)
+	f.widget.Append(one)
+	f.widget.Append(all)
 	f.widget.Append(iconButton("window-close-symbolic", "Close (Esc)", f.hide))
 	f.widget.SetVisible(false)
 	return f
@@ -170,4 +184,39 @@ func (f *findBar) updateCount(d *document, found bool) {
 		tries++
 		return !show() && tries < 30
 	})
+}
+
+// replaceOne replaces the selected match and moves to the next one. When
+// the selection is not a match it only moves, so the first press shows
+// what the second will change.
+func (f *findBar) replaceOne() {
+	d := f.w.current()
+	if d == nil || d.readOnly || f.entry.Text() == "" {
+		return
+	}
+	ctx := f.context(d)
+	start, end, ok := d.buf.SelectionBounds()
+	if ok && ctx.OccurrencePosition(start, end) > 0 {
+		if err := ctx.Replace(start, end, f.replace.Text(), -1); err != nil {
+			f.count.SetText(err.Error())
+			return
+		}
+	}
+	f.step(true)
+}
+
+// replaceAll replaces every match in the file in front, as one undoable
+// action, and reports how many there were.
+func (f *findBar) replaceAll() int {
+	d := f.w.current()
+	if d == nil || d.readOnly || f.entry.Text() == "" {
+		return 0
+	}
+	n, err := f.context(d).ReplaceAll(f.replace.Text(), -1)
+	if err != nil {
+		f.count.SetText(err.Error())
+		return 0
+	}
+	f.count.SetText(fmt.Sprintf("Replaced %d", n))
+	return int(n)
 }

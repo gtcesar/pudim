@@ -42,6 +42,7 @@ Usage:
   goforge build [pkg]            check that a package compiles
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
+  goforge replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
   goforge files <name>           find files by name, best match first
   goforge symbols <file.go>      the declarations in a file (JSON)
   goforge symbols -w <name>      find declarations by name in the project (JSON)
@@ -182,6 +183,49 @@ func run(args []string) int {
 			return fail(err)
 		}
 		fmt.Printf("%s %s installed at %s\n", st.Name, st.Version, st.Path)
+		return 0
+
+	case len(args) >= 3 && args[0] == "replace":
+		var q search.Query
+		dry := false
+		rest := args[1:]
+		for len(rest) > 2 && (rest[0] == "-e" || rest[0] == "-c" || rest[0] == "-n") {
+			q.Regexp = q.Regexp || rest[0] == "-e"
+			q.CaseSensitive = q.CaseSensitive || rest[0] == "-c"
+			dry = dry || rest[0] == "-n"
+			rest = rest[1:]
+		}
+		if len(rest) != 2 {
+			break
+		}
+		q.Text = rest[0]
+		root, err := filepath.Abs(".")
+		if err != nil {
+			return fail(err)
+		}
+		changes, err := search.PlanReplace(ctx, root, q, rest[1], nil)
+		if err != nil {
+			return fail(err)
+		}
+		total := 0
+		for _, c := range changes {
+			if !dry {
+				if err := workspace.WriteFile(c.Path, []byte(c.Text)); err != nil {
+					return fail(fmt.Errorf("%w (files listed above were already changed)", err))
+				}
+			}
+			rel, _ := filepath.Rel(root, c.Path)
+			fmt.Printf("%s\t%d\n", rel, c.Count)
+			total += c.Count
+		}
+		verb := "replaced"
+		if dry {
+			verb = "would replace"
+		}
+		fmt.Fprintf(os.Stderr, "%s %d occurrence(s) in %d file(s)\n", verb, total, len(changes))
+		if len(changes) == 0 {
+			return 1
+		}
 		return 0
 
 	case len(args) == 2 && args[0] == "files":

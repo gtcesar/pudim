@@ -19,6 +19,8 @@ Early development. What exists today:
   list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
+- replace: in the file from the find bar, and across the project from the
+  Search page (asks first) or with `goforge replace`
 - an Outline page for the file in front, and a go-to prompt (Cmd/Ctrl+P)
   that opens files by name and declarations by symbol; `goforge files`,
   `goforge symbols` and the MCP tools `find_files` and `go_symbols`

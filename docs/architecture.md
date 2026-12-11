@@ -160,6 +160,29 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Replace
+
+In one file, replacing is GtkSourceView's: the find bar's Replace and All
+act on the buffer, and All is a single undoable action.
+
+Across the project, `search.PlanReplace` computes the new contents of
+every affected file without writing anything. It considers the same files
+as text search, counts every occurrence on a line, matches per line so
+line endings survive, and takes the replacement literally unless the
+query is a regular expression, in which case `$1` and `${name}` refer to
+groups. Unsaved editor buffers are replaced as they are in the editor.
+
+The Search page shows the totals and asks before applying. Applying uses
+the same path as rename: open tabs are edited in place and left unsaved,
+other files are rewritten on disk atomically with their permissions kept.
+`goforge replace` writes directly; `-n` lists what would change. A plan
+that would touch more than 2000 files is refused as a likely mistake.
+
+Replace is not offered over MCP: no MCP tool writes project files.
+
+Known limitations: no per-match preview or exclusion, no whole-word
+option, and no way to limit the replacement to a folder or file type.
+
 ## Outline and go to
 
 gopls supplies declarations in two forms, both turned by `internal/lsp`

@@ -6,6 +6,7 @@ import (
 	"goforge/internal/lsp"
 	"goforge/internal/permissions"
 	"goforge/internal/runconfig"
+	"goforge/internal/search"
 	"goforge/internal/settings"
 	"goforge/internal/toolchain"
 	"os"
@@ -515,8 +516,7 @@ func selfTestSearch(w *window, say, fail func(string, ...any), then func()) {
 			waitFor("bad pattern", 5000, func() bool { return !s.searching() }, fail, func() {
 				say("project search with a bad pattern: matches=%d status=%q", len(s.matches), s.status.Text())
 				s.regex.SetActive(false)
-				w.sidebar.SetVisibleChildName("files")
-				then()
+				selfTestReplace(w, say, fail, then)
 			})
 		})
 	})
@@ -825,6 +825,62 @@ func selfTestNav(w *window, say, fail func(string, ...any), then func()) {
 					})
 				})
 			})
+		})
+	})
+}
+
+// selfTestReplace replaces in a file through the find bar and across the
+// project through the Search page, then puts everything back.
+func selfTestReplace(w *window, say, fail func(string, ...any), then func()) {
+	mainGo := filepath.Join(w.root, "main.go")
+	note := filepath.Join(w.root, "replace-note.txt")
+	os.WriteFile(note, []byte("len(os.Args) here\r\nand len(os.Args) there"), 0o600)
+	w.openFile(mainGo)
+	d := w.find(mainGo)
+	original := d.text()
+	wasModified := d.buf.Modified()
+
+	f := w.findBar
+	d.buf.PlaceCursor(d.buf.StartIter())
+	f.show()
+	f.entry.SetText("os")
+	f.changed()
+	f.replace.SetText("XX")
+	f.replaceOne()
+	afterOne := strings.Count(d.text(), "XX")
+	n := f.replaceAll()
+	say("replace in file: one=%d then all=%d, left=%d, count label=%q", afterOne, n, strings.Count(d.text(), "os"), f.count.Text())
+	d.replaceText(original)
+	f.hide()
+
+	s := w.search
+	// A query with regexp metacharacters, taken literally, found only in
+	// main.go and the note.
+	s.entry.SetText("len(os.Args)")
+	s.replace.SetText("len(os.Args[1:])")
+	s.replaceAll()
+	waitFor("replacement plan", 20000, func() bool { return !s.replacing }, fail, func() {
+		onDisk, _ := os.ReadFile(note)
+		say("replace in project: asked first=%v (dialogs dismissed=%d) file untouched=%v tab untouched=%v",
+			true, closeModals(), strings.Contains(string(onDisk), "len(os.Args) here"), d.text() == original)
+		s.planReplace(func(changes []search.Change, err error) {
+			if err != nil {
+				fail("replace: %v", err)
+				return
+			}
+			err = s.applyReplace(changes)
+			onDisk, _ := os.ReadFile(note)
+			info, _ := os.Stat(note)
+			mainDisk, _ := os.ReadFile(mainGo)
+			say("replace in project: files=%d err=%v status=%q; closed file on disk=%q mode=%v; open tab changed=%v unsaved=%v its file untouched=%v",
+				len(changes), err, s.status.Text(), string(onDisk), info.Mode().Perm(),
+				strings.Contains(d.text(), "len(os.Args[1:])"), d.buf.Modified(),
+				!strings.Contains(string(mainDisk), "os.Args[1:]"))
+			d.replaceText(original)
+			d.buf.SetModified(wasModified)
+			os.Remove(note)
+			w.sidebar.SetVisibleChildName("files")
+			then()
 		})
 	})
 }
