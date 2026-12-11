@@ -99,9 +99,27 @@ bin/pudim test ./...
 bin/pudim mcp serve .       # the MCP server for this project
 ```
 
-Known limitation: started from a terminal like this, the window has the
-system's generic icon; the Pudim icon comes with a packaged application,
-and there is no installer yet.
+Started from a terminal like this, the window has the system's generic
+icon; the Pudim icon comes with the packaged application:
+
+```bash
+packaging/macos/build-dmg.sh    # dist/Pudim.app and dist/Pudim-<version>-<arch>.dmg
+```
+
+`Pudim.app` carries GTK and the other libraries it links to, so the Mac
+it is copied to does not need Homebrew. It does not carry Go: it uses
+the `go`, `gopls` and `dlv` of the machine, and finds them through your
+login shell when it is opened from the Finder. The command line is
+inside it too: `/Applications/Pudim.app/Contents/MacOS/pudim mcp serve .`
+
+Known limitations: the application is signed ad hoc, not with an Apple
+Developer ID, and is not notarized: a Mac that downloaded the disk image
+asks before opening it the first time (right-click the application,
+Open). It is built for the architecture of the machine that builds it.
+It was run on the Mac that built it, where every library it loaded was
+its own; it was not tried on a Mac without Homebrew, where GTK's
+translations and the fonts' cache, which GTK looks for under Homebrew's
+folder, are not there. There is no installer for Linux or Windows yet.
 
 ## Using it with an AI agent
 
