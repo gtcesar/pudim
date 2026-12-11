@@ -104,6 +104,29 @@ func (s *Server) registerTools() {
 	}, s.goReferences)
 
 	register(s, &sdk.Tool{
+		Name: "go_implementations",
+		Description: "For the interface or interface method at a place in a Go file, list the types or methods " +
+			"that implement it; for a concrete type or method, the interfaces it satisfies. Resolved by gopls. " +
+			"A symbol that cannot have implementations, such as a plain function, is an error saying so. " +
+			"Reads files as they are on disk. Starting gopls makes each call take a few seconds.",
+		Annotations: readOnly("Find implementations"),
+	}, permissions.Read, func(in placeInput) request {
+		return request{Summary: "find the implementations of a symbol",
+			Params: map[string]any{"path": in.Path, "line": in.Line, "column": in.Column}}
+	}, s.goImplementations)
+
+	register(s, &sdk.Tool{
+		Name: "go_hints",
+		Description: "What a Go file leaves unsaid, from gopls: the type of each variable declared with := or " +
+			"range, the parameter name each argument of a call goes to, and the value of constants. " +
+			"Give a range of lines for a long file. Reads the file as it is on disk; each call takes a few seconds.",
+		Annotations: readOnly("Types and parameter names"),
+	}, permissions.Read, func(in hintsInput) request {
+		return request{Summary: "read the types and parameter names of " + in.Path,
+			Params: map[string]any{"path": in.Path, "fromLine": in.FromLine, "toLine": in.ToLine}}
+	}, s.goHints)
+
+	register(s, &sdk.Tool{
 		Name: "go_tools",
 		Description: "Report which Go tools the IDE relies on (gopls, dlv, govulncheck) are installed " +
 			"on this machine, and their versions. Installing them is not available here.",
@@ -435,7 +458,56 @@ type referencesOutput struct {
 // maxReferences bounds a reply; a heavily used symbol can have thousands.
 const maxReferences = 1000
 
+type hintsInput struct {
+	Path     string `json:"path" jsonschema:"Go file, absolute or relative to the workspace root"`
+	FromLine int    `json:"fromLine,omitempty" jsonschema:"first line, 1-based; defaults to the first"`
+	ToLine   int    `json:"toLine,omitempty" jsonschema:"last line, inclusive; defaults to the last"`
+}
+
+type hintsOutput struct {
+	Hints     []lsp.Hint `json:"hints" jsonschema:"in file order; column counts bytes; of is the variable a type hint is about"`
+	Truncated bool       `json:"truncated,omitempty"`
+}
+
+// maxHints bounds a reply: a long file has thousands.
+const maxHints = 2000
+
+func (s *Server) goHints(ctx context.Context, in hintsInput) (outcome[*hintsOutput], error) {
+	var none outcome[*hintsOutput]
+	path, err := s.resolve(in.Path)
+	if err != nil {
+		return none, err
+	}
+	if filepath.Ext(path) != ".go" {
+		return none, errors.New("path must be a .go file")
+	}
+	if in.FromLine < 0 || in.ToLine < 0 || in.ToLine != 0 && in.ToLine < in.FromLine {
+		return none, errors.New("fromLine and toLine are 1-based line numbers, fromLine first")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	hints, err := lsp.FileHints(ctx, s.root, path, in.FromLine, in.ToLine)
+	if err != nil {
+		return none, err
+	}
+	out := &hintsOutput{Hints: hints}
+	if out.Truncated = len(hints) > maxHints; out.Truncated {
+		out.Hints = hints[:maxHints]
+	}
+	return outcome[*hintsOutput]{Result: out}, nil
+}
+
+func (s *Server) goImplementations(ctx context.Context, in placeInput) (outcome[*referencesOutput], error) {
+	return s.goPlaces(ctx, in, lsp.FindImplementations)
+}
+
 func (s *Server) goReferences(ctx context.Context, in placeInput) (outcome[*referencesOutput], error) {
+	return s.goPlaces(ctx, in, lsp.FindReferences)
+}
+
+// goPlaces answers a question about the symbol at a place whose answer
+// is a list of places: its references, its implementations.
+func (s *Server) goPlaces(ctx context.Context, in placeInput, find func(ctx context.Context, root, file string, line, column int) ([]lsp.Ref, error)) (outcome[*referencesOutput], error) {
 	var none outcome[*referencesOutput]
 	path, err := s.resolve(in.Path)
 	if err != nil {
@@ -446,7 +518,7 @@ func (s *Server) goReferences(ctx context.Context, in placeInput) (outcome[*refe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	refs, err := lsp.FindReferences(ctx, s.root, path, in.Line, in.Column)
+	refs, err := find(ctx, s.root, path, in.Line, in.Column)
 	if err != nil {
 		return none, err
 	}

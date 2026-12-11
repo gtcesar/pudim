@@ -52,6 +52,10 @@ Usage:
   {cmd} symbols <file.go>      the declarations in a file (JSON)
   {cmd} symbols -w <name>      find declarations by name in the project (JSON)
   {cmd} references <file>:<line>:<col>   where the symbol there is used (JSON)
+  {cmd} implementations <file>:<line>:<col>   what implements the interface or method there,
+                             or the interfaces a type there satisfies (JSON)
+  {cmd} hints <file> [from to]   what gopls can add to the lines: types of := variables,
+                             parameter names, constant values (JSON)
   {cmd} actions <file>:<line>:<col>   fixes and rewrites gopls offers there
   {cmd} actions <file>:<line>:<col> --apply "<title>"   apply one of them
   {cmd} rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
@@ -390,6 +394,33 @@ func run(args []string) int {
 			return fail(err)
 		}
 		return printJSON(refs)
+
+	case len(args) == 2 && args[0] == "implementations":
+		file, line, col, err := parsePlace(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		refs, err := lsp.FindImplementations(ctx, ".", file, line, col)
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(refs)
+
+	case (len(args) == 2 || len(args) == 4) && args[0] == "hints":
+		from, to := 0, 0
+		if len(args) == 4 {
+			var err1, err2 error
+			from, err1 = strconv.Atoi(args[2])
+			to, err2 = strconv.Atoi(args[3])
+			if err1 != nil || err2 != nil || from < 1 || to < from {
+				return fail(errors.New("hints: from and to are line numbers, from first"))
+			}
+		}
+		hints, err := lsp.FileHints(ctx, ".", args[1], from, to)
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(hints)
 
 	case (len(args) == 3 || len(args) == 4 && args[3] == "-n") && args[0] == "rename":
 		file, line, col, err := parsePlace(args[1])

@@ -67,15 +67,26 @@ func newTestPanel(p *runPanel) *testPanel {
 	return t
 }
 
-// enableTestMenu adds, to the menu a right-click opens in a Go test
-// file, running and debugging the test the cursor is in.
-func (d *document) enableTestMenu() {
-	if !strings.HasSuffix(d.path, "_test.go") {
+// enableContextMenu adds, to the menu a right-click opens in a Go file,
+// what the IDE knows about the name under the cursor and, in a test
+// file, running and debugging the test the cursor is in. A right-click
+// does not move the cursor: the items are about where it already is.
+func (d *document) enableContextMenu() {
+	if !d.isGo() {
 		return
 	}
 	menu := gio.NewMenu()
-	menu.Append("Run this test", "win.test-here")
-	menu.Append("Debug this test", "win.debug-test-here")
+	menu.Append("Go to definition  (F12)", "win.goto-definition")
+	menu.Append("Go to implementation  (⌘F12)", "win.goto-implementation")
+	menu.Append("Find references  (⇧F12)", "win.find-references")
+	menu.Append("Rename…  (F2)", "win.rename-symbol")
+	menu.Append("Fix or rewrite…  (⌥↩)", "win.code-actions")
+	if strings.HasSuffix(d.path, "_test.go") {
+		tests := gio.NewMenu()
+		tests.Append("Run this test  (⌘⇧T)", "win.test-here")
+		tests.Append("Debug this test  (⌘⇧D)", "win.debug-test-here")
+		menu.AppendSection("", tests)
+	}
 	d.view.SetExtraMenu(menu)
 }
 

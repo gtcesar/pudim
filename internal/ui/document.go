@@ -31,6 +31,7 @@ type document struct {
 	sig     signatureState
 	disk    diskStamp
 	fold    foldState
+	hint    hintState
 	marks   changeMarks
 	// scrollPending is set while a scroll to the cursor waits for the
 	// tab to be shown.
@@ -73,7 +74,7 @@ func newDocument(w *window, path, text string) *document {
 	d.enableFolding()
 	d.enableChangeMarks(w)
 	d.enableBreakpoints(w)
-	d.enableTestMenu()
+	d.enableContextMenu()
 	d.paintCoverage(w)
 
 	d.page = gtk.NewScrolledWindow()
@@ -105,6 +106,7 @@ func newDocument(w *window, path, text string) *document {
 			d.client.DidChange(d.path, d.version, d.text())
 		}
 		d.scheduleFolds()
+		d.scheduleHints(w)
 		w.outline.schedule()
 		w.scheduleChangeMarks(d)
 	})

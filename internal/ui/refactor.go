@@ -53,7 +53,11 @@ func newRefsPanel(w *window) *refsPanel {
 	return r
 }
 
-func (r *refsPanel) show(refs []lsp.Ref) {
+func (r *refsPanel) show(refs []lsp.Ref) { r.showAs(refs, "references") }
+
+// showAs lists places under a name for what they are: references,
+// implementations.
+func (r *refsPanel) showAs(refs []lsp.Ref, what string) {
 	r.refs = refs
 	r.list.RemoveAll()
 	files := map[string]bool{}
@@ -80,9 +84,9 @@ func (r *refsPanel) show(refs []lsp.Ref) {
 		r.list.Append(row)
 	}
 	if len(refs) == 0 {
-		r.status.SetText("No references found")
+		r.status.SetText("No " + what + " found")
 	} else {
-		r.status.SetText(fmt.Sprintf("%d references in %d files", len(refs), len(files)))
+		r.status.SetText(fmt.Sprintf("%d %s in %d files", len(refs), what, len(files)))
 	}
 }
 
@@ -134,6 +138,40 @@ func (w *window) findReferences() {
 				return
 			}
 			r.show(refs)
+		})
+	}()
+}
+
+// gotoImplementation goes from an interface or one of its methods to
+// what implements it, and from a type or a method to the interfaces it
+// satisfies: straight there when there is one, a list when several.
+func (w *window) gotoImplementation() {
+	d, pos, ok := w.cursor()
+	r := w.refs
+	if !ok || r.busy {
+		return
+	}
+	r.busy = true
+	client, path, overlay := d.client, d.path, w.overlay()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		locs, err := client.Implementation(ctx, path, pos)
+		refs := lsp.Refs(locs, overlay)
+		glib.IdleAdd(func() {
+			r.busy = false
+			switch {
+			case err != nil:
+				// The server says why: "x is a function, not a method".
+				r.show(nil)
+				r.status.SetText("No implementations: " + lsp.Message(err))
+				w.run.bottom.SetCurrentPage(refsPage)
+			case len(refs) == 1:
+				w.openFileAt(refs[0].File, refs[0].Line, refs[0].Column, false)
+			default:
+				r.showAs(refs, "implementations")
+				w.run.bottom.SetCurrentPage(refsPage)
+			}
 		})
 	}()
 }

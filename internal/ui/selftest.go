@@ -829,8 +829,10 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 	if selfTestTermDone == false {
 		selfTestTermDone = true
 		selfTestTerm(w, say, fail, func() {
-			selfTestRefinements(w, say, fail, func() {
-				selfTestRemote(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+			selfTestNavigate(w, say, fail, func() {
+				selfTestRefinements(w, say, fail, func() {
+					selfTestRemote(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+				})
 			})
 		})
 		return
@@ -1389,6 +1391,67 @@ func selfTestRemote(w *window, say, fail func(string, ...any), then func()) {
 						say("remote: nothing to push status=%q", g.status.Text())
 						then()
 					})
+				})
+			})
+		})
+	})
+}
+
+// selfTestNavigate goes from an interface to what implements it and
+// reads the hints written beside the lines.
+func selfTestNavigate(w *window, say, fail func(string, ...any), then func()) {
+	dir := filepath.Join(w.root, "navdemo")
+	os.MkdirAll(dir, 0o755)
+	file := filepath.Join(dir, "nav.go")
+	os.WriteFile(file, []byte("package navdemo\n\ntype shape interface {\n\tarea() int\n}\n\ntype square struct{ side int }\n\nfunc (s square) area() int { return s.side * s.side }\n\ntype circle struct{ r int }\n\nfunc (c circle) area() int { return 3 * c.r * c.r }\n\nfunc grow(by int, label string) int { return by }\n\nfunc total() int {\n\tn := square{2}.area()\n\treturn grow(n, \"x\")\n}\n"), 0o644)
+	if w.client != nil {
+		w.client.FilesChanged([]string{file}, nil, nil)
+	}
+	w.openFileAt(file, 3, 6, false)
+	d := w.find(file)
+	if d == nil {
+		fail("navigate: nav.go did not open")
+		then()
+		return
+	}
+	finish := func() {
+		w.refs.busy = false
+		w.closeDoc(d)
+		os.RemoveAll(dir)
+		then()
+	}
+	waitFor("hints beside the lines", 60000, func() bool { return d.hint.lines[18] != "" }, func(format string, args ...any) {
+		fail(format, args...)
+	}, func() {
+		say("navigate: hints line 18=%q line 19=%q menu=%v", d.hint.lines[18], d.hint.lines[19], d.view.ExtraMenu() != nil)
+		w.gotoImplementation()
+		waitFor("implementations of the interface", 30000, func() bool { return !w.refs.busy }, fail, func() {
+			lines := []int{}
+			for _, r := range w.refs.refs {
+				lines = append(lines, r.Line)
+			}
+			say("navigate: implementations of shape on lines %v status=%q tab=%v", lines, w.refs.status.Text(), w.run.bottom.CurrentPage() == refsPage)
+			// One answer goes straight there: what square implements.
+			w.openFileAt(file, 7, 6, false)
+			w.gotoImplementation()
+			waitFor("the interface a type satisfies", 30000, func() bool { return !w.refs.busy }, fail, func() {
+				glib.TimeoutAdd(200, func() bool {
+					say("navigate: from the type to its interface, line %d", d.buf.IterAtMark(d.buf.GetInsert()).Line()+1)
+					w.openFileAt(file, 15, 6, false)
+					w.gotoImplementation()
+					waitFor("a function has none", 30000, func() bool { return !w.refs.busy }, fail, func() {
+						say("navigate: a plain function: %q", w.refs.status.Text())
+						w.setHints(false)
+						off := len(d.hint.lines) == 0 && settings.Load(w.settingsPath).NoHints
+						theme := settings.Load(w.settingsPath).EditorTheme
+						w.setHints(true)
+						waitFor("hints back", 30000, func() bool { return d.hint.lines[18] != "" }, fail, func() {
+							say("navigate: hints off=%v on again=%v remembered=%v theme kept=%v", off, d.hint.lines[18] != "",
+								!settings.Load(w.settingsPath).NoHints, theme == w.theme)
+							finish()
+						})
+					})
+					return false
 				})
 			})
 		})

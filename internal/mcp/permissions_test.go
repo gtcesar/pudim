@@ -337,10 +337,11 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 	want := map[string]bool{
 		"project_inspect": true, "module_list": true, "search_text": true, // read-only
 		"git_status": true, "git_diff": true,
-		"run_config_list": true,
-		"go_references":   true,
-		"go_tools":        true,
-		"go_symbols":      true, "find_files": true,
+		"run_config_list":    true,
+		"go_references":      true,
+		"go_implementations": true, "go_hints": true,
+		"go_tools":   true,
+		"go_symbols": true, "find_files": true,
 		"git_log":       true,
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run":          false,
@@ -896,6 +897,49 @@ func TestTestRunOneTestAndCoverage(t *testing.T) {
 	} {
 		if res := h.call(t, "test_run", args, nil); !res.IsError {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestGoImplementationsAndHints(t *testing.T) {
+	root := t.TempDir()
+	goModule(t, root, "example.test/app")
+	src := "package main\n\ntype shape interface{ area() int }\n\ntype square struct{ side int }\n\nfunc (s square) area() int { return s.side * s.side }\n\nfunc grow(by int) int { return by }\n\nfunc main() {\n\tn := square{2}.area()\n\t_ = grow(n)\n}\n"
+	os.WriteFile(filepath.Join(root, "main.go"), []byte(src), 0o644)
+	os.WriteFile(filepath.Join(root, "notes.txt"), []byte("x\n"), 0o644)
+	h := connect(t, root)
+
+	var impl struct {
+		References []struct {
+			File string
+			Line int
+		}
+	}
+	res := h.call(t, "go_implementations", map[string]any{"path": "main.go", "line": 3, "column": 6}, &impl)
+	if res.IsError || len(impl.References) != 1 || impl.References[0].File != "main.go" || impl.References[0].Line != 5 {
+		t.Fatalf("go_implementations: %s %+v", resultText(res), impl)
+	}
+	// A plain function has none, and the answer says why.
+	if res := h.call(t, "go_implementations", map[string]any{"path": "main.go", "line": 9, "column": 6}, nil); !res.IsError {
+		t.Error("implementations of a function were accepted")
+	}
+
+	var hints hintsOutput
+	res = h.call(t, "go_hints", map[string]any{"path": "main.go", "fromLine": 12, "toLine": 13}, &hints)
+	// The type of n, the field the literal's 2 goes to, the parameter.
+	if res.IsError || len(hints.Hints) != 3 {
+		t.Fatalf("go_hints: %s %+v", resultText(res), hints)
+	}
+	if a, b := hints.Hints[0], hints.Hints[2]; a.Line != 12 || a.Of != "n" || a.Label != "int" || a.Kind != "type" || b.Line != 13 || b.Label != "by:" || b.Kind != "parameter" {
+		t.Errorf("hints = %+v", hints.Hints)
+	}
+	for _, bad := range []map[string]any{
+		{"path": "../outside.go"},
+		{"path": "notes.txt"},
+		{"path": "main.go", "fromLine": 9, "toLine": 3},
+	} {
+		if res := h.call(t, "go_hints", bad, nil); !res.IsError {
+			t.Errorf("go_hints %v was accepted", bad)
 		}
 	}
 }

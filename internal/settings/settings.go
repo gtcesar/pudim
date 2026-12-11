@@ -14,6 +14,9 @@ import (
 type Settings struct {
 	// EditorTheme is a GtkSourceView style scheme id.
 	EditorTheme string `json:"editorTheme,omitempty"`
+	// NoHints turns off the types and parameter names the editor writes
+	// beside lines of Go.
+	NoHints bool `json:"noHints,omitempty"`
 }
 
 // DefaultTheme is used until the user picks one.
@@ -44,10 +47,15 @@ func Stored(path string) (s Settings, chosen bool) {
 		return s, false
 	}
 	var read Settings
-	if json.Unmarshal(data, &read) == nil && read.EditorTheme != "" {
-		return read, true
+	if json.Unmarshal(data, &read) != nil {
+		return s, false
 	}
-	return s, false
+	// The other preferences stand even when no theme was chosen.
+	chosen = read.EditorTheme != ""
+	if !chosen {
+		read.EditorTheme = DefaultTheme
+	}
+	return read, chosen
 }
 
 // Save writes the settings to path, replacing the file in one step.

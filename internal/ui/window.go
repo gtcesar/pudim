@@ -179,6 +179,9 @@ type window struct {
 	// choice is remembered, empty if that location is unavailable.
 	theme        string
 	settingsPath string
+	// noHints is the user's choice not to see types and parameter names
+	// beside the lines.
+	noHints bool
 
 	client      *lsp.Client
 	lspStarting bool
@@ -201,6 +204,7 @@ func newWindow(app *gtk.Application, root string) *window {
 		w.settingsPath = path
 		stored, chosen := settings.Stored(path)
 		w.theme = stored.EditorTheme
+		w.noHints = stored.NoHints
 		// Until the user picks a theme, follow the system's appearance.
 		// The self-test needs the same theme every time.
 		if !chosen && !selfTesting && !systemPrefersDark() {
@@ -416,6 +420,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	})
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
 	w.addAction("find-references", w.findReferences, "<Shift>F12")
+	w.addAction("goto-implementation", w.gotoImplementation, "<Meta>F12", "<Control>F12")
 	w.addAction("goto-anything", w.showGoto, "<Meta>p", "<Control>p")
 	w.addAction("show-outline", func() { w.sidebar.SetVisibleChildName("outline") }, "<Meta><Shift>l", "<Control><Shift>l")
 	w.addAction("rename-symbol", w.renameSymbol, "F2")
@@ -586,6 +591,7 @@ func (w *window) openFile(path string) {
 		d.showDiagnostics(w.diags[path])
 		if w.client != nil {
 			d.attachLSP(w.client)
+			d.scheduleHints(w)
 		} else {
 			w.startLSP()
 		}
@@ -702,6 +708,7 @@ func (w *window) startLSP() {
 			for _, d := range w.docs {
 				if d.isGo() {
 					d.attachLSP(client)
+					d.scheduleHints(w)
 				}
 			}
 			w.outline.refresh()

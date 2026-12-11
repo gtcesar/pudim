@@ -67,7 +67,9 @@ func (w *window) setTheme(id string, remember bool) {
 
 	if remember && w.settingsPath != "" {
 		// Failing to remember a colour scheme is not worth a dialog.
-		_ = settings.Save(w.settingsPath, settings.Settings{EditorTheme: id})
+		s := settings.Load(w.settingsPath)
+		s.EditorTheme = id
+		_ = settings.Save(w.settingsPath, s)
 	}
 }
 

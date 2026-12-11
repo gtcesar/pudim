@@ -57,6 +57,16 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// Message is what the server said in an error, without this package's
+// framing; any other error's own text.
+func Message(err error) string {
+	var e *rpcError
+	if errors.As(err, &e) {
+		return e.Message
+	}
+	return err.Error()
+}
+
 func (e *rpcError) Error() string { return fmt.Sprintf("lsp: %s (code %d)", e.Message, e.Code) }
 
 type message struct {
@@ -142,6 +152,9 @@ func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 			},
 		},
 		"workspaceFolders": []map[string]any{{"uri": FileURI(dir), "name": filepath.Base(dir)}},
+		// gopls reads its settings from here; it gives no inlay hints
+		// unless told which kinds.
+		"initializationOptions": map[string]any{"hints": hintSettings},
 	}
 	if err := c.Call(ctx, "initialize", params, nil); err != nil {
 		c.Close()

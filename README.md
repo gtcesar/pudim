@@ -681,6 +681,21 @@ Windows (`.ico`) and Linux (an icon-theme tree and a `.desktop` file in
   the cursor shows the function's signature with the current parameter
   in bold. It follows the cursor between arguments and goes away when
   the cursor leaves the call, on Escape, or when the editor loses focus.
+- **Go to implementation** (⌘F12): from an interface or one of its
+  methods to the types that implement it, and from a type or a method
+  to the interfaces it satisfies. One answer opens; several are listed
+  in the References tab. `pudim implementations file.go:12:6` and the
+  MCP tool `go_implementations` answer the same question.
+- **Types and parameter names beside lines:** after a line of Go, in
+  grey, the type of each variable it declares, the value of a constant,
+  and the parameter each argument goes to: `n int  ‹by, label›`. They
+  are at the end of the line, not inside it: GtkSourceView writes
+  beside a line, not between its words. The settings menu turns them
+  off. `pudim hints file.go` and the MCP tool `go_hints` give them
+  with their positions.
+- **Right-click in a Go file:** definition, implementation, references,
+  rename, fixes and, in a test file, running or debugging the test. The
+  items are about where the cursor is, not where the click was.
 - **Comment lines:** ⌘/ comments the selected lines out, or back in.
   Works for Go and for the other languages with a line comment
   (`//`, `#`, `--`); not for HTML or Markdown.
@@ -694,7 +709,9 @@ Windows (`.ico`) and Linux (an icon-theme tree and a `.desktop` file in
 Hovering a symbol shows its documentation, and saving a Go file
 organizes its imports and formats it; both were already there.
 
-Known limitations: no multiple cursors (GtkSourceView has none); changes
+Known limitations: no multiple cursors (GtkSourceView has none); hints
+are not asked for in files over 6000 lines, and while a file does not
+parse the last ones stay; changes
 on disk are noticed when the window becomes active, not while it is in
 front; files created or deleted outside appear in the project tree only
 after Reload.

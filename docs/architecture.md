@@ -409,6 +409,21 @@ contents (`PlanRewrites`).
   disk and start a gopls of their own for each call, which costs a few
   seconds. Rename is not offered over MCP: no MCP tool writes source files.
 
+Implementations (`textDocument/implementation`) follow the same three
+routes as references: `lsp.FindImplementations`, `pudim implementations`,
+`go_implementations`, and ⌘F12 in the window. gopls answers with an
+error for a symbol that cannot have any, and that text is what is shown.
+
+Inlay hints: gopls gives none unless its settings name the kinds, so
+`Start` sends them as initialization options (variable types of `:=`
+and `range`, parameter names, constant values, composite literal
+fields). `Client.InlayHints` turns positions into byte columns, names
+the variable a type hint is about, and drops what the server returns
+outside the lines asked for (it answers for whole declarations).
+GtkSourceView cannot draw inside a line, so the window shows them with
+its annotations, one text after the end of each line, built by
+`lsp.LineHints`. That needs GtkSourceView 5.18.
+
 Known limitations: renaming a package, which moves files, is refused;
 there is no preview of the individual edits; a rename interrupted by a
 write error part way leaves the earlier files changed, and says so.
@@ -614,7 +629,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools`, `go_symbols`, `find_files`, `git_log` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_implementations`, `go_hints`, `go_tools`, `go_symbols`, `find_files`, `git_log` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
