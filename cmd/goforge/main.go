@@ -92,6 +92,7 @@ func run(args []string) int {
 
 	switch {
 	case len(args) == 2 && args[0] == "open":
+		ui.Version = version
 		return ui.Run(args[1])
 
 	case len(args) == 2 && args[0] == "run" && args[1] == "--list":
