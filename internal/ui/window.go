@@ -87,6 +87,8 @@ type window struct {
 	git      *gitPanel
 	refs     *refsPanel
 	env      *envPanel
+	outline  *outlinePanel
+	goTo     *gotoDialog // nil unless the prompt is open
 	findBar  *findBar
 	sidebar  *gtk.Stack
 
@@ -123,6 +125,10 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.notebook.SetShowBorder(false)
 
 	w.tree = newFileTree(w)
+	// After the switch, when current() already answers with the new tab.
+	w.notebook.ConnectSwitchPage(func(gtk.Widgetter, uint) {
+		glib.IdleAdd(func() { w.outline.refresh() })
+	})
 
 	// The sidebar switches between tools; each page other than the file
 	// tree loads its data only when first shown.
@@ -134,6 +140,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.sidebar.AddTitled(w.search.widget, "search", "Search")
 	w.git = newGitPanel(w)
 	w.sidebar.AddTitled(w.git.widget, "git", "Git")
+	w.outline = newOutlinePanel(w)
+	w.sidebar.AddTitled(w.outline.widget, "outline", "Outline")
 	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
 	w.sidebar.NotifyProperty("visible-child", func() {
 		switch w.sidebar.VisibleChildName() {
@@ -141,6 +149,8 @@ func newWindow(app *gtk.Application, root string) *window {
 			w.modules.shown()
 		case "git":
 			w.git.shown()
+		case "outline":
+			w.outline.refresh()
 		}
 	})
 	switcher := gtk.NewStackSwitcher()
@@ -210,6 +220,8 @@ func newWindow(app *gtk.Application, root string) *window {
 
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
 	w.addAction("find-references", w.findReferences, "<Shift>F12")
+	w.addAction("goto-anything", w.showGoto, "<Meta>p", "<Control>p")
+	w.addAction("show-outline", func() { w.sidebar.SetVisibleChildName("outline") }, "<Meta><Shift>o", "<Control><Shift>o")
 	w.addAction("rename-symbol", w.renameSymbol, "F2")
 	w.addAction("find", w.findBar.show, "<Meta>f", "<Control>f")
 	w.addAction("find-next", func() { w.findBar.step(true) }, "<Meta>g", "<Control>g")
@@ -399,6 +411,7 @@ func (w *window) startLSP() {
 					d.attachLSP(client)
 				}
 			}
+			w.outline.refresh()
 		})
 	}()
 }
@@ -460,6 +473,9 @@ func (w *window) closeDoc(d *document) {
 }
 
 func (w *window) removeDoc(d *document) {
+	// Closing the last tab switches to no page at all, which GTK does not
+	// announce.
+	defer glib.IdleAdd(func() { w.outline.refresh() })
 	if n := w.notebook.PageNum(d.page); n >= 0 {
 		w.notebook.RemovePage(n)
 	}

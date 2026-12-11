@@ -104,10 +104,12 @@ func selfTest(w *window) {
 							selfTestSearch(w, say, fail, func() {
 								selfTestFiles(w, say)
 								selfTestGit(w, say, fail, func() {
-									selfTestRefactor(w, say, fail, func() {
-										selfTestEnv(w, say, fail, func() {
-											selfTestTests(w, say, fail, func() {
-												selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+									selfTestNav(w, say, fail, func() {
+										selfTestRefactor(w, say, fail, func() {
+											selfTestEnv(w, say, fail, func() {
+												selfTestTests(w, say, fail, func() {
+													selfTestRunConfig(w, say, fail, func() { selfTestRun(w, say, fail) })
+												})
 											})
 										})
 									})
@@ -753,6 +755,76 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 			say("env: install with the proxy off: status=%q dlv installed before=%v after=%v", p.status.Text(), before, after)
 			w.run.bottom.SetCurrentPage(0)
 			then()
+		})
+	})
+}
+
+// selfTestNav checks the outline page and the go-to prompt against the
+// scratch project: main.go declares main, internal/util/util.go Double.
+func selfTestNav(w *window, say, fail func(string, ...any), then func()) {
+	o := w.outline
+	mainGo := filepath.Join(w.root, "main.go")
+	util := filepath.Join(w.root, "internal", "util", "util.go")
+	names := func() string {
+		var out []string
+		for _, s := range o.syms {
+			out = append(out, s.Kind+" "+s.Name)
+		}
+		return strings.Join(out, ", ")
+	}
+	settled := func(path string) func() bool {
+		return func() bool { return !o.busy && o.path == path && len(o.syms) > 0 }
+	}
+	w.openFile(mainGo)
+	say("outline: asked gopls before the page is shown=%v", o.run > 0)
+	w.sidebar.SetVisibleChildName("outline")
+	waitFor("outline of main.go", 20000, settled(mainGo), fail, func() {
+		say("outline: main.go: [%s] status=%q", names(), o.status.Text())
+		w.openFile(util)
+		waitFor("outline to follow the tab", 20000, settled(util), fail, func() {
+			say("outline: util.go after switching tabs: [%s]", names())
+			d := w.find(util)
+			original := d.text()
+			d.buf.Insert(d.buf.EndIter(), "\ntype Pair struct{ A, B int }\n")
+			waitFor("outline to follow an edit", 20000, func() bool { return !o.busy && len(o.syms) == 4 }, fail, func() {
+				say("outline: after typing a type: [%s] field depth=%d", names(), o.syms[2].Depth)
+				o.list.RowAtIndex(1).Activate()
+				line := d.buf.IterAtMark(d.buf.GetInsert()).Line() + 1
+				d.replaceText(original)
+				d.buf.SetModified(false)
+				say("outline: activating the type's row put the cursor on line %d", line)
+
+				w.showGoto()
+				g := w.goTo
+				g.query("util")
+				waitFor("go to: files", 20000, func() bool { return !g.busy }, fail, func() {
+					first := ""
+					if len(g.items) > 0 {
+						first, _ = filepath.Rel(w.root, g.items[0].file)
+					}
+					say("go to: %q gives %d results, first=%q", "util", len(g.items), first)
+					g.query("Doub")
+					waitFor("go to: symbols", 20000, func() bool { return !g.busy }, fail, func() {
+						at := -1
+						for i, it := range g.items {
+							if it.symbol != nil && it.symbol.Name == "Double" {
+								at = i
+							}
+						}
+						if at < 0 {
+							fail("go to: no symbol Double among %d results", len(g.items))
+							return
+						}
+						w.openFile(mainGo)
+						g.open(at)
+						cur := w.current()
+						say("go to: opening the symbol: file=%q line=%d prompt closed=%v dialogs left=%d",
+							filepath.Base(cur.path), cur.buf.IterAtMark(cur.buf.GetInsert()).Line()+1, w.goTo == nil, closeModals())
+						w.sidebar.SetVisibleChildName("files")
+						then()
+					})
+				})
+			})
 		})
 	})
 }

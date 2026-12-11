@@ -340,7 +340,8 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"run_config_list": true,
 		"go_references":   true,
 		"go_tools":        true,
-		"build_execute":   false, "app_run": false, "module_get": false, "module_tidy": false,
+		"go_symbols":      true, "find_files": true,
+		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
 	for _, tool := range res.Tools {
@@ -788,5 +789,45 @@ func TestGoToolsHidesPaths(t *testing.T) {
 	}
 	if strings.Contains(string(raw), `"path"`) {
 		t.Errorf("go_tools returns paths: %s", raw)
+	}
+}
+
+func TestSymbolsAndFilesOverMCP(t *testing.T) {
+	root := t.TempDir()
+	goModule(t, root, "example.test/app")
+	os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\ntype Server struct{ Addr string }\n\nfunc main() {}\n"), 0o644)
+	os.WriteFile(filepath.Join(root, ".env"), []byte("SERVER=1\n"), 0o644)
+	h := connect(t, root)
+
+	var files struct{ Files []string }
+	if res := h.call(t, "find_files", map[string]any{"query": "mai"}, &files); res.IsError || len(files.Files) != 1 || files.Files[0] != "main.go" {
+		t.Errorf("find_files: %s %+v", resultText(res), files)
+	}
+	if res := h.call(t, "find_files", map[string]any{"query": "env"}, &files); res.IsError || len(files.Files) != 0 {
+		t.Errorf("find_files found a hidden file: %+v", files)
+	}
+	if res := h.call(t, "find_files", map[string]any{"query": ""}, nil); !res.IsError {
+		t.Error("find_files accepted an empty query")
+	}
+
+	for _, bad := range []map[string]any{{}, {"path": "main.go", "query": "x"}, {"path": "../x.go"}, {"path": ".env"}} {
+		if res := h.call(t, "go_symbols", bad, nil); !res.IsError {
+			t.Errorf("go_symbols %v was accepted", bad)
+		}
+	}
+	if _, err := lsp.FindGopls(context.Background()); err != nil {
+		t.Skip("gopls not installed")
+	}
+	var out struct {
+		Symbols []struct {
+			Name, Kind, File string
+			Line, Depth      int
+		}
+	}
+	if res := h.call(t, "go_symbols", map[string]any{"path": "main.go"}, &out); res.IsError || len(out.Symbols) != 3 || out.Symbols[1].Name != "Addr" || out.Symbols[1].Depth != 1 {
+		t.Errorf("go_symbols outline: %s %+v", resultText(res), out)
+	}
+	if res := h.call(t, "go_symbols", map[string]any{"query": "Server"}, &out); res.IsError || len(out.Symbols) == 0 || out.Symbols[0].File != "main.go" || out.Symbols[0].Line != 3 {
+		t.Errorf("go_symbols query: %s %+v", resultText(res), out)
 	}
 }

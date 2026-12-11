@@ -109,6 +109,27 @@ func (s *Server) registerTools() {
 	}, s.goTools)
 
 	register(s, &sdk.Tool{
+		Name: "find_files",
+		Description: "Find files in the project by name. The query's letters must appear in the path in " +
+			"order; a query that is part of the file name ranks first. Hidden files, vendor and " +
+			"node_modules are left out.",
+		Annotations: readOnly("Find files by name"),
+	}, permissions.Read, func(in findFilesInput) request {
+		return request{Summary: "find files by name", Params: map[string]any{"query": in.Query}}
+	}, s.findFiles)
+
+	register(s, &sdk.Tool{
+		Name: "go_symbols",
+		Description: "List Go declarations, resolved by gopls. With path: the outline of that file " +
+			"(functions, types with their fields and methods, variables, constants). With query: " +
+			"declarations anywhere in the project whose name matches. Give exactly one of the two. " +
+			"Starting gopls makes each call take a few seconds.",
+		Annotations: readOnly("Go symbols"),
+	}, permissions.Read, func(in symbolsInput) request {
+		return request{Summary: "list Go declarations", Params: map[string]any{"path": in.Path, "query": in.Query}}
+	}, s.goSymbols)
+
+	register(s, &sdk.Tool{
 		Name: "build_execute",
 		Description: "Compile a package of the project to check that it builds, without keeping the binary. " +
 			"Returns the compiler's diagnostics as structured problems. Needs the 'build' permission.",
@@ -234,6 +255,83 @@ func (s *Server) gitStatus(ctx context.Context, in dirInput) (outcome[*git.Statu
 		st.Root = ""
 	}
 	return outcome[*git.Status]{Result: &st}, nil
+}
+
+type findFilesInput struct {
+	Query string `json:"query" jsonschema:"part of a file name or path"`
+}
+
+type findFilesOutput struct {
+	Files     []string `json:"files" jsonschema:"paths relative to the workspace root, best match first"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+func (s *Server) findFiles(ctx context.Context, in findFilesInput) (outcome[*findFilesOutput], error) {
+	files, truncated, err := search.Files(ctx, s.root, in.Query, 100)
+	if err != nil {
+		return outcome[*findFilesOutput]{}, err
+	}
+	if files == nil {
+		files = []string{}
+	}
+	return outcome[*findFilesOutput]{Result: &findFilesOutput{Files: files, Truncated: truncated}}, nil
+}
+
+type symbolsInput struct {
+	Path  string `json:"path,omitempty" jsonschema:"Go file whose declarations to list, absolute or relative to the workspace root"`
+	Query string `json:"query,omitempty" jsonschema:"name, or part of one, to look for across the project"`
+}
+
+type symbolsOutput struct {
+	Symbols   []lsp.Symbol `json:"symbols" jsonschema:"file is relative to the workspace root"`
+	Truncated bool         `json:"truncated,omitempty"`
+}
+
+func (s *Server) goSymbols(ctx context.Context, in symbolsInput) (outcome[*symbolsOutput], error) {
+	var none outcome[*symbolsOutput]
+	if (in.Path == "") == (in.Query == "") {
+		return none, errors.New("give exactly one of path and query")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var syms []lsp.Symbol
+	if in.Path != "" {
+		path, err := s.resolve(in.Path)
+		if err != nil {
+			return none, err
+		}
+		if filepath.Ext(path) != ".go" {
+			return none, errors.New("path must be a .go file")
+		}
+		if syms, err = lsp.FileSymbols(ctx, s.root, path); err != nil {
+			return none, err
+		}
+	} else {
+		var err error
+		if syms, err = lsp.FindSymbols(ctx, s.root, in.Query); err != nil {
+			return none, err
+		}
+	}
+	out := &symbolsOutput{Symbols: []lsp.Symbol{}}
+	for _, sym := range syms {
+		if sym.File != "" {
+			real, err := s.resolve(sym.File)
+			if err != nil {
+				continue
+			}
+			rel, err := filepath.Rel(s.root, real)
+			if err != nil {
+				continue
+			}
+			sym.File = filepath.ToSlash(rel)
+		}
+		if len(out.Symbols) == maxReferences {
+			out.Truncated = true
+			break
+		}
+		out.Symbols = append(out.Symbols, sym)
+	}
+	return outcome[*symbolsOutput]{Result: out}, nil
 }
 
 type toolInfo struct {

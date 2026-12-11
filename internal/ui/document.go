@@ -83,6 +83,7 @@ func newDocument(w *window, path, text string) *document {
 			d.client.DidChange(d.path, d.version, d.text())
 		}
 		d.scheduleFolds()
+		w.outline.schedule()
 	})
 	return d
 }

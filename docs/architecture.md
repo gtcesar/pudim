@@ -160,6 +160,28 @@ expands blocks collapsed inside it; there is no fold-all or unfold-all;
 folds are not remembered when a file is closed; files without gopls (not
 Go, or gopls missing) have no folding.
 
+## Outline and go to
+
+gopls supplies declarations in two forms, both turned by `internal/lsp`
+into `Symbol` values with 1-based lines and byte columns: the nested
+outline of one document, and a by-name search across the workspace.
+Workspace results are cut down to files under the project root, since
+gopls also answers with the standard library and dependencies.
+`search.Files` finds files by name with the same exclusions as text
+search (hidden files, vendor, node_modules).
+
+- The Outline page asks only while it is visible, follows the tab in
+  front, and refreshes half a second after typing stops. While a file does
+  not parse it keeps the last good outline instead of going blank.
+- The go-to prompt lists matching files first and then declarations, the
+  latter only when gopls is running and the query has two letters or more.
+- `goforge symbols` and the MCP tool `go_symbols` start a gopls per call
+  and read the disk; `find_files` needs no gopls.
+
+Known limitations: the outline has no filter and does not highlight the
+declaration the cursor is in; the go-to prompt has no keyboard movement
+from the entry into the list beyond Tab, Enter opens the first result.
+
 ## Environment and tools
 
 `internal/toolchain` reports the Go installation (`go env`) and the three
@@ -364,7 +386,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools`, `go_symbols`, `find_files` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |

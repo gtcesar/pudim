@@ -42,6 +42,9 @@ Usage:
   goforge build [pkg]            check that a package compiles
   goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
   goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
+  goforge files <name>           find files by name, best match first
+  goforge symbols <file.go>      the declarations in a file (JSON)
+  goforge symbols -w <name>      find declarations by name in the project (JSON)
   goforge references <file>:<line>:<col>   where the symbol there is used (JSON)
   goforge rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
   goforge git status             branch and changed files (JSON)
@@ -180,6 +183,33 @@ func run(args []string) int {
 		}
 		fmt.Printf("%s %s installed at %s\n", st.Name, st.Version, st.Path)
 		return 0
+
+	case len(args) == 2 && args[0] == "files":
+		files, _, err := search.Files(ctx, ".", args[1], 200)
+		if err != nil {
+			return fail(err)
+		}
+		for _, f := range files {
+			fmt.Println(f)
+		}
+		if len(files) == 0 {
+			return 1
+		}
+		return 0
+
+	case len(args) == 2 && args[0] == "symbols":
+		syms, err := lsp.FileSymbols(ctx, ".", args[1])
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(syms)
+
+	case len(args) == 3 && args[0] == "symbols" && args[1] == "-w":
+		syms, err := lsp.FindSymbols(ctx, ".", args[2])
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(syms)
 
 	case len(args) == 2 && args[0] == "references":
 		file, line, col, err := parsePlace(args[1])

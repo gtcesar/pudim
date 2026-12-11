@@ -77,6 +77,19 @@ func Text(ctx context.Context, root string, q Query) (Result, error) {
 	limit = min(limit, HardMax)
 
 	var res Result
+	err = walk(ctx, root, func(path string, d fs.DirEntry) bool {
+		if info, err := d.Info(); err != nil || info.Size() > maxFileSize {
+			return false
+		}
+		res.Files++
+		return searchFile(path, match, limit, &res)
+	})
+	return res, err
+}
+
+// walk calls visit for every regular file under root that the rules in
+// Text's comment let through, until visit returns true or ctx ends.
+func walk(ctx context.Context, root string, visit func(path string, d fs.DirEntry) (stop bool)) error {
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -104,19 +117,15 @@ func Text(ctx context.Context, root string, q Query) (Result, error) {
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		if info, err := d.Info(); err != nil || info.Size() > maxFileSize {
-			return nil
-		}
-		res.Files++
-		if searchFile(path, match, limit, &res) {
+		if visit(path, d) {
 			return fs.SkipAll
 		}
 		return nil
 	})
 	if walkErr != nil && ctx.Err() != nil {
-		return res, ctx.Err()
+		return ctx.Err()
 	}
-	return res, walkErr
+	return walkErr
 }
 
 // matcher returns a function reporting where in a line the query matches,

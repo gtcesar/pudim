@@ -19,6 +19,9 @@ Early development. What exists today:
   list, organize imports and gofmt on save, go to definition (F12)
 - Run, Stop and Build from the toolbar, with live output and clickable
   compiler errors; the same from the CLI with `goforge run` and `goforge build`
+- an Outline page for the file in front, and a go-to prompt (Cmd/Ctrl+P)
+  that opens files by name and declarations by symbol; `goforge files`,
+  `goforge symbols` and the MCP tools `find_files` and `go_symbols`
 - an Environment tab and `goforge doctor`: which Go is in use, which of
   gopls, dlv and govulncheck are installed, and installing them on request
 - find references (Shift+F12) and rename symbol (F2) through gopls, also as
@@ -41,7 +44,7 @@ Early development. What exists today:
   add, update, remove and `go mod tidy`; also `goforge modules` on the CLI
 - `goforge project inspect`, describing a Go project as JSON
 - `goforge mcp serve`, an MCP server over stdio confined to one workspace,
-  with thirteen tools behind per-project permissions (read, build, execute,
+  with fifteen tools behind per-project permissions (read, build, execute,
   dependencies: allow, ask or deny) and an audit log of every call; see
   `goforge mcp permissions` and the MCP tab
 
