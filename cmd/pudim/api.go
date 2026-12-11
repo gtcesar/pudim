@@ -245,6 +245,7 @@ type sendReport struct {
 	// Events and Ended are there for a stream of events.
 	Events []apiclient.Event `json:"events,omitempty"`
 	Ended  string            `json:"ended,omitempty"`
+	Closed string            `json:"closed,omitempty"`
 }
 
 // apiLogin handles "api login <id> [-e env]": it gets the OAuth 2.0
@@ -292,7 +293,8 @@ func apiLogin(ctx context.Context, store *apiclient.Store, args []string) (int, 
 }
 
 // apiSend handles "api send <id> [-e env] [-v name=value]... [-i]
-// [-o file] [--json] [--yes] [--events N] [--listen seconds]". The body
+// [-o file] [--json] [--yes] [--events N] [--listen seconds]
+// [-m message]...". The body
 // goes to standard output and the status line and the checks to
 // standard error, so the output can be piped. The events of a stream
 // are printed as they arrive. The exit status is 0 when the request's
@@ -302,6 +304,7 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	vars := map[string]string{}
 	var showHeaders, asJSON, yes bool
 	maxEvents, listen := -1, -1
+	var messages []string
 	for i := 1; i < len(args); i++ {
 		switch {
 		case (args[i] == "--events" || args[i] == "--listen") && i+1 < len(args):
@@ -328,6 +331,9 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 				return 0, false
 			}
 			vars[name] = value
+		case args[i] == "-m" && i+1 < len(args):
+			i++
+			messages = append(messages, args[i])
 		case args[i] == "-i":
 			showHeaders = true
 		case args[i] == "--json":
@@ -363,6 +369,15 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	if err != nil {
 		return fail(err), true
 	}
+	// Whether the address opens a WebSocket is only known once the
+	// variables are in, and a message may change things like a POST.
+	if scope.Protected && !prepared.ReadOnly() && !yes {
+		return fail(fmt.Errorf("%s is a protected environment and a WebSocket can change things there; add --yes to open it", env)), true
+	}
+	if len(messages) > 0 && !prepared.WebSocket {
+		return fail(fmt.Errorf("-m sends a message on a WebSocket, and %s is not one (its address is not ws:// or wss://)", id)), true
+	}
+	prepared.Messages = append(prepared.Messages, messages...)
 	stream := prepared.Stream
 	if maxEvents >= 0 {
 		stream.MaxEvents = maxEvents
@@ -374,7 +389,18 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	if !asJSON && outFile == "" {
 		stream.OnEvent = func(e apiclient.Event) {
 			streamed = true
-			fmt.Printf("%s\t%s\n", e.Type, scope.Redact(strings.ReplaceAll(e.Data, "\n", "\n\t")))
+			label := e.Type
+			if prepared.WebSocket {
+				// Which way it went matters more than what kind it is.
+				label = "<"
+				if e.Sent {
+					label = ">"
+				}
+				if e.Type == "binary" {
+					label += " binary"
+				}
+			}
+			fmt.Printf("%s\t%s\n", label, scope.Redact(strings.ReplaceAll(e.Data, "\n", "\n\t")))
 		}
 	}
 	res, sendErr := sender.SendStream(ctx, prepared, stream)
@@ -398,7 +424,7 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	if asJSON {
 		report := sendReport{ID: id, Method: prepared.Method, URL: prepared.DisplayURL, Status: res.Status,
 			StatusCode: res.StatusCode, Millis: res.Duration.Milliseconds(), Size: res.Size,
-			Truncated: res.Truncated, Headers: res.Header, Checks: checks, Events: res.Events, Ended: res.Ended}
+			Truncated: res.Truncated, Headers: res.Header, Checks: checks, Events: res.Events, Ended: res.Ended, Closed: res.Closed}
 		if len(res.Events) > 0 {
 			// The events are the body, already cut into its parts.
 		} else if utf8.Valid(res.Body) {
@@ -423,7 +449,11 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 	}
 	printChecks(checks)
 	if res.Ended != "" {
-		fmt.Fprintf(os.Stderr, "%d event(s); stopped listening: %s\n", len(res.Events), res.Ended)
+		what := "event(s)"
+		if prepared.WebSocket {
+			what = "message(s)"
+		}
+		fmt.Fprintf(os.Stderr, "%d %s; stopped listening: %s %s\n", len(res.Events), what, res.Ended, res.Closed)
 	}
 	if streamed {
 		return code, true

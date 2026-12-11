@@ -132,6 +132,9 @@ func insomnia5(data []byte) ([]byte, int, error) {
 			case it.Method == "":
 				// gRPC and WebSocket requests have an address and no method.
 				base["_type"] = "other_request"
+				if u := strings.ToLower(*orEmpty(it.URL)); strings.HasPrefix(u, "ws://") || strings.HasPrefix(u, "wss://") {
+					base["_type"], base["url"], base["headers"] = "websocket_request", *it.URL, it.Headers
+				}
 				resources = append(resources, base)
 			default:
 				base["_type"], base["method"], base["url"] = "request", it.Method, *orEmpty(it.URL)

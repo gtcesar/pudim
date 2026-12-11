@@ -20,6 +20,8 @@ type Event struct {
 	// Type is the event's name; a stream that names none sends "message".
 	Type string `json:"event,omitempty"`
 	Data string `json:"data"`
+	// Sent marks a WebSocket message that went out; the others came in.
+	Sent bool `json:"sent,omitempty"`
 }
 
 // Why the listening to a stream stopped.
@@ -43,6 +45,16 @@ type StreamOptions struct {
 	// OnEvent is called for each event as it arrives, from the
 	// goroutine that reads.
 	OnEvent func(Event)
+	// Outgoing carries messages to send on a WebSocket while it is
+	// listened to. Nil when the request's own messages are all.
+	Outgoing <-chan string
+	// OnOpen is called once a WebSocket is open, before anything is
+	// said on it.
+	OnOpen func()
+	// KeepOpen leaves a WebSocket open until the other side closes it or
+	// the context is cancelled, when Listen sets no time: for a front
+	// end with somebody there to close it.
+	KeepOpen bool
 }
 
 // listen reads server-sent events into out until something ends it.
@@ -124,8 +136,10 @@ func listen(ctx context.Context, cancel context.CancelFunc, body io.Reader, out 
 // stream the data of its last event, which is where a stream of JSON
 // messages has its latest state.
 func (r *Response) jsonBody() []byte {
-	if n := len(r.Events); n > 0 {
-		return []byte(r.Events[n-1].Data)
+	for i := len(r.Events) - 1; i >= 0; i-- {
+		if !r.Events[i].Sent {
+			return []byte(r.Events[i].Data)
+		}
 	}
 	return r.Body
 }

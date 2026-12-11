@@ -231,9 +231,14 @@ func (a *apiPanel) rowWidget(n *apiclient.Node, depth int) gtk.Widgetter {
 	name.SetEllipsize(pango.EllipsizeEnd)
 	name.SetHExpand(true)
 	if n.Kind == "request" {
-		method := gtk.NewLabel(shortMethod(n.Method))
+		label, class := shortMethod(n.Method), strings.ToLower(n.Method)
+		if u := strings.ToLower(n.URL); strings.HasPrefix(u, "ws://") || strings.HasPrefix(u, "wss://") {
+			// A WebSocket has no method worth showing.
+			label, class = "WS", "post"
+		}
+		method := gtk.NewLabel(label)
 		method.AddCSSClass("pudim-method")
-		method.AddCSSClass("pudim-method-" + strings.ToLower(n.Method))
+		method.AddCSSClass("pudim-method-" + class)
 		method.SetWidthChars(4)
 		method.SetXAlign(0)
 		row.Append(method)

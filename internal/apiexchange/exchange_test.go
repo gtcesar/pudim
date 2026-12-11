@@ -940,3 +940,60 @@ func TestOAuthAndGraphQLAcrossFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestWebSocketRequestsAcrossFormats(t *testing.T) {
+	store := apiclient.Open(t.TempDir())
+	if err := store.CreateCollection(apiclient.Collection{Name: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	for id, r := range map[string]*apiclient.Request{
+		"chat/room": {Method: "GET", URL: "wss://chat.test/room", Messages: []apiclient.Pair{{Name: "hello", Value: `{"join": 1}`}}, MaxEvents: 2},
+		"chat/ping": {Method: "GET", URL: "https://chat.test/ping"},
+	} {
+		if err := store.SaveRequest(id, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Pudim's own format keeps everything; the others have no place for it.
+	files, notes, err := Export(store, "chat", Pudim)
+	if err != nil || len(notes) != 0 {
+		t.Fatal(err, notes)
+	}
+	back, err := Parse(files[0].Data, "")
+	if err != nil || len(back.Requests) != 2 {
+		t.Fatalf("%v %+v", err, back)
+	}
+	for _, e := range back.Requests {
+		if e.Request.Name == "room" && (len(e.Request.Messages) != 1 || e.Request.Messages[0].Value != `{"join": 1}` || e.Request.MaxEvents != 2) {
+			t.Errorf("room %+v", e.Request)
+		}
+	}
+	for _, format := range []string{Postman, OpenAPI, Insomnia, Bruno, Curl} {
+		files, notes, err := Export(store, "chat", format)
+		if err != nil || !strings.Contains(strings.Join(notes, "\n"), "one WebSocket request was left out") {
+			t.Errorf("%s: %v %v", format, err, notes)
+		}
+		for _, f := range files {
+			if strings.Contains(string(f.Data), "wss://") {
+				t.Errorf("%s: %s holds the WebSocket", format, f.Name)
+			}
+		}
+	}
+
+	b, err := Parse([]byte(`{"_type": "export", "__export_format": 4, "resources": [
+	  {"_id": "wrk", "_type": "workspace", "name": "W"},
+	  {"_id": "ws1", "_type": "websocket_request", "parentId": "wrk", "name": "Feed", "url": "{{ _.ws }}/feed",
+	   "headers": [{"name": "X-Key", "value": "{{ _.key }}"}], "authentication": {"type": "bearer", "token": "{{ _.token }}"}},
+	  {"_id": "p1", "_type": "websocket_payload", "parentId": "ws1", "name": "hi", "value": "{}"}]}`), "")
+	if err != nil || len(b.Requests) != 1 {
+		t.Fatalf("%v %+v", err, b)
+	}
+	r := b.Requests[0].Request
+	if r.URL != "{{ws}}/feed" || r.Headers[0].Value != "{{key}}" || r.Auth.Token != "{{token}}" || !strings.Contains(strings.Join(b.Notes, "\n"), "saved WebSocket message") {
+		t.Errorf("%+v %v", r, b.Notes)
+	}
+	b, err = Parse([]byte("type: collection.insomnia.rest/5.0\nname: Five\ncollection:\n  - url: wss://five.test/s\n    name: Socket\n    meta: {id: ws_1}\n"), "")
+	if err != nil || len(b.Requests) != 1 || b.Requests[0].Request.URL != "wss://five.test/s" {
+		t.Errorf("%v %+v", err, b)
+	}
+}

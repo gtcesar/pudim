@@ -41,11 +41,20 @@ type Prepared struct {
 	Timeout time.Duration
 	// Stream is how long the request says to listen to an event stream.
 	Stream StreamOptions
+	// WebSocket is set when the address is ws:// or wss://: the request
+	// opens a conversation instead of asking one thing. Messages are
+	// what it says first.
+	WebSocket bool
+	Messages  []string
 }
 
 // ReadOnly reports whether the method only reads. It is what a front end
 // uses to decide whether a protected environment needs a confirmation.
 func (p *Prepared) ReadOnly() bool {
+	if p.WebSocket {
+		// What a message does on the other side cannot be told.
+		return false
+	}
 	switch p.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
@@ -139,7 +148,15 @@ func (s *Store) Prepare(id string, r *Request, sc *Scope) (*Prepared, error) {
 		}
 	}
 
-	if err := s.body(p, r.Body, ex); err != nil {
+	if isWebSocket(target) {
+		// A WebSocket opens with a GET that has no body.
+		p.WebSocket, p.Method = true, http.MethodGet
+		for _, m := range r.Messages {
+			if !m.Disabled && m.Value != "" {
+				p.Messages = append(p.Messages, ex(m.Value))
+			}
+		}
+	} else if err := s.body(p, r.Body, ex); err != nil {
 		return nil, err
 	}
 	for name := range missing {
@@ -173,8 +190,10 @@ func requestURL(r *Request, auth *Auth, sc *Scope, missing map[string]bool) (str
 	if err != nil {
 		return "", fmt.Errorf("apiclient: the URL is not valid: %v", err)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", fmt.Errorf("apiclient: only http and https are supported, not %q", u.Scheme)
+	switch u.Scheme {
+	case "http", "https", "ws", "wss":
+	default:
+		return "", fmt.Errorf("apiclient: only http, https, ws and wss are supported, not %q", u.Scheme)
 	}
 	if u.Host == "" {
 		return "", fmt.Errorf("apiclient: the URL has no host")
@@ -326,6 +345,8 @@ type Response struct {
 	// says why the listening stopped. Body holds the stream as it came.
 	Events []Event `json:"events,omitempty"`
 	Ended  string  `json:"ended,omitempty"`
+	// Closed is the code and reason a WebSocket's other side closed with.
+	Closed string `json:"closed,omitempty"`
 }
 
 // ContentType is the response's media type without parameters, in lower
@@ -412,6 +433,9 @@ func (sd *Sender) SendStream(ctx context.Context, p *Prepared, opt StreamOptions
 	}
 	if timeout <= 0 {
 		timeout = defaultTimeout
+	}
+	if p.WebSocket {
+		return sd.converse(ctx, p, opt, timeout)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

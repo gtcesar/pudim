@@ -74,6 +74,7 @@ Usage:
   {cmd} api send <id> [-e env] [-v name=value]... [-i] [-o file] [--json] [--yes]
                                  send it: body to stdout, status and checks to stderr; exit 1 if a check fails
                                  [--events N] [--listen seconds] say how long to listen to an event stream
+                                 or a WebSocket (an address with ws:// or wss://); [-m text]... sends messages on one
   {cmd} api login <id> [-e env]   get the request's OAuth 2.0 token, in the browser if it takes one
   {cmd} api logout             forget the OAuth 2.0 tokens remembered on this machine
   {cmd} api run <id> [-e env] [-v name=value]... [--stop] [--json] [--junit file] [--yes]

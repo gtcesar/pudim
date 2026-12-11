@@ -172,8 +172,11 @@ func (s *Server) registerAPITools(readOnly func(string) *sdk.ToolAnnotations) {
 		Description: "Send a saved API request and return the response: status, headers, body (text only, the first " +
 			"64 KB), how each check went, and the names of the values it kept for later requests (kept in the IDE's " +
 			"process for this session, not returned). Secrets are filled in by the IDE and replaced by their names " +
-			"in what comes back. In a protected environment anything but GET, HEAD and OPTIONS always needs the " +
-			"user's confirmation. Needs the 'network' permission.",
+			"in what comes back. An answer that is a stream of events comes back as 'events', cut by maxEvents and " +
+			"listenSeconds. A request whose address is ws:// or wss:// opens a WebSocket: its saved messages are sent, " +
+			"then 'messages', and what goes out and comes in is in 'events' (out ones have sent=true); the same two " +
+			"limits count the messages that come in. In a protected environment anything but GET, HEAD and OPTIONS, " +
+			"and any WebSocket, always needs the user's confirmation. Needs the 'network' permission.",
 		Annotations: &sdk.ToolAnnotations{Title: "Send an API request", OpenWorldHint: ptr(true)},
 	}, permissions.Network, func(in apiSendInput) request {
 		return s.describeSend([]string{in.ID}, in.ID, in.Environment, "send")
@@ -530,10 +533,11 @@ func (s *Server) apiRoutesImport(_ context.Context, in apiImportInput) (outcome[
 // ---- sending
 
 type apiSendInput struct {
-	ID            string `json:"id" jsonschema:"the request's id"`
-	Environment   string `json:"environment,omitempty"`
-	MaxEvents     int    `json:"maxEvents,omitempty" jsonschema:"for an answer that is a stream of events: stop after this many (default 20, at most 200)"`
-	ListenSeconds int    `json:"listenSeconds,omitempty" jsonschema:"for a stream of events: stop listening after this long (default 10, at most 60)"`
+	ID            string   `json:"id" jsonschema:"the request's id"`
+	Environment   string   `json:"environment,omitempty"`
+	MaxEvents     int      `json:"maxEvents,omitempty" jsonschema:"for an answer that is a stream of events: stop after this many (default 20, at most 200)"`
+	ListenSeconds int      `json:"listenSeconds,omitempty" jsonschema:"for a stream of events: stop listening after this long (default 10, at most 60)"`
+	Messages      []string `json:"messages,omitempty" jsonschema:"for a WebSocket (a request whose address is ws:// or wss://): messages to send after the ones the request has, in order"`
 }
 
 // How much of an event stream an agent gets: a stream does not end, and
@@ -554,6 +558,7 @@ type apiSendOutput struct {
 	Headers    map[string][]string     `json:"headers"`
 	Events     []apiclient.Event       `json:"events,omitempty" jsonschema:"the events of a stream, in place of the body; each one's data up to 4 KB"`
 	Ended      string                  `json:"ended,omitempty" jsonschema:"why the listening to a stream stopped: closed, time, limit, size"`
+	Closed     string                  `json:"closed,omitempty" jsonschema:"the code and reason a WebSocket's other side closed with"`
 	Body       string                  `json:"body" jsonschema:"the body when it is text, up to 64 KB"`
 	BodyNote   string                  `json:"bodyNote,omitempty" jsonschema:"why the body is missing or incomplete"`
 	Passed     bool                    `json:"passed" jsonschema:"whether every check passed"`
@@ -601,6 +606,10 @@ func (s *Server) apiSend(ctx context.Context, in apiSendInput) (outcome[*apiSend
 		return none, fmt.Errorf("not sent: nothing defines the variables %s. Define them in an environment, "+
 			"or send first the request that keeps them from its response", strings.Join(prepared.Missing, ", "))
 	}
+	if len(in.Messages) > 0 && !prepared.WebSocket {
+		return none, fmt.Errorf("messages go on a WebSocket, and %s is not one: its address is not ws:// or wss://", in.ID)
+	}
+	prepared.Messages = append(prepared.Messages, in.Messages...)
 	stream := prepared.Stream
 	if in.MaxEvents > 0 {
 		stream.MaxEvents = in.MaxEvents
@@ -649,7 +658,7 @@ func (s *Server) apiSend(ctx context.Context, in apiSendInput) (outcome[*apiSend
 			out.Headers[name] = append(out.Headers[name], scope.Redact(value))
 		}
 	}
-	out.Ended = res.Ended
+	out.Ended, out.Closed = res.Ended, scope.Redact(res.Closed)
 	for _, e := range res.Events {
 		if len(e.Data) > apiEventLimit {
 			e.Data = strings.ToValidUTF8(e.Data[:apiEventLimit], "") + "…"

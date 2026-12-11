@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // oauthServer is a token endpoint, an authorization endpoint and an API
@@ -439,5 +441,157 @@ func TestEventStream(t *testing.T) {
 	}
 	if _, res = listen("/plain", StreamOptions{}, ctx); len(res.Events) != 0 || res.Ended != "" || string(res.Body) != "data: not a stream\n\n" {
 		t.Errorf("%+v", res)
+	}
+}
+
+func TestWebSocket(t *testing.T) {
+	s, _ := newStore(t)
+	var asked http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/no" {
+			http.Error(w, "not for you", http.StatusForbidden)
+			return
+		}
+		asked = r.Header.Clone()
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"v2"}})
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		ctx := r.Context()
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"hello": true}`))
+		for {
+			kind, data, err := conn.Read(ctx)
+			if err != nil {
+				return
+			}
+			switch string(data) {
+			case "bye":
+				conn.Close(websocket.StatusCode(4001), "as asked")
+				return
+			case "bytes":
+				_ = conn.Write(ctx, websocket.MessageBinary, []byte{0, 1, 0xff})
+			default:
+				_ = conn.Write(ctx, kind, []byte(`{"echo": `+string(data)+`}`))
+			}
+		}
+	}))
+	defer srv.Close()
+	base := "ws" + strings.TrimPrefix(srv.URL, "http")
+	if err := s.SaveCollection(Collection{Name: "shop", Variables: map[string]string{"ws": base, "n": "7"},
+		Auth: &Auth{Type: AuthBearer, Token: "tok-ws"}}); err != nil {
+		t.Fatal(err)
+	}
+	sender, _ := s.NewSender()
+	ctx := context.Background()
+	talk := func(req *Request, opt func(*StreamOptions)) (*Prepared, *Response, *Scope) {
+		t.Helper()
+		if err := s.SaveRequest("shop/talk", req); err != nil {
+			t.Fatal(err)
+		}
+		sc, _ := s.Scope("shop/talk", "", nil)
+		p, err := s.Prepare("shop/talk", req, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream := p.Stream
+		if opt != nil {
+			opt(&stream)
+		}
+		res, err := sender.SendStream(ctx, p, stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, res, sc
+	}
+	kinds := func(res *Response) string {
+		var out []string
+		for _, e := range res.Events {
+			dir := "<"
+			if e.Sent {
+				dir = ">"
+			}
+			out = append(out, dir+e.Type+" "+e.Data)
+		}
+		return strings.Join(out, " | ")
+	}
+
+	// What the request says first, the answers, and the other side's goodbye.
+	req := &Request{Method: "POST", URL: "{{ws}}/talk", TimeoutSeconds: 5,
+		Headers:  []Pair{{Name: "Sec-WebSocket-Protocol", Value: "v1, v2"}, {Name: "X-Trace", Value: "t1"}},
+		Body:     &Body{Type: BodyJSON, Text: "never sent"},
+		Messages: []Pair{{Name: "first", Value: `{"n": {{n}}}`}, {Value: "skipped", Disabled: true}, {Value: "bytes"}, {Value: "bye"}},
+		Tests: []Check{{Source: SourceStatus, Op: OpEquals, Value: "101"}, {Source: SourceBody, Op: OpContains, Value: `"hello"`},
+			{Source: SourceJSON, Target: "echo.n", Op: OpEquals, Value: "7"}}}
+	p, res, sc := talk(req, nil)
+	if !p.WebSocket || p.ReadOnly() || p.Method != "GET" || p.Body != nil || len(p.Messages) != 3 {
+		t.Errorf("prepared %+v", p)
+	}
+	want := `>text {"n": 7} | >text bytes | >text bye | <text {"hello": true} | <text {"echo": {"n": 7}} | <binary AAH/`
+	if res.StatusCode != 101 || kinds(res) != want || res.Ended != EndedClosed || res.Closed != "4001 as asked" {
+		t.Errorf("%d %s ended %s closed %q", res.StatusCode, kinds(res), res.Ended, res.Closed)
+	}
+	if asked.Get("Authorization") != "Bearer tok-ws" || asked.Get("X-Trace") != "t1" || res.Header.Get("Sec-WebSocket-Protocol") != "v2" {
+		t.Errorf("asked %v answered %v", asked, res.Header)
+	}
+	if string(res.Body) != "{\"hello\": true}\n{\"echo\": {\"n\": 7}}\nAAH/" {
+		t.Errorf("body %q", res.Body)
+	}
+	// The last text that came in is what a check on JSON reads... here a
+	// binary message came last, so say so with one that ends in JSON.
+	req.Messages = []Pair{{Value: `{"n": {{n}}}`}, {Value: "bye"}}
+	_, res, sc = talk(req, nil)
+	if checks := s.Check(req, res, sc); !Passed(checks) {
+		t.Errorf("checks %+v", checks)
+	}
+	if err := s.Record("shop/talk", sc, p, res, nil); err != nil {
+		t.Error(err)
+	}
+
+	// Limits, as for a stream of events: they count what comes in.
+	req.Messages = []Pair{{Value: "1"}, {Value: "2"}, {Value: "3"}}
+	if _, res, _ = talk(req, func(o *StreamOptions) { o.MaxEvents = 2 }); res.Ended != EndedLimit || kinds(res) != `>text 1 | >text 2 | >text 3 | <text {"hello": true} | <text {"echo": 1}` {
+		t.Errorf("%s %s", res.Ended, kinds(res))
+	}
+	start := time.Now()
+	if _, res, _ = talk(req, func(o *StreamOptions) { o.Listen = 200 * time.Millisecond }); res.Ended != EndedTime || len(res.Events) != 7 || time.Since(start) > 3*time.Second {
+		t.Errorf("%s %s", res.Ended, kinds(res))
+	}
+
+	// Messages typed while listening.
+	live := make(chan string)
+	req.Messages = nil
+	_, res, _ = talk(req, func(o *StreamOptions) {
+		o.Outgoing = live
+		o.OnEvent = func(e Event) {
+			if e.Data == `{"hello": true}` {
+				go func() { live <- `"typed"`; live <- "bye" }()
+			}
+		}
+	})
+	if kinds(res) != `<text {"hello": true} | >text "typed" | >text bye | <text {"echo": "typed"}` || res.Ended != EndedClosed {
+		t.Errorf("live: %s %s", res.Ended, kinds(res))
+	}
+
+	// A refusal is an answer like any other.
+	_, res, _ = talk(&Request{Method: "GET", URL: "{{ws}}/no"}, nil)
+	if res.StatusCode != 403 || !strings.Contains(string(res.Body), "not for you") || len(res.Events) != 0 {
+		t.Errorf("refused: %+v %s", res, res.Body)
+	}
+
+	if use, err := s.Use("shop/talk", ""); err != nil || use.ReadOnly || use.Method != "WEBSOCKET" || use.Host != strings.TrimPrefix(base, "ws://") {
+		t.Errorf("use %+v %v", use, err)
+	}
+	if err := s.SaveRequest("shop/later", &Request{Method: "GET", URL: "{{undefined}}/x"}); err != nil {
+		t.Fatal(err)
+	}
+	if use, _ := s.Use("shop/later", ""); use.ReadOnly {
+		t.Errorf("an address nobody knows passes for a read: %+v", use)
+	}
+	if _, err := s.Code(LangCurl, "shop/talk", ""); err == nil || !strings.Contains(err.Error(), "WebSocket") {
+		t.Errorf("code: %v", err)
+	}
+	if _, err := s.Prepare("shop/x", &Request{Method: "GET", URL: "ftp://x.test"}, sc); err == nil {
+		t.Error("ftp went through")
 	}
 }

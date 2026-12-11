@@ -52,6 +52,9 @@ func (s *Store) Code(lang, target, env string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if isWebSocket(c.url) {
+			return "", fmt.Errorf("apiclient: code is not written for a WebSocket request")
+		}
 		if lang == LangCurl {
 			return c.curl(), nil
 		}

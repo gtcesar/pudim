@@ -762,6 +762,19 @@ func Export(store *apiclient.Store, collection, format string) ([]File, []string
 func Write(b *Bundle, format string) ([]File, []string, error) {
 	out := *b
 	out.Notes = nil
+	if format != Pudim {
+		// The other formats describe HTTP requests; what would come out
+		// for a WebSocket is a GET that means something else.
+		var kept []Entry
+		for _, e := range out.Requests {
+			if u := strings.ToLower(strings.TrimSpace(e.Request.URL)); !strings.HasPrefix(u, "ws://") && !strings.HasPrefix(u, "wss://") {
+				kept = append(kept, e)
+			}
+		}
+		out.counted(len(out.Requests)-len(kept), "one WebSocket request was left out: this format has no place for it",
+			"%d WebSocket requests were left out: this format has no place for them")
+		out.Requests = kept
+	}
 	var (
 		files []File
 		err   error

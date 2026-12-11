@@ -808,8 +808,30 @@ it came, `Events` its parts; a check on JSON reads the last event. A
 request carries its own limits (`Prepared.Stream`) and a front end
 starts from those.
 
-Not done: WebSocket. It is a different conversation (two ways, no single
-response) and needs either a dependency or a client of our own.
+**WebSocket** is told by the address (`ws://`, `wss://`), not by a field:
+`Prepare` sets `Prepared.WebSocket`, and `Sender.SendStream` hands such
+a request to `converse`, which uses `github.com/coder/websocket` over
+the project's own HTTP client, so the TLS settings and the proxy apply.
+The answer has the shape of a stream's: the messages are `Events`, the
+ones that went out marked `Sent`, and `Ended` says why it stopped. That
+is what lets the checks, the runner, the history and the three front
+ends treat it without a second code path.
+
+- The address decides, and it may come from a variable, so whether a
+  request is a WebSocket is only known after `Prepare`. `ReadOnly` is
+  false for one whatever its method, and `Store.Use` does not report a
+  read when the address cannot be resolved yet. Front ends that ask
+  about a protected environment ask after `Prepare` for this reason.
+- The timeout is for connecting. Listening lasts `Listen`, or the
+  timeout again, or with `KeepOpen` until somebody ends it; only the
+  window sets `KeepOpen`, because only there is somebody to close it.
+- `StreamOptions.Outgoing` carries what is typed while it is open. The
+  events are appended under a lock: the writer and the reader are two
+  goroutines.
+- A refused upgrade is returned as an ordinary `Response`.
+- `apiexchange` leaves these requests out of every format but Pudim's
+  own, with a note: written as HTTP requests they would mean something
+  else.
 
 ### Over MCP
 

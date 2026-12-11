@@ -28,6 +28,8 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"github.com/coder/websocket"
 )
 
 // selfTest drives the window the way a person would and prints what
@@ -1817,6 +1819,23 @@ func selfTestAPILive(w *window, say, fail func(string, ...any), then func()) {
 				case <-time.After(30 * time.Millisecond):
 				}
 			}
+		case "/socket":
+			conn, err := websocket.Accept(rw, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.CloseNow()
+			for {
+				_, data, err := conn.Read(r.Context())
+				if err != nil {
+					return
+				}
+				if string(data) == "bye" {
+					conn.Close(websocket.StatusNormalClosure, "done")
+					return
+				}
+				conn.Write(r.Context(), websocket.MessageText, []byte(`{"echo":`+string(data)+`}`))
+			}
 		default:
 			rw.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(rw, `{"auth":%q}`, r.Header.Get("Authorization"))
@@ -1833,6 +1852,9 @@ func selfTestAPILive(w *window, say, fail func(string, ...any), then func()) {
 	store.SaveRequest("live/query", &apiclient.Request{Method: "POST", URL: "{{live}}/graphql", Auth: &apiclient.Auth{Type: apiclient.AuthNone},
 		Body: &apiclient.Body{Type: apiclient.BodyGraphQL, Text: "query Item($id: ID!) { item(id: $id) { id } }", Variables: `{"id": 7}`}})
 	store.SaveRequest("live/events", &apiclient.Request{Method: "GET", URL: "{{live}}/events", Auth: &apiclient.Auth{Type: apiclient.AuthNone}, MaxEvents: 3})
+	store.SaveRequest("live/socket", &apiclient.Request{Method: "GET", URL: "ws://" + listener.Addr().String() + "/socket",
+		Auth: &apiclient.Auth{Type: apiclient.AuthNone}, Messages: []apiclient.Pair{{Name: "first", Value: `{"n":1}`}},
+		Tests: []apiclient.Check{{Source: apiclient.SourceJSON, Target: "echo.typed", Op: apiclient.OpEquals, Value: "true"}}})
 	a.reload()
 	done := func() {
 		server.Close()
@@ -1909,7 +1931,37 @@ func selfTestAPILive(w *window, say, fail func(string, ...any), then func()) {
 						res := e.res.res
 						say("api live: events=%d ended=%s timing=%q shown=%q raw can be shown=%v", len(res.Events), res.Ended,
 							strings.SplitN(e.res.timing.Text(), "  ·  ", 2)[0], strings.SplitN(e.res.text(), "\n", 3)[1], e.res.raw.Sensitive())
-						done()
+
+						// A WebSocket: what the request says, then what is
+						// typed while it is open, until the other side closes.
+						a.open("live/socket")
+						k := a.current()
+						say("api live: websocket messages page=%d clean=%v", len(k.messages.get()), !k.dirty())
+						k.send()
+						echoed := func() bool { return strings.Contains(k.res.detail.Text(), `{"echo":{"n":1}}`) }
+						waitFor("api live websocket open", 10000, echoed, fail, func() {
+							say("api live: websocket open, typing line shown=%v button=%q heard=%q", k.res.live.Visible(), k.sendBtn.Label(), k.res.message.Text())
+							k.res.liveEntry.SetText(`{"typed":true}`)
+							k.res.sendLive()
+							typed := func() bool { return strings.Contains(k.res.detail.Text(), `{"echo":{"typed":true}}`) }
+							waitFor("api live websocket typed", 10000, typed, fail, func() {
+								k.res.liveEntry.SetText("bye")
+								k.res.sendLive()
+								waitFor("api live websocket closed", 10000, answered(k), fail, func() {
+									res := k.res.res
+									passed := 0
+									for _, c := range k.res.checks {
+										if c.Passed {
+											passed++
+										}
+									}
+									say("api live: websocket status=%d messages=%d ended=%s closed=%q timing=%q first line=%q typing line hidden=%v checks passed=%d/%d",
+										res.StatusCode, len(res.Events), res.Ended, res.Closed, strings.SplitN(k.res.timing.Text(), "  ·  ", 2)[0],
+										strings.SplitN(strings.SplitN(k.res.text(), "\n", 2)[0], "  ", 2)[1], !k.res.live.Visible(), passed, len(k.res.checks))
+									done()
+								})
+							})
+						})
 					})
 				})
 			})

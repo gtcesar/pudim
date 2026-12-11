@@ -123,7 +123,7 @@ func parseInsomnia(data []byte) (*Bundle, error) {
 	}
 	b.Name, b.Doc = workspaces[0].Name, workspaces[0].Description
 
-	tags, nested, auths, other := 0, 0, 0, 0
+	tags, nested, auths, other, payloads := 0, 0, 0, 0, 0
 	clean := func(s string) string {
 		s = insRef.ReplaceAllString(s, "{{$1}}")
 		if strings.Contains(s, "{%") {
@@ -190,6 +190,19 @@ func parseInsomnia(data []byte) (*Bundle, error) {
 				sub := append(append([]string{}, path...), res.Name)
 				b.Folders = append(b.Folders, FolderInfo{Path: sub, Doc: res.Description, Auth: auth(res.Auth)})
 				walk(res.ID, sub)
+			case "websocket_request":
+				// The address, the headers and the authentication; the
+				// messages are kept apart, as payloads with no order.
+				r := &apiclient.Request{Name: res.Name, Method: "GET", URL: res.URL, Doc: res.Description, Auth: auth(res.Auth)}
+				for _, h := range res.Headers {
+					if h.Name != "" {
+						r.Headers = append(r.Headers, apiclient.Pair{Name: h.Name, Value: h.Value, Disabled: h.Disabled})
+					}
+				}
+				eachText(r, clean)
+				b.Requests = append(b.Requests, Entry{Folder: path, Request: r})
+				// Its saved messages hang under it.
+				payloads += len(children[res.ID])
 			case "request":
 				r := &apiclient.Request{Name: res.Name, Method: strings.ToUpper(res.Method), URL: res.URL, Doc: res.Description}
 				if r.Method == "" {
@@ -256,7 +269,9 @@ func parseInsomnia(data []byte) (*Bundle, error) {
 		"%d environment values that are objects or lists were left out")
 	b.counted(auths, "one authentication of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) was left out",
 		"%d authentications of a kind Pudim does not have (digest, AWS, OAuth's implicit grant and others) were left out")
-	b.counted(other, "one resource that is not a request (a gRPC or WebSocket request, a test suite) was left out",
+	b.counted(payloads, "one saved WebSocket message was left out: Insomnia keeps them apart from the request",
+		"%d saved WebSocket messages were left out: Insomnia keeps them apart from the request")
+	b.counted(other, "one resource that is not a request (a gRPC request, a test suite) was left out",
 		"%d resources that are not requests (gRPC or WebSocket requests, test suites) were left out")
 	return b, nil
 }

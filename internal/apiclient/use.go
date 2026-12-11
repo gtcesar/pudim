@@ -67,6 +67,13 @@ func (s *Store) Use(id, envName string) (*Use, error) {
 		if parsed, err := url.Parse(p.URL); err == nil {
 			u.Host = parsed.Host
 		}
+		if p.WebSocket {
+			u.Method, u.ReadOnly = "WEBSOCKET", false
+		}
+	} else if written := strings.TrimSpace(r.URL); isWebSocket(written) || strings.HasPrefix(written, "{{") {
+		// The address is not known yet, and neither is whether it opens
+		// a WebSocket: what cannot be told does not pass for a read.
+		u.ReadOnly = false
 	}
 	return u, nil
 }

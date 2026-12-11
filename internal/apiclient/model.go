@@ -135,6 +135,12 @@ type Request struct {
 	// ends the listening.
 	MaxEvents     int `json:"maxEvents,omitempty"`
 	ListenSeconds int `json:"listenSeconds,omitempty"`
+	// Messages are sent, in order, once a WebSocket is open: a request
+	// whose address is ws:// or wss://. A pair's value is the message
+	// and its name a label for whoever reads the file. The same limits
+	// as for a stream of events say how long to listen afterwards, and
+	// MaxEvents counts the messages that arrive.
+	Messages []Pair `json:"messages,omitempty"`
 	// Tests are what the response has to satisfy; Extract copies values
 	// of it into variables for the requests that follow.
 	Tests   []Check   `json:"tests,omitempty"`

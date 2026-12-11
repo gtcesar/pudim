@@ -127,8 +127,8 @@ code.
 **In the window**, the API page of the sidebar lists the collections,
 their folders and requests. A request opens in a tab: method, address,
 Send, and under them Params, Authorization (basic, bearer, API key or
-OAuth 2.0), Headers and Body (JSON, XML, text, form, multipart, a file
-or a GraphQL query with its variables). The response shows the status, the
+OAuth 2.0), Headers, Body (JSON, XML, text, form, multipart, a file
+or a GraphQL query with its variables) and Messages, for a WebSocket. The response shows the status, the
 time and the size; a JSON or XML body is laid out and coloured, with a
 Raw switch, search, copy and save to a file; an image is drawn; the
 headers have a tab of their own. The environment is chosen at the top,
@@ -244,9 +244,9 @@ count or delay; a path into JSON has no wildcards or filters; there is no
 check on XML other than on its text; a file to upload has
 to be inside the project; cookies, the timeout and a request's notes are
 edited in its file, not in the window; the history has no page in the
-window yet (`pudim api history`); and no WebSocket yet.
+window yet (`pudim api history`).
 
-### OAuth 2.0, GraphQL and event streams
+### OAuth 2.0, GraphQL, event streams and WebSocket
 
 **OAuth 2.0.** An authentication of this type says where tokens come from
 — the grant, the token address, the client's name and secret, the scope —
@@ -291,6 +291,30 @@ JSON reads the last event; a check on the body reads the whole stream.
 ```bash
 pudim api send feed/changes --events 5 --listen 30
 ```
+
+**WebSocket.** A request whose address starts with `ws://` or `wss://`
+opens a WebSocket instead of asking one thing. Its headers and
+authentication go with the opening; its Messages are sent, in order,
+once it is open; then Pudim listens. What went out and what came in is
+shown in order, each with when, and a check on JSON reads the last
+message that came in.
+
+- In the window the connection stays open until you press Cancel or the
+  other side closes it, and a line under the messages sends more while
+  it is open.
+- Elsewhere it has to end by itself: after `maxEvents` messages have
+  arrived, after `listenSeconds`, or after as long as the timeout when
+  neither is set. `pudim api send chat/room -m '{"join": 1}' --events 3`
+  adds a message and a limit from the command line.
+- A server that refuses to open one gives an ordinary response (a 401, a
+  404), which the checks see.
+- In a protected environment a WebSocket always asks first: what a
+  message does on the other side cannot be told from here.
+- Not there: sending binary messages (they are received, and shown as
+  base64), code generated from such a request, and a place in the other
+  tools' formats — an export to Postman, OpenAPI, Insomnia, Bruno or curl
+  leaves these requests out and says so. Insomnia's WebSocket requests
+  are read, without their saved messages.
 
 ### Import and export
 
@@ -366,8 +390,10 @@ confirmation each time, even with `network` set to `allow`, and so does
 changing the environment. An agent can mark an environment protected, not
 unmark it. A client that cannot show a prompt is refused.
 
-A stream of events is cut for an agent at 20 events or 10 seconds unless it
-asks for more, and at 200 events or 60 seconds whatever it asks.
+A stream of events, or a WebSocket, is cut for an agent at 20 events or 10
+seconds unless it asks for more, and at 200 events or 60 seconds whatever it
+asks. `api_send` takes `messages` to say on a WebSocket after the ones the
+request has; there is no talking back and forth within one call.
 
 The prompt for a send names the hosts it goes to — the one an OAuth 2.0
 token is asked from included — and the secrets it carries, and the audit

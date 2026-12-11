@@ -57,6 +57,8 @@ type apiTab struct {
 	params  *pairsEditor
 	headers *pairsEditor
 	tests   *apiTestsEditor
+	// messages are what a WebSocket request says once it is open.
+	messages *pairsEditor
 
 	authType                    *gtk.DropDown
 	authPages                   *gtk.Stack
@@ -147,6 +149,21 @@ func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
 	sections.AppendPage(t.newAuthPage(), gtk.NewLabel("Authorization"))
 	sections.AppendPage(t.headers.widget, gtk.NewLabel("Headers"))
 	sections.AppendPage(t.newBodyPage(), gtk.NewLabel("Body"))
+	t.messages = newPairsEditor("label (optional)", "message", t.changed)
+	messagesHint := gtk.NewLabel("For a WebSocket, an address that starts with ws:// or wss://: these are sent, in order, once it is open. " +
+		"More can be typed while it is listened to.")
+	messagesHint.SetXAlign(0)
+	messagesHint.SetWrap(true)
+	messagesHint.SetMarginStart(10)
+	messagesHint.SetMarginEnd(10)
+	messagesHint.SetMarginBottom(6)
+	messagesHint.AddCSSClass("dim-label")
+	messagesHint.AddCSSClass("caption")
+	messagesPage := gtk.NewBox(gtk.OrientationVertical, 0)
+	t.messages.widget.SetVExpand(true)
+	messagesPage.Append(t.messages.widget)
+	messagesPage.Append(messagesHint)
+	sections.AppendPage(messagesPage, gtk.NewLabel("Messages"))
 	t.tests = newAPITestsEditor(t.changed)
 	sections.AppendPage(t.tests.widget, gtk.NewLabel("Tests"))
 
@@ -629,6 +646,7 @@ func (t *apiTab) load(req *apiclient.Request) {
 	t.body.parts.setParts(body.Parts)
 	t.body.file.SetText(body.File)
 	t.showBodyPage()
+	t.messages.set(req.Messages)
 	t.tests.set(req.Tests, req.Extract)
 	t.loading = false
 	t.updateTitle()
@@ -643,6 +661,7 @@ func (t *apiTab) collect() *apiclient.Request {
 	r.URL = strings.TrimSpace(t.url.Text())
 	r.Params = t.params.get()
 	r.Headers = t.headers.get()
+	r.Messages = t.messages.get()
 	r.Tests = t.tests.getChecks()
 	r.Extract = t.tests.getExtracts()
 
@@ -787,8 +806,8 @@ func (t *apiTab) send() {
 		// in a browser; the question about a protected environment
 		// comes before either.
 		method := strings.ToUpper(req.Method)
-		ask := func() {
-			t.authorize(req, scope, false, func(*apiclient.TokenInfo) { t.prepareAndSend(req, scope, true) })
+		ask := func(asked bool) {
+			t.authorize(req, scope, false, func(*apiclient.TokenInfo) { t.prepareAndSend(req, scope, asked) })
 		}
 		if scope.Protected && !(&apiclient.Prepared{Method: method}).ReadOnly() {
 			choose(&a.w.win.Window, "Send "+method+" to "+a.env+"?",
@@ -796,12 +815,13 @@ func (t *apiTab) send() {
 				[]string{"Cancel", "Send"},
 				func(choice int) {
 					if choice == 1 {
-						ask()
+						ask(true)
 					}
 				})
 			return
 		}
-		ask()
+		// A WebSocket still gets the question, once its address is known.
+		ask(false)
 		return
 	}
 	t.prepareAndSend(req, scope, false)
@@ -856,14 +876,42 @@ func (t *apiTab) dispatch(req *apiclient.Request, scope *apiclient.Scope, prepar
 	// listening and keeps what came.
 	stream := prepared.Stream
 	events := 0
+	what, last := "event", "Last: "
+	if prepared.WebSocket {
+		// Somebody is here to close it, and to say more meanwhile.
+		what, stream.KeepOpen = "message", true
+		outgoing := make(chan string, 16)
+		stream.Outgoing = outgoing
+		t.res.showMessage("Connecting…", prepared.DisplayURL, true)
+		stream.OnOpen = func() {
+			glib.IdleAdd(func() {
+				if t.stop != nil && events == 0 {
+					t.res.showMessage("Open", "Nothing was said yet. Type a message below, or Cancel to close.", true)
+				}
+			})
+		}
+		t.res.startLive(func(text string) {
+			select {
+			case outgoing <- text:
+			default: // nobody is taking them: the connection is gone
+			}
+		})
+	}
 	stream.OnEvent = func(e apiclient.Event) {
 		glib.IdleAdd(func() {
 			if t.stop == nil {
 				return
 			}
 			events++
-			t.res.showMessage(fmt.Sprintf("Listening… %d event(s)", events),
-				"Last: "+flatText(scope.Redact(e.Type+"  "+e.Data), 300)+"\nCancel stops listening and shows what arrived.", true)
+			label := e.Type
+			if prepared.WebSocket {
+				label = "←"
+				if e.Sent {
+					label = "→"
+				}
+			}
+			t.res.showMessage(fmt.Sprintf("Listening… %d %s(s)", events, what),
+				last+flatText(scope.Redact(label+"  "+e.Data), 300)+"\nCancel stops listening and shows what arrived.", true)
 		})
 	}
 	go func() {
@@ -873,6 +921,7 @@ func (t *apiTab) dispatch(req *apiclient.Request, scope *apiclient.Scope, prepar
 		cancel()
 		glib.IdleAdd(func() {
 			t.stop = nil
+			t.res.stopLive()
 			t.sendBtn.SetLabel("Send")
 			t.sendBtn.AddCSSClass("suggested-action")
 			// The history is this machine's; failing to write it is

@@ -15,6 +15,8 @@ import (
 
 	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/permissions"
+
+	"github.com/coder/websocket"
 )
 
 const apiSecretValue = "s3cr3t-token-value-91"
@@ -613,5 +615,69 @@ func TestAPIOAuthAndEventsOverMCP(t *testing.T) {
 	res = h.call(t, "api_send", map[string]any{"id": "shop/signin", "environment": "local"}, nil)
 	if !res.IsError || !strings.Contains(resultText(res), "sign in first") {
 		t.Errorf("a sign-in: %s", resultText(res))
+	}
+}
+
+// A WebSocket for an agent: the IDE opens it, says what the request and
+// the agent have to say, and the call ends. It is never taken for a
+// read, whatever its method says.
+func TestAPIWebSocketOverMCP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		for {
+			kind, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			_ = conn.Write(r.Context(), kind, []byte("echo "+string(data)+" with "+r.Header.Get("Authorization")))
+		}
+	}))
+	defer srv.Close()
+	root := t.TempDir()
+	goModule(t, root, "example.com/shop")
+	store := apiclient.Open(root)
+	for _, err := range []error{
+		store.CreateCollection(apiclient.Collection{Name: "shop", Auth: &apiclient.Auth{Type: apiclient.AuthBearer, Token: "{{token}}"}}),
+		store.SaveEnvironment(apiclient.Environment{Name: "prod", Protected: true, Variables: map[string]string{"ws": "ws" + strings.TrimPrefix(srv.URL, "http")}}),
+		store.SetSecret("prod", "token", apiSecretValue),
+		store.SaveRequest("shop/talk", &apiclient.Request{Method: "GET", URL: "{{ws}}/talk", Messages: []apiclient.Pair{{Value: "saved"}}}),
+		store.SaveRequest("shop/plain", &apiclient.Request{Method: "GET", URL: srv.URL + "/plain"}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Allowed outright, and still asked: the environment is protected
+	// and a message can change things like a POST can.
+	h := connectAs(t, root, accept)
+	allow(t, h, permissions.Network)
+	var out apiSendOutput
+	res := h.call(t, "api_send", map[string]any{"id": "shop/talk", "environment": "prod", "messages": []string{"from the agent"}, "maxEvents": 2}, &out)
+	if res.IsError {
+		t.Fatalf("api_send: %s", resultText(res))
+	}
+	if len(h.prompts) != 1 || !strings.Contains(h.prompts[0], "WEBSOCKET") {
+		t.Errorf("prompts %q", h.prompts)
+	}
+	if out.StatusCode != 101 || len(out.Events) != 4 || !out.Events[0].Sent || out.Events[1].Data != "from the agent" || out.Ended != apiclient.EndedLimit ||
+		out.Events[3].Data != "echo from the agent with Bearer {{token}}" {
+		t.Errorf("output %+v", out)
+	}
+	raw, _ := json.Marshal(res)
+	if strings.Contains(string(raw), apiSecretValue) {
+		t.Errorf("the secret shows: %s", raw)
+	}
+	h = connectAs(t, root, decline)
+	allow(t, h, permissions.Network)
+	if res = h.call(t, "api_send", map[string]any{"id": "shop/talk", "environment": "prod"}, nil); !res.IsError {
+		t.Error("a WebSocket in a protected environment went with the user saying no")
+	}
+	if res = h.call(t, "api_send", map[string]any{"id": "shop/plain", "environment": "prod", "messages": []string{"x"}}, nil); !res.IsError || !strings.Contains(resultText(res), "not one") {
+		t.Errorf("messages on a plain request: %s", resultText(res))
 	}
 }

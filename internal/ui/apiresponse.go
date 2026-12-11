@@ -33,6 +33,11 @@ type apiResponse struct {
 	pages                *gtk.Stack // "message", "response"
 	message, detail      *gtk.Label
 	spinner              *gtk.Spinner
+	// live is where a message is typed while a WebSocket is open;
+	// onLive takes it, and is nil when none is.
+	live      *gtk.Box
+	liveEntry *gtk.Entry
+	onLive    func(string)
 
 	raw     *gtk.ToggleButton
 	bodies  *gtk.Stack // "text", "image", "binary"
@@ -161,6 +166,19 @@ func newAPIResponse(a *apiPanel) *apiResponse {
 	msg.Append(r.spinner)
 	msg.Append(r.message)
 	msg.Append(r.detail)
+	r.liveEntry = gtk.NewEntry()
+	r.liveEntry.SetPlaceholderText("A message to send now")
+	r.liveEntry.SetHExpand(true)
+	r.liveEntry.ConnectActivate(r.sendLive)
+	say := gtk.NewButtonWithLabel("Send message")
+	say.ConnectClicked(r.sendLive)
+	r.live = gtk.NewBox(gtk.OrientationHorizontal, 6)
+	r.live.SetHAlign(gtk.AlignCenter)
+	r.live.SetSizeRequest(420, -1)
+	r.live.Append(r.liveEntry)
+	r.live.Append(say)
+	r.live.SetVisible(false)
+	msg.Append(r.live)
 
 	r.pages = gtk.NewStack()
 	r.pages.SetVExpand(true)
@@ -169,6 +187,25 @@ func newAPIResponse(a *apiPanel) *apiResponse {
 	r.widget = gtk.NewBox(gtk.OrientationVertical, 0)
 	r.widget.Append(r.pages)
 	return r
+}
+
+// startLive shows the line for typing messages to an open WebSocket.
+func (r *apiResponse) startLive(send func(string)) {
+	r.onLive = send
+	r.liveEntry.SetText("")
+	r.live.SetVisible(true)
+}
+
+func (r *apiResponse) stopLive() {
+	r.onLive = nil
+	r.live.SetVisible(false)
+}
+
+func (r *apiResponse) sendLive() {
+	if text := r.liveEntry.Text(); r.onLive != nil && text != "" {
+		r.onLive(text)
+		r.liveEntry.SetText("")
+	}
 }
 
 func (r *apiResponse) showMessage(title, detail string, busy bool) {
@@ -211,7 +248,14 @@ func (r *apiResponse) show(res *apiclient.Response) {
 		why := map[string]string{apiclient.EndedClosed: "the server closed the stream", apiclient.EndedTime: "the time to listen ran out",
 			apiclient.EndedLimit: "the limit of events was reached", apiclient.EndedCancelled: "stopped here",
 			apiclient.EndedSize: "too much arrived"}[res.Ended]
-		r.timing.SetText(fmt.Sprintf("%d event(s), %s  ·  %s  ·  %s", len(res.Events), why, apiDuration(res.Duration), apiSize(res.Size)))
+		what := "event(s)"
+		if res.StatusCode == 101 {
+			what = "message(s)"
+			if res.Closed != "" {
+				why = "the other side closed it (" + res.Closed + ")"
+			}
+		}
+		r.timing.SetText(fmt.Sprintf("%d %s, %s  ·  %s  ·  %s", len(res.Events), what, why, apiDuration(res.Duration), apiSize(res.Size)))
 	}
 
 	var head strings.Builder
@@ -255,7 +299,18 @@ func (r *apiResponse) showBody() {
 		// stream as the server wrote it.
 		var b strings.Builder
 		for _, e := range res.Events {
-			fmt.Fprintf(&b, "+%s  %s", apiDuration(msDuration(e.Millis)), e.Type)
+			label := e.Type
+			if res.StatusCode == 101 {
+				// A WebSocket: which way it went, then what kind.
+				label = "← received"
+				if e.Sent {
+					label = "→ sent"
+				}
+				if e.Type == "binary" {
+					label += " (binary, as base64)"
+				}
+			}
+			fmt.Fprintf(&b, "+%s  %s", apiDuration(msDuration(e.Millis)), label)
 			if e.ID != "" {
 				b.WriteString("  #" + e.ID)
 			}

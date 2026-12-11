@@ -1,3 +1,5 @@
+github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
+github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/diamondburned/gotk4-sourceview/pkg v0.0.0-20261108103011-991c0e50d980 h1:ths/6CCetAN3DFkVSVWCO0NudyeeDPTI/OS2C/HZ46M=
 github.com/diamondburned/gotk4-sourceview/pkg v0.0.0-20261108103011-991c0e50d980/go.mod h1:m2DgYtAVlEHY+BP3eF2k89aNGTGOR3AYiL+kAbsrSAA=
 github.com/diamondburned/gotk4/pkg v0.4.2-0.20261031204942-a6ab0d7b121f h1:kbtw4h+/UaWl4QIktSpivvcaolCeJoUix95jKSPP71M=
