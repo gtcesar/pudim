@@ -14,10 +14,17 @@ func TestDefaultPolicyOnlyAllowsReading(t *testing.T) {
 	if p.For(Read) != Allow {
 		t.Errorf("read = %s, want allow", p.For(Read))
 	}
-	for _, c := range []Class{Build, Execute, Dependencies, Network} {
+	for _, c := range []Class{Build, Execute, Dependencies, Network, Database} {
 		if p.For(c) != Ask {
 			t.Errorf("%s = %s, want ask", c, p.For(c))
 		}
+	}
+	// Changing a database is off until the user turns it on.
+	if p.For(DatabaseWrite) != Deny {
+		t.Errorf("database-write = %s, want deny", p.For(DatabaseWrite))
+	}
+	if len(p) != len(Classes) {
+		t.Errorf("the default says nothing of some class: %v", p)
 	}
 }
 

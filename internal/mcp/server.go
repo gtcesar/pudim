@@ -19,6 +19,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/database"
 	"github.com/gtcesar/pudim/internal/permissions"
 	"github.com/gtcesar/pudim/internal/product"
 )
@@ -46,6 +47,14 @@ type Server struct {
 	// process and are never sent to the client.
 	api  *apiclient.Store
 	kept map[string]map[string]string
+
+	// db is the saved database connections, opened when a tool first
+	// wants them; dbSessions the connections open, by id and by whether
+	// they are the read-only kind.
+	dbMu       sync.Mutex
+	db         *database.Store
+	dbSecrets  database.Secrets
+	dbSessions map[string]*database.Session
 }
 
 // pendingCall ties a confirmation to the exact call the user was shown.
@@ -67,6 +76,9 @@ const (
 type Options struct {
 	Store *permissions.Store
 	Log   *permissions.Log
+	// Secrets is where database passwords are read from; the system's
+	// credential store when nil.
+	Secrets database.Secrets
 }
 
 // NewServer returns a server that may only operate inside root.
@@ -100,6 +112,9 @@ func NewServer(root, version string, opts Options) (*Server, error) {
 		pending: map[string]pendingCall{},
 		api:     apiclient.OpenGuarded(root),
 		kept:    map[string]map[string]string{},
+
+		dbSecrets:  opts.Secrets,
+		dbSessions: map[string]*database.Session{},
 	}
 	s.registerTools()
 	return s, nil
@@ -110,7 +125,18 @@ func (s *Server) Root() string { return s.root }
 
 // Run serves over stdio until the client disconnects or ctx is cancelled.
 func (s *Server) Run(ctx context.Context) error {
+	defer s.Close()
 	return s.sdk.Run(ctx, &sdk.StdioTransport{})
+}
+
+// Close closes the database connections tools opened.
+func (s *Server) Close() {
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+	for key, se := range s.dbSessions {
+		se.Close()
+		delete(s.dbSessions, key)
+	}
 }
 
 // resolve maps a client-supplied path to a real path inside the workspace

@@ -82,11 +82,7 @@ func cell(v any) Cell {
 	case bool:
 		c.Text = strconv.FormatBool(v)
 	case time.Time:
-		layout := "2006-01-02 15:04:05.999999999"
-		if _, offset := v.Zone(); offset != 0 {
-			layout += " -07:00"
-		}
-		c.Text = v.Format(layout)
+		c.Text = cellTime(v)
 	default:
 		c.Text = fmt.Sprint(v)
 	}

@@ -116,6 +116,13 @@ Usage:
   {cmd} db query <id> [-e sql] [-d database] [--max rows] [--yes] [--production]
                                  run SQL (from -e or standard input; several statements run in order on one
                                  connection); --yes for a DROP, a TRUNCATE, an ALTER or a change with no WHERE
+  {cmd} db export <id> <table> [--format csv|json|jsonl|sql] [-o file] [--where col op [value]] [--order col[:desc]] [--limit n]
+                                 write a table's rows, every one unless limited, to the file or to standard output
+  {cmd} db export <id> -e sql [--format f] [-o file] [--name table]   write what a statement answers
+  {cmd} db import <id> <table> <file|-> [--format csv|json|jsonl] [--yes] [--production]
+                                 add a file's rows to a table, all or none; without --yes it only checks the file
+  {cmd} db gen <id> [table...] [--package name] [--tags json,db,gorm|none] [-o file]
+                                 Go structs for the tables named, or for all of them
   {cmd} db history <id> [--clear]   what was run on a connection, newest first (kept in your own directory)
   {cmd} db apply <id> <table> [--yes] [--production]   changes read from standard input as JSON:
                                  [{"kind":"update|insert|delete","key":{"id":{"text":"3"}},"set":{"name":{"null":true}}}]
@@ -128,7 +135,7 @@ Usage:
   {cmd} mcp serve [dir]        serve MCP over stdio, confined to dir
   {cmd} mcp permissions [dir]  show what MCP clients may do in dir
   {cmd} mcp permissions set <class> <allow|ask|deny> [dir]
-                                 class: read, build, execute, dependencies or network
+                                 class: read, build, execute, dependencies, network, database or database-write
   {cmd} mcp log [-n N] [dir]   show the last N (default 30) MCP calls in dir
   {cmd} version
 
@@ -675,7 +682,7 @@ func showPermissions(dir string) int {
 	}
 	fmt.Printf("MCP permissions for %s\n\n", root)
 	for _, c := range permissions.Classes {
-		fmt.Printf("  %-13s %-6s %s\n", c, policy.For(c), permissions.Describe(c))
+		fmt.Printf("  %-15s %-6s %s\n", c, policy.For(c), permissions.Describe(c))
 	}
 	fmt.Println("\nask: the MCP client must show you a prompt for each call; clients that cannot are refused.")
 	return 0

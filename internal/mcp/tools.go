@@ -238,6 +238,7 @@ func (s *Server) registerTools() {
 	}, s.moduleTidy)
 
 	s.registerAPITools(readOnly)
+	s.registerDBTools(readOnly)
 }
 
 func pkgLabel(pkg string) string {

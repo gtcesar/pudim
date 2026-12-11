@@ -11,6 +11,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/gtcesar/pudim/internal/database"
 	"github.com/gtcesar/pudim/internal/permissions"
 )
 
@@ -26,6 +27,8 @@ type harness struct {
 	log     *permissions.Log
 	prompts []string // messages of the confirmation prompts shown
 }
+
+var testSecrets = &database.MemorySecrets{}
 
 // answer is how the fake client responds to confirmation prompts. The empty
 // answer means the client does not support prompts at all.
@@ -50,10 +53,13 @@ func connectWith(t *testing.T, root string, ans answer, tweak func(*sdk.ClientOp
 	h := &harness{storeAt: filepath.Join(state, "permissions.json")}
 	h.store = permissions.NewStore(h.storeAt)
 	h.log = permissions.NewLog(filepath.Join(state, "audit.jsonl"))
-	srv, err := NewServer(root, "test", Options{Store: h.store, Log: h.log})
+	// Database passwords are kept in memory: a test never reaches the
+	// machine's credential store.
+	srv, err := NewServer(root, "test", Options{Store: h.store, Log: h.log, Secrets: testSecrets})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(srv.Close)
 	h.root = srv.Root()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	t.Cleanup(cancel)

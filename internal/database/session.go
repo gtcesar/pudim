@@ -54,6 +54,29 @@ func (s *Store) Connect(ctx context.Context, id string) (*Session, error) {
 	return s.ConnectWith(ctx, *c, password, sshSecret)
 }
 
+// ConnectReadOnly opens a saved connection as read-only whatever it
+// says of itself: where the server can be told, it is the server that
+// refuses a change. ReadOnly on the session says whether it could.
+func (s *Store) ConnectReadOnly(ctx context.Context, id string) (*Session, error) {
+	c, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	password, err := s.Secret(c, SecretPassword)
+	if err != nil {
+		return nil, fmt.Errorf("database: reading the password: %w", err)
+	}
+	sshSecret := ""
+	if c.SSH != nil {
+		if sshSecret, err = s.Secret(c, SecretSSH); err != nil {
+			return nil, fmt.Errorf("database: reading the SSH secret: %w", err)
+		}
+	}
+	ro := *c
+	ro.ReadOnly = true
+	return s.ConnectWith(ctx, ro, password, sshSecret)
+}
+
 // ConnectWith opens a connection that need not be saved, with the
 // secrets given: what a form's "test" does before anything is kept.
 func (s *Store) ConnectWith(ctx context.Context, c Connection, password, sshSecret string) (*Session, error) {

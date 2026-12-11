@@ -62,9 +62,10 @@ breakpoint through the IDE, under permissions you set per project.
 
 **For AI agents**
 - `pudim mcp serve`: an MCP server over stdio, confined to one project,
-  with thirty tools
+  with thirty-six tools
 - Permissions per project and per kind of action (read, build, execute,
-  dependencies, network): allow, ask or deny, enforced in the server
+  dependencies, network, database, database-write): allow, ask or deny,
+  enforced in the server
 - An audit log of every call. No tool runs arbitrary commands, and
   credentials are never exposed to a client
 
@@ -409,11 +410,12 @@ returns transformed (encoded, hashed, cut) is not recognised.
 ## Databases
 
 Pudim is growing a database client of its own, for MySQL, MariaDB,
-PostgreSQL, SQLite and Microsoft SQL Server. Three stages of six are
+PostgreSQL, SQLite and Microsoft SQL Server. Five stages of six are
 done: connections and reading what a server holds, the explorer in the
-window, and the data grid with filters, ordering and editing. The SQL
-editor and the MCP tools are the stages that follow ([docs/database.md](docs/database.md) keeps the
-list).
+window, the data grid with filters, ordering and editing, the SQL
+console, and the MCP tools, Go structs and files in and out. What is
+left is a pass for quality ([docs/database.md](docs/database.md) keeps
+the list).
 
 In the window, **Data** in the rail opens the explorer: connections,
 then databases, schemas, tables, views, procedures, functions and
@@ -465,6 +467,12 @@ pudim db apply shop orders --yes < changes.json    # runs it, all or nothing
 pudim db query shop -e 'select id, total from orders where total > 100' --max 50
 pudim db query shop --yes < migration.sql          # several statements, in order, on one connection
 pudim db history shop                              # what was run, newest first
+pudim db export shop orders -o orders.csv          # every row; .json, .jsonl and .sql too
+pudim db export shop orders --where total '>' 100 --format sql > big.sql
+pudim db export shop -e 'select day, sum(total) from orders group by day' -o days.json
+pudim db import shop orders new.csv                # reads and checks the file, writes nothing
+pudim db import shop orders new.csv --yes          # adds its rows, all or none
+pudim db gen shop orders customers --package shop --tags json,gorm > models.go
 ```
 
 `changes.json` is a list such as
@@ -532,6 +540,41 @@ production also wants `--production`.
 - **History** is what was run on each connection, the last 200, kept in
   your own configuration directory and never with the project. A
   statement that sets a password is not written there.
+
+- **Rows out to a file.** The download button of a table's tab writes
+  every row its filters select, in its order, as CSV, JSON (one array),
+  JSONL (an object a line) or SQL (`INSERT` statements), by the file's
+  name. Rows go from the server to the file one at a time, so the size
+  of the table is not the size of anything in memory. A console has the
+  same button for what its last query answers; it runs the query again
+  to do so, and only if the query reads. In CSV a missing value and an
+  empty text are both an empty field.
+- **Rows in from a file.** The button beside it reads a CSV file (first
+  line the column names; commas, semicolons or tabs), a JSON array of
+  objects or a JSONL file, checks it against the table, says how many
+  rows it has and asks. Then all of them are inserted in one
+  transaction, or none: the first row the server refuses undoes the
+  import and is named by its line. Rows that exist are not updated. On
+  production the table's name has to be typed.
+- **Go structs.** The *Go* page of a table's tab, and `pudim db gen`,
+  write a table as a Go struct: a field a column, a pointer where the
+  column accepts NULL, `json` and `db` tags, or `gorm` ones with the
+  table's name. Decimals are strings so that no digit is lost. It is a
+  start to read and adjust, not a mapping to trust blindly.
+- **AI agents** reach a database through MCP only by the id of a
+  connection you saved, and never see how it is made: no host, no user,
+  no password. Reading (`db_schema`, `db_rows`, `db_query`,
+  `db_go_structs`) is the `database` permission, which starts at `ask`;
+  it runs in a session the server itself keeps read-only, whatever the
+  SQL says, and an answer carries at most 200 rows, 2000 characters a
+  value and about 256 KB. Changing (`db_execute`) is the
+  `database-write` permission, which starts at **deny**: nothing an
+  agent does turns it on, only
+  `pudim mcp permissions set database-write ask`. Even allowed, a
+  connection marked read-only is refused, and production or a
+  statement with no `WHERE` is confirmed call by call. With `database`
+  set to `allow` nobody is looking at what an agent reads from a
+  development database: rows it reads go to the model's provider.
 
 Not verified: SQL Server and MariaDB. Their code is written and
 compiles, and no such server was at hand to run it against.

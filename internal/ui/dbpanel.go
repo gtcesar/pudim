@@ -1093,6 +1093,7 @@ func (p *dbPanel) copyDDL(n *dbNode) {
 func (p *dbPanel) retheme(scheme *gtksource.StyleScheme) {
 	for _, t := range p.tabs {
 		t.sql.SetStyleScheme(scheme)
+		t.gosrc.SetStyleScheme(scheme)
 	}
 	for _, c := range p.consoles {
 		c.buf.SetStyleScheme(scheme)

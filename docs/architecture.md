@@ -604,9 +604,12 @@ per workspace:
 | execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
 | network | `api_request_save`, `api_environment_save`, `api_routes_import`, `api_import`, `api_send`, `api_run` | ask |
+| database | `db_schema`, `db_rows`, `db_query`, `db_go_structs` | ask |
+| database-write | `db_execute` | deny |
 
 The API client's reading tools (`api_list`, `api_request_get`,
-`api_routes`, `api_history`, `api_code`, `api_export`) are in read.
+`api_routes`, `api_history`, `api_code`, `api_export`) are in read, and
+so is `db_connections`, which connects to nothing.
 
 A tool can also demand confirmation for one call whatever the policy says,
 by setting `Confirm` in what it describes: under `allow` the call is then
@@ -755,6 +758,27 @@ treat it as one: permission is the server's. `Suggest` (`suggest.go`)
 answers completion from the catalogue the session already caches.
 History (`history.go`) is a file in the user's configuration directory,
 keyed like a connection's secrets and removed with the connection.
+
+**Files** (`transfer.go`). `Export` and `ExportQuery` copy rows from
+`sql.Rows` to a writer one at a time, whole, in CSV, JSON, JSONL or as
+`INSERT` statements written for the server at hand (how it quotes,
+escapes a backslash, writes bytes and booleans). `Import` reads CSV,
+JSON or JSONL the same way, a row at a time, into one transaction with
+a prepared `INSERT` for each set of columns; with `dry` it only reads
+and checks. `GoStructs` (`gogen.go`) turns `Table`s into Go source and
+runs it through `go/format`, so what it returns always parses.
+
+**Over MCP** (`internal/mcp/db.go`) a tool names a saved connection by
+id and nothing else about it. The reading tools use
+`Store.ConnectReadOnly`: a session of its own that is read-only on the
+server whatever the connection says, which is what makes `db_query`
+safe to offer. `db_query` takes one statement on a connection that is
+closed after it, so a statement that turns the setting off has nothing
+left to run on; and where the server has no such setting (SQL Server)
+the tool refuses. `db_execute` is another class, denied by default,
+and runs its statements in one transaction on a console. Both kinds
+bound what comes back (`dbRowsMax`, `MaxCell`, `dbAnswerMax`), and the
+audit log keeps a statement's first words and length, never its text.
 
 **In the window** the explorer is `dbPanel` (`dbpanel.go`), the
 connection form `dbForm` and a table's tab `dbTab`. The tree is a

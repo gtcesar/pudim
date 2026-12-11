@@ -296,6 +296,10 @@ func TestCatalogue(t *testing.T) {
 			if !doubled.Generated || doubled.Auto || !orders.Columns[0].Auto {
 				t.Errorf("generated %+v id %+v", doubled, orders.Columns[0])
 			}
+			// A default that is an expression does not make a column computed.
+			if stamp := customers.Columns[3]; stamp.Generated || stamp.Name != "created_at" {
+				t.Errorf("created_at %+v", stamp)
+			}
 			byKind := map[string]int{}
 			var check *Constraint
 			for i, c := range orders.Constraints {

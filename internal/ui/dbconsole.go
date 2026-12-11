@@ -49,9 +49,13 @@ type dbConsole struct {
 	spinner  *gtk.Spinner
 
 	runBtn, allBtn, stopBtn, commitBtn, rollbackBtn *gtk.Button
-	auto                                            *gtk.CheckButton
-	dbPick                                          *gtk.DropDown
-	dbNames                                         []string
+	exportBtn                                       *gtk.Button
+	// lastRows is the last statement that answered with rows and that
+	// reads only: what Export runs again.
+	lastRows string
+	auto     *gtk.CheckButton
+	dbPick   *gtk.DropDown
+	dbNames  []string
 
 	// stop ends what is running; nil when nothing is.
 	stop context.CancelFunc
@@ -216,6 +220,13 @@ func (c *dbConsole) build() {
 	}
 	c.spinner = gtk.NewSpinner()
 	bar.Append(c.spinner)
+	c.exportBtn = iconButton("download", "Export what the last query answers to a file, all of it: the query runs again, outside an open transaction. "+
+		"The file's name chooses the format: .csv, .json, .jsonl or .sql", func() {
+		p.saveAs("Export the result", "result.csv", c.exportFile)
+	})
+	c.exportBtn.SetHasFrame(false)
+	c.exportBtn.SetSensitive(false)
+	bar.Append(c.exportBtn)
 	bar.Append(c.historyButton())
 
 	copyText := func(s string) { p.w.win.Clipboard().SetText(s) }
@@ -546,6 +557,12 @@ func (c *dbConsole) show(answers []dbAnswer, asked int, fatal error, stopped boo
 	c.messages.SetText(strings.Join(lines, "\n"))
 
 	if rows != nil {
+		// Only a statement that reads is run a second time.
+		c.lastRows = ""
+		if !database.Changes(rows.SQL, c.se.Conn.Driver) {
+			c.lastRows = rows.SQL
+		}
+		c.exportBtn.SetSensitive(c.lastRows != "")
 		columns := make([]gridColumn, len(rows.Columns))
 		for i, col := range rows.Columns {
 			columns[i] = gridColumn{title: col.Name, right: numeric(col.Type)}

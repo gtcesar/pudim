@@ -33,6 +33,7 @@ type dbTab struct {
 	structure, indexes, keys, constraints, triggers *dataGrid
 	sections                                        *gtk.Notebook
 	sql                                             *gtksource.Buffer
+	gosrc                                           *gtksource.Buffer
 	prev, next                                      *gtk.Button
 	where                                           *gtk.Label
 	spinner                                         *gtk.Spinner
@@ -132,6 +133,9 @@ func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, v
 	}
 	t.spinner = gtk.NewSpinner()
 	bar.Append(t.spinner)
+	exportBtn, importBtn := t.transferButtons()
+	bar.Append(exportBtn)
+	bar.Append(importBtn)
 	refresh := iconButton("refresh-cw", "Read the table again, stopping what is being read", func() {
 		if !t.settled() {
 			return
@@ -209,6 +213,9 @@ func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, v
 	t.sections.AppendPage(t.constraints.widget, gtk.NewLabel("Constraints"))
 	t.sections.AppendPage(t.triggers.widget, gtk.NewLabel("Triggers"))
 	t.sections.AppendPage(sqlScroll, gtk.NewLabel("SQL"))
+	var goScroll *gtk.ScrolledWindow
+	t.gosrc, goScroll = p.goView()
+	t.sections.AppendPage(goScroll, gtk.NewLabel("Go"))
 
 	t.page = gtk.NewBox(gtk.OrientationVertical, 0)
 	t.page.Append(bar)
@@ -284,6 +291,7 @@ func (t *dbTab) load() {
 			t.table = table
 			t.showStructure(table)
 			t.sql.SetText(ddl)
+			t.showGo(table)
 			t.filterCol.SetModel(gtk.NewStringList(t.columnNames()))
 			why := t.locked()
 			t.addRow.SetSensitive(!se.Conn.ReadOnly && table.Kind == database.KindTable)

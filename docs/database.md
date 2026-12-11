@@ -8,8 +8,8 @@ The database client is built in six stages. This file says where it is.
 | 2 | Navigation: the explorer in the window, opening a table, its structure | done |
 | 3 | Data grid: a reusable grid, pages, filters, ordering, editing | done |
 | 4 | SQL editor: running, results, history, completion, transactions | done |
-| 5 | Integrations: MCP tools, Go code from tables, import and export | next |
-| 6 | Quality: performance, memory, concurrency, documentation | pending |
+| 5 | Integrations: MCP tools, Go code from tables, import and export | done |
+| 6 | Quality: performance, memory, concurrency, documentation | next |
 
 ## Decided
 
@@ -128,7 +128,7 @@ The database client is built in six stages. This file says where it is.
   selection does not help there: on MySQL, write `DELIMITER`.
 - The text of a console is not kept when its tab closes, and a `.sql`
   file opened in the editor has no "run on a connection".
-- There is no EXPLAIN view, and no export of a result (stage 5).
+- There is no EXPLAIN view.
 - On screen, the console was run against MySQL 8 (a query, a
   transaction rolled back, the completion list) and opened on a
   read-only production PostgreSQL. Accepting a completion with Enter,
@@ -136,3 +136,55 @@ The database client is built in six stages. This file says where it is.
   hand; the self-test drives the rest on SQLite.
 - SQL Server (`GO`, `USE`, `OUTPUT`) and MariaDB: written, compiled,
   never run.
+
+## Decided in stage 5
+
+- Two permission classes for MCP: `database` (read; starts at ask) and
+  `database-write` (starts at deny). Reading a database is not `read`:
+  what comes back is not the project, and it goes to whoever runs the
+  model.
+- What keeps an agent's reading from changing anything is the server: a
+  read-only session opened for it, apart from the user's. No tool looks
+  at SQL to decide whether it is safe. On SQL Server, which has no such
+  session, `db_query` is refused and `db_rows` (which builds its own
+  SELECT) is what reads.
+- An agent's answer is bounded three ways: 200 rows, 2000 characters a
+  value, about 256 KB of values. There is no tool that exports a table
+  to a file, on purpose: it would be the same data without the bound.
+- A production connection is confirmed call by call for rows and for
+  changes, even under allow. Its structure is not: there are no rows
+  in it.
+- An import adds rows and never updates; it is one transaction.
+- A decimal column is a Go string. `float64` would lose digits and no
+  decimal type is in the standard library.
+- A bug from stage 1 was found here and fixed: on MySQL a column whose
+  default is an expression (`DEFAULT CURRENT_TIMESTAMP`) was taken for
+  a computed column, so the grid refused to edit it.
+
+## Pending from stage 5
+
+- Import inserts row by row with a prepared statement. It is steady,
+  not fast: a million rows take minutes. There is no `COPY` or
+  `LOAD DATA`, no "update the rows that exist", and no mapping of a
+  file's columns to other names.
+- CSV cannot tell a missing value from an empty text; both are written
+  as an empty field, and an empty field is read as NULL where the
+  column accepts it. Bytes are written as 0x and hexadecimal and are
+  not turned back into bytes when read.
+- An export of SQL names the table without schema and writes no
+  `CREATE TABLE`; the SQL page has that.
+- Go types follow the declared type's name. Enums, arrays, ranges,
+  UUIDs, intervals and times of day are strings; there are no
+  relations between structs, and no `sql.Null*` option.
+- MCP has no import and no export tool, and `db_execute` cannot ask for
+  auto-commit: on MySQL a statement that changes a structure commits
+  what came before it, as it does anywhere.
+- The read-only session of an agent stays open while the MCP server
+  runs; a password changed meanwhile is noticed at the next reconnect.
+- On screen: the export and import buttons, the Go page and the two new
+  permissions were seen; the file choosers were not driven by hand (the
+  self-test calls what they call, on SQLite). MCP was exercised over
+  stdio with the real program for listing and for the two refusals;
+  the rest is in the package's tests, on SQLite, with the read-only
+  session also checked on PostgreSQL 16 and MySQL 8.
+- SQL Server and MariaDB: written, compiled, never run.

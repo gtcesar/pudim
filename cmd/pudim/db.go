@@ -302,6 +302,225 @@ func runDB(ctx context.Context, args []string) (code int, ok bool) {
 		})
 	}
 	switch {
+	case len(args) >= 2 && args[0] == "export":
+		// Rows go to standard output, or to the file -o names; how many
+		// there were goes to standard error, so that the rows can be
+		// piped.
+		q := database.Query{}
+		var stmt, format, file, name string
+		var rest []string
+		for i := 2; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "-e" && i+1 < len(args):
+				i++
+				stmt = args[i]
+			case a == "--format" && i+1 < len(args):
+				i++
+				format = args[i]
+			case a == "-o" && i+1 < len(args):
+				i++
+				file = args[i]
+			case a == "--name" && i+1 < len(args):
+				i++
+				name = args[i]
+			case (a == "--limit" || a == "--offset") && i+1 < len(args):
+				n, err := strconv.Atoi(args[i+1])
+				if err != nil || n < 0 {
+					return fail(fmt.Errorf("%s wants a number, not %q", a, args[i+1])), true
+				}
+				if a == "--limit" {
+					q.Limit = n
+				} else {
+					q.Offset = n
+				}
+				i++
+			case a == "--order" && i+1 < len(args):
+				o := database.Order{Column: args[i+1]}
+				if col, ok := strings.CutSuffix(o.Column, ":desc"); ok {
+					o.Column, o.Desc = col, true
+				}
+				q.Order = append(q.Order, o)
+				i++
+			case a == "--where" && i+2 < len(args):
+				f := database.Filter{Column: args[i+1], Op: args[i+2]}
+				i += 2
+				if database.NeedsValue(f.Op) {
+					if i+1 >= len(args) {
+						return fail(fmt.Errorf("--where %s %s wants a value", f.Column, f.Op)), true
+					}
+					i++
+					f.Value = args[i]
+				}
+				q.Filters = append(q.Filters, f)
+			case (a == "-d" || a == "-s") && i+1 < len(args):
+				rest = append(rest, a, args[i+1])
+				i++
+			case !strings.HasPrefix(a, "-") && q.Ref.Name == "":
+				q.Ref.Name = a
+			default:
+				rest = append(rest, a)
+			}
+		}
+		db, schema, ok := flags(rest)
+		if !ok || (q.Ref.Name == "") == (stmt == "") {
+			return 0, false // a table or -e, and not both
+		}
+		q.Ref.Database, q.Ref.Schema = db, schema
+		if format == "" {
+			if format = database.FormatOf(file); format == "" {
+				format = database.FormatCSV
+			}
+		}
+		se, err := store.Connect(ctx, args[1])
+		if err != nil {
+			return fail(err), true
+		}
+		defer se.Close()
+		out := io.Writer(os.Stdout)
+		if file != "" {
+			f, err := os.Create(file)
+			if err != nil {
+				return fail(err), true
+			}
+			defer f.Close()
+			out = f
+		}
+		var n int64
+		if stmt != "" {
+			n, err = se.ExportQuery(ctx, out, db, stmt, format, name)
+		} else {
+			n, err = se.Export(ctx, out, q, format)
+		}
+		if err != nil {
+			if file != "" {
+				// Half a file is worse than none.
+				os.Remove(file)
+			}
+			return fail(err), true
+		}
+		fmt.Fprintf(os.Stderr, "%d rows written as %s\n", n, format)
+		return 0, true
+
+	case len(args) >= 4 && args[0] == "import":
+		// Without --yes the file is read and checked against the table
+		// and nothing is written.
+		var format string
+		var yes, production bool
+		var rest []string
+		for i := 4; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "--format" && i+1 < len(args):
+				i++
+				format = args[i]
+			case a == "--yes":
+				yes = true
+			case a == "--production":
+				production = true
+			default:
+				rest = append(rest, a)
+			}
+		}
+		db, schema, ok := flags(rest)
+		if !ok {
+			return 0, false
+		}
+		if format == "" {
+			if format = database.FormatOf(args[3]); format == "" {
+				return fail(errors.New("say what the file is with --format: " + strings.Join(database.ImportFormats, ", "))), true
+			}
+		}
+		in := io.Reader(os.Stdin)
+		if args[3] != "-" {
+			f, err := os.Open(args[3])
+			if err != nil {
+				return fail(err), true
+			}
+			defer f.Close()
+			in = f
+		}
+		return with(args[1], func(se *database.Session) (any, error) {
+			if yes && se.Conn.Environment == database.Production && !production {
+				return nil, errors.New("this connection is production: add --production to change it")
+			}
+			done, err := se.Import(ctx, in, database.Ref{Database: db, Schema: schema, Name: args[2]}, format, !yes)
+			if err != nil {
+				return nil, err
+			}
+			out := map[string]any{"rows": done.Rows, "columns": done.Columns, "imported": yes}
+			if !yes {
+				out["note"] = "nothing was written: the file was read and fits the table; --yes imports it"
+			}
+			return out, nil
+		})
+
+	case len(args) >= 2 && args[0] == "gen":
+		// Go structs for the tables named, or for every table and view
+		// of the schema.
+		var opts database.GoOptions
+		var file string
+		var tables, rest []string
+		for i := 2; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "--package" && i+1 < len(args):
+				i++
+				opts.Package = args[i]
+			case a == "--tags" && i+1 < len(args):
+				i++
+				opts.Tags = []string{}
+				if args[i] != "" && args[i] != "none" {
+					opts.Tags = strings.Split(args[i], ",")
+				}
+			case a == "-o" && i+1 < len(args):
+				i++
+				file = args[i]
+			case (a == "-d" || a == "-s") && i+1 < len(args):
+				rest = append(rest, a, args[i+1])
+				i++
+			case !strings.HasPrefix(a, "-"):
+				tables = append(tables, a)
+			default:
+				rest = append(rest, a)
+			}
+		}
+		db, schema, ok := flags(rest)
+		if !ok {
+			return 0, false
+		}
+		se, err := store.Connect(ctx, args[1])
+		if err != nil {
+			return fail(err), true
+		}
+		defer se.Close()
+		if len(tables) == 0 {
+			objects, err := se.Objects(ctx, db, schema)
+			if err != nil {
+				return fail(err), true
+			}
+			for _, o := range objects {
+				tables = append(tables, o.Name)
+			}
+		}
+		var read []*database.Table
+		for _, name := range tables {
+			t, err := se.Table(ctx, database.Ref{Database: db, Schema: schema, Name: name})
+			if err != nil {
+				return fail(err), true
+			}
+			read = append(read, t)
+		}
+		code, err := database.GoStructs(se.Conn.Driver, read, opts)
+		if err != nil {
+			return fail(err), true
+		}
+		if file == "" {
+			fmt.Print(code)
+			return 0, true
+		}
+		if err := os.WriteFile(file, []byte(code), 0o644); err != nil {
+			return fail(err), true
+		}
+		return printJSON(map[string]any{"file": file, "structs": len(read)}), true
+
 	case len(args) >= 2 && args[0] == "history":
 		c, err := store.Get(args[1])
 		if err != nil {

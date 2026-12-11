@@ -37,10 +37,19 @@ const (
 	// sent, and what it can reach is what the machine can reach,
 	// including services that only listen locally.
 	Network Class = "network"
+	// Database reads through the database connections the user saved:
+	// what a server holds, and rows of it. It is apart from Read
+	// because what comes back is not the project: it may be customers.
+	// The session it uses is read-only on the server, where the server
+	// can be told.
+	Database Class = "database"
+	// DatabaseWrite runs statements that change a database. It starts
+	// denied: only the user turns it on.
+	DatabaseWrite Class = "database-write"
 )
 
 // Classes lists every class, least dangerous first.
-var Classes = []Class{Read, Build, Execute, Dependencies, Network}
+var Classes = []Class{Read, Build, Execute, Dependencies, Network, Database, DatabaseWrite}
 
 // Describe says in plain words what a class permits.
 func Describe(c Class) string {
@@ -55,6 +64,10 @@ func Describe(c Class) string {
 		return "add, update or remove dependencies"
 	case Network:
 		return "send HTTP requests with the API client and change its saved requests"
+	case Database:
+		return "read the structure and the rows of the saved database connections, read-only"
+	case DatabaseWrite:
+		return "run SQL that changes a database through a saved connection"
 	}
 	return string(c)
 }
@@ -75,9 +88,10 @@ const (
 type Policy map[Class]Decision
 
 // Default is the policy of a workspace the user has said nothing about:
-// reading is allowed, everything else needs confirmation.
+// reading the project is allowed, changing a database is refused, and
+// everything else needs confirmation.
 func Default() Policy {
-	return Policy{Read: Allow, Build: Ask, Execute: Ask, Dependencies: Ask, Network: Ask}
+	return Policy{Read: Allow, Build: Ask, Execute: Ask, Dependencies: Ask, Network: Ask, Database: Ask, DatabaseWrite: Deny}
 }
 
 // For returns the decision for a class. A class missing from the policy, or
@@ -98,7 +112,7 @@ func ParseClass(s string) (Class, error) {
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("permissions: unknown class %q (want read, build, execute, dependencies or network)", s)
+	return "", fmt.Errorf("permissions: unknown class %q (want read, build, execute, dependencies, network, database or database-write)", s)
 }
 
 func ParseDecision(s string) (Decision, error) {

@@ -136,7 +136,10 @@ func (d mysqlDialect) table(ctx context.Context, q queryer, ref Ref) (*Table, er
 			extra = strings.ToLower(extra)
 			c.Nullable = nullable == "YES"
 			c.Auto = strings.Contains(extra, "auto_increment")
-			c.Generated = strings.Contains(extra, "generated")
+			// "VIRTUAL GENERATED" and "STORED GENERATED" are computed
+			// columns; "DEFAULT_GENERATED" only says the default is an
+			// expression, and such a column is written like any other.
+			c.Generated = strings.Contains(extra, "virtual") || strings.Contains(extra, "stored") || strings.Contains(extra, "persistent")
 			// MariaDB writes the word NULL for "no default" on a column
 			// that takes nulls.
 			if def.Valid && !(d.maria && def.String == "NULL") {

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"github.com/gtcesar/pudim/assets"
 	"github.com/gtcesar/pudim/internal/apiclient"
@@ -2182,6 +2183,109 @@ func selfTestDB(w *window, say, fail func(string, ...any), then func()) {
 	})
 }
 
+// selfTestDBTransfer drives rows out to files and in from them, and
+// the Go page, on the tabs selfTestDBEdit left open.
+func selfTestDBTransfer(w *window, dir string, say, fail func(string, ...any), then func()) {
+	p := w.db
+	var people, nokey *dbTab
+	for _, t := range p.tabs {
+		switch t.ref.Name {
+		case "people":
+			people = t
+		case "nokey":
+			nokey = t
+		}
+	}
+	se := p.sessions["selftest-edit"]
+	if people == nil || nokey == nil || se == nil {
+		fail("db transfer: the tabs are not open")
+		then()
+		return
+	}
+	bad := func(f string, a ...any) { fail(f, a...); then() }
+	noted := func(t *dbTab, part string) func() bool {
+		return func() bool { return strings.Contains(t.note.Text(), part) && !t.spinner.Spinning() }
+	}
+	type step struct {
+		what string
+		wait func() bool
+		do   func()
+	}
+	var steps []step
+	var run func(i int)
+	run = func(i int) {
+		if i == len(steps) {
+			then()
+			return
+		}
+		waitFor("db transfer "+steps[i].what, 15000, steps[i].wait, bad, func() {
+			steps[i].do()
+			run(i + 1)
+		})
+	}
+	out := filepath.Join(dir, "people.json")
+	in := filepath.Join(dir, "more.csv")
+	result := filepath.Join(dir, "result.sql")
+	var c *dbConsole
+	steps = []step{
+		{"go page", func() bool { return people.table != nil && !people.spinner.Spinning() }, func() {
+			start, end := people.gosrc.Bounds()
+			code := people.gosrc.Text(start, end, false)
+			say("db transfer: go page struct=%v pointer for a nullable column=%v tags=%v sections=%d",
+				strings.Contains(code, "type People struct"), strings.Contains(code, "Age   *int64"), strings.Contains(code, "`json:\"name\" db:\"name\"`"), people.sections.NPages())
+			// The page's filter and order go with the export; its 200 rows a page do not.
+			people.filters = []database.Filter{{Column: "id", Op: database.OpGreater, Value: "50"}}
+			people.exportFile(out)
+		}},
+		{"export", noted(people, "written to people.json"), func() {
+			data, _ := os.ReadFile(out)
+			var rows []map[string]any
+			err := json.Unmarshal(data, &rows)
+			first := any(nil)
+			if len(rows) > 0 {
+				first = rows[0]["id"]
+			}
+			say("db transfer: exported note=%q objects=%d first id=%v err=%v", people.note.Text(), len(rows), first, err)
+			people.filters = nil
+			os.WriteFile(in, []byte("a;b\none;two\nthree;\n"), 0o644)
+			nokey.importFile(in)
+		}},
+		{"import asks", func() bool { return strings.Contains(nokey.note.Text(), "fits the table") }, func() {
+			say("db transfer: import checked first note=%q asked=%d", nokey.note.Text(), closeModals())
+			nokey.importNow(in, database.FormatCSV)
+		}},
+		{"import", func() bool {
+			return noted(nokey, "imported from more.csv")() && nokey.rows != nil && len(nokey.data.rows) == 3
+		}, func() {
+			say("db transfer: imported note=%q rows=%d last=%s/%s", nokey.note.Text(), len(nokey.data.rows), nokey.data.rows[2][0].text, nokey.data.rows[2][1].text)
+			os.WriteFile(in, []byte("a,nope\n1,2\n"), 0o644)
+			nokey.importFile(in)
+		}},
+		{"import refused", noted(nokey, "Not imported"), func() {
+			say("db transfer: a file that does not fit note=%q asked=%d", nokey.note.Text(), closeModals())
+			c = p.newConsole(se, "selftest-edit", "main", "select id, name from people where id > 297 order by id")
+			c.run(false)
+		}},
+		{"console result", func() bool { return c.stop == nil && c.last != nil }, func() {
+			say("db transfer: console export offered=%v", c.exportBtn.Sensitive())
+			c.exportFile(result)
+		}},
+		{"console export", func() bool { return c.stop == nil && strings.Contains(c.status.Text(), "written to result.sql") }, func() {
+			data, _ := os.ReadFile(result)
+			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+			say("db transfer: console exported status=%q lines=%d first=%q", c.status.Text(), len(lines), lines[0])
+			c.last = nil
+			c.buf.SetText("update people set note = note where id = 1 returning id")
+			c.run(false)
+		}},
+		{"console change", func() bool { return c.stop == nil && c.last != nil }, func() {
+			say("db transfer: a statement that changes is not run again for export, offered=%v", c.exportBtn.Sensitive())
+			p.closeConsole(c)
+		}},
+	}
+	run(0)
+}
+
 // selfTestDBConsole drives a SQL console against the SQLite file
 // selfTestDBEdit made and connected: running, a transaction, the
 // questions before a risky statement, stopping, history, completion.
@@ -2381,7 +2485,7 @@ func selfTestDBEdit(w *window, say, fail func(string, ...any), then func()) {
 	// The console is driven on the same file, once the rows are done.
 	done := func() {
 		closeModals()
-		selfTestDBConsole(w, say, fail, finish)
+		selfTestDBConsole(w, say, fail, func() { selfTestDBTransfer(w, dir, say, fail, finish) })
 	}
 	bad := func(f string, a ...any) { fail(f, a...); finish() }
 	open := func(name string, view bool) *dbTab {

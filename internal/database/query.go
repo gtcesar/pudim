@@ -108,6 +108,41 @@ func (se *Session) where(t *Table, filters []Filter, args []any) (string, []any,
 	return " WHERE " + strings.Join(parts, " AND "), args, nil
 }
 
+// selection is the condition and the order a query asks for, checked
+// against the table: the primary key always closes the order, so that
+// pages do not overlap.
+func (se *Session) selection(t *Table, q Query) (cond string, args []any, order []string, err error) {
+	cond, args, err = se.where(t, q.Filters, nil)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	known := map[string]bool{}
+	for _, c := range t.Columns {
+		known[c.Name] = true
+	}
+	ordered := map[string]bool{}
+	for _, o := range q.Order {
+		if !known[o.Column] {
+			return "", nil, nil, fmt.Errorf("database: %s has no column %q", t.Ref, o.Column)
+		}
+		if ordered[o.Column] {
+			continue
+		}
+		ordered[o.Column] = true
+		by := se.d.quote(o.Column)
+		if o.Desc {
+			by += " DESC"
+		}
+		order = append(order, by)
+	}
+	for _, c := range t.PrimaryKey() {
+		if !ordered[c] {
+			order = append(order, se.d.quote(c))
+		}
+	}
+	return cond, args, order, nil
+}
+
 // Select reads one page of a table or a view, filtered and ordered by
 // the server. The primary key always ends the order, so that two rows
 // equal in what was asked keep their places from one page to the next;
@@ -125,34 +160,9 @@ func (se *Session) Select(ctx context.Context, q Query) (*Page, error) {
 	if offset < 0 {
 		offset = 0
 	}
-	cond, args, err := se.where(t, q.Filters, nil)
+	cond, args, order, err := se.selection(t, q)
 	if err != nil {
 		return nil, err
-	}
-	known := map[string]bool{}
-	for _, c := range t.Columns {
-		known[c.Name] = true
-	}
-	var order []string
-	ordered := map[string]bool{}
-	for _, o := range q.Order {
-		if !known[o.Column] {
-			return nil, fmt.Errorf("database: %s has no column %q", t.Ref, o.Column)
-		}
-		if ordered[o.Column] {
-			continue
-		}
-		ordered[o.Column] = true
-		by := se.d.quote(o.Column)
-		if o.Desc {
-			by += " DESC"
-		}
-		order = append(order, by)
-	}
-	for _, c := range t.PrimaryKey() {
-		if !ordered[c] {
-			order = append(order, se.d.quote(c))
-		}
 	}
 	db, err := se.pool(t.Database)
 	if err != nil {
