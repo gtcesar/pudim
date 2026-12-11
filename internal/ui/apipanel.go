@@ -141,6 +141,7 @@ func (a *apiPanel) build() {
 	bar.Append(space)
 	bar.Append(textButton("file-code", "", "Go routes", "Find the HTTP routes in the project's Go code and turn them into requests",
 		func() { a.showRoutes() }))
+	bar.Append(iconButton("download", "Import a collection from Postman, OpenAPI, Insomnia, Bruno or curl, or export one", func() { a.showExchange() }))
 	envLabel := gtk.NewLabel("Environment")
 	envLabel.AddCSSClass("dim-label")
 	bar.Append(envLabel)

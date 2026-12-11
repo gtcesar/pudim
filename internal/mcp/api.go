@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/apiexchange"
 	"github.com/gtcesar/pudim/internal/goroutes"
 	"github.com/gtcesar/pudim/internal/permissions"
 )
@@ -130,6 +132,39 @@ func (s *Server) registerAPITools(readOnly func(string) *sdk.ToolAnnotations) {
 		return request{Summary: "create API requests in the collection " + in.Collection + " from the routes in the Go code",
 			Params: map[string]any{"collection": in.Collection}}
 	}, s.apiRoutesImport)
+
+	register(s, &sdk.Tool{
+		Name: "api_export",
+		Description: "Write a collection of the API client in another tool's format: 'pudim' (one JSON file, the " +
+			"default), 'postman', 'openapi', 'insomnia', 'bruno' or 'curl'. Returns the files' names and contents " +
+			"and what the format had no place for; it writes nothing. Secrets are exported by name, never by value.",
+		Annotations: readOnly("Export an API collection"),
+	}, permissions.Read, func(in apiExportInput) request {
+		return request{Summary: "write the API collection " + in.Collection + " in another format",
+			Params: map[string]any{"collection": in.Collection, "format": in.Format}}
+	}, s.apiExport)
+
+	register(s, &sdk.Tool{
+		Name: "api_import",
+		Description: "Read a collection another tool wrote into the API client: a Postman collection or environment " +
+			"(v2), an OpenAPI 3 or Swagger 2 description (JSON), an Insomnia export (v4, JSON), a Bruno folder, a " +
+			"collection exported by Pudim, or a curl command. Give 'path' (a file or folder in the project) or " +
+			"'text' (the content itself, such as a curl command). A collection that exists is not replaced: use " +
+			"'merge' to add to it. Environment values that look like credentials are stored as secrets. Returns " +
+			"the ids created and notes on what was not carried over. Needs the 'network' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Import an API collection"},
+	}, permissions.Network, func(in apiImportFileInput) request {
+		what := "the text it gave"
+		if in.Path != "" {
+			what = "the file " + flat(in.Path, 120)
+		}
+		into := "a new collection"
+		if in.Collection != "" {
+			into = "the collection " + in.Collection
+		}
+		return request{Summary: fmt.Sprintf("import %s into %s of the API client", what, into),
+			Params: map[string]any{"path": in.Path, "format": in.Format, "collection": in.Collection, "merge": in.Merge}}
+	}, s.apiImportFile)
 
 	register(s, &sdk.Tool{
 		Name: "api_send",
@@ -610,4 +645,91 @@ func (s *Server) apiRun(ctx context.Context, in apiRunInput) (outcome[*apiclient
 		report.Items = []apiclient.RunItem{}
 	}
 	return outcome[*apiclient.RunReport]{Result: report, Failed: !report.Passed}, nil
+}
+
+// ---- other tools' formats
+
+// apiExportLimit bounds what an export returns in one answer.
+const apiExportLimit = 1 << 20
+
+type apiExportInput struct {
+	Collection string `json:"collection"`
+	Format     string `json:"format,omitempty" jsonschema:"pudim (the default), postman, openapi, insomnia, bruno or curl"`
+}
+
+type apiExportFile struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+type apiExportOutput struct {
+	Files []apiExportFile `json:"files"`
+	Notes []string        `json:"notes"`
+}
+
+func (s *Server) apiExport(_ context.Context, in apiExportInput) (outcome[*apiExportOutput], error) {
+	format := in.Format
+	if format == "" {
+		format = apiexchange.Pudim
+	}
+	files, notes, err := apiexchange.Export(s.api, in.Collection, format)
+	if err != nil {
+		return outcome[*apiExportOutput]{}, err
+	}
+	out := &apiExportOutput{Files: []apiExportFile{}, Notes: notes}
+	if out.Notes == nil {
+		out.Notes = []string{}
+	}
+	total := 0
+	for _, f := range files {
+		if total += len(f.Data); total > apiExportLimit {
+			return outcome[*apiExportOutput]{}, fmt.Errorf("the export is larger than %d KB; the user can write it to a file with: pudim api export", apiExportLimit>>10)
+		}
+		out.Files = append(out.Files, apiExportFile{Name: f.Name, Content: string(f.Data)})
+	}
+	return outcome[*apiExportOutput]{Result: out}, nil
+}
+
+type apiImportFileInput struct {
+	Path       string `json:"path,omitempty" jsonschema:"a file, or a Bruno folder, inside the project"`
+	Text       string `json:"text,omitempty" jsonschema:"the content itself instead of a path, such as a curl command"`
+	Format     string `json:"format,omitempty" jsonschema:"curl, postman, openapi, insomnia, bruno or pudim; found out when not given"`
+	Collection string `json:"collection,omitempty" jsonschema:"the collection's name; the file's own when not given"`
+	Merge      bool   `json:"merge,omitempty" jsonschema:"add to the collection if it exists"`
+}
+
+func (s *Server) apiImportFile(_ context.Context, in apiImportFileInput) (outcome[*apiexchange.Report], error) {
+	none := outcome[*apiexchange.Report]{}
+	var (
+		bundle *apiexchange.Bundle
+		err    error
+	)
+	switch {
+	case (in.Path == "") == (in.Text == ""):
+		return none, errors.New("give either path or text")
+	case in.Text != "":
+		bundle, err = apiexchange.Parse([]byte(in.Text), in.Format)
+	default:
+		var path string
+		if path, err = s.resolve(in.Path); err != nil {
+			return none, err
+		}
+		// The same rule as for what a request may upload: an import
+		// puts a file's content where the reading tools show it.
+		rel, _ := filepath.Rel(s.root, path)
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if strings.HasPrefix(part, ".") && part != "." {
+				return none, fmt.Errorf("%s is hidden, and hidden files are not imported on an agent's behalf", in.Path)
+			}
+		}
+		bundle, err = apiexchange.Read(path, in.Format)
+	}
+	if err != nil {
+		return none, err
+	}
+	report, err := apiexchange.Import(s.api, bundle, apiexchange.Options{Collection: in.Collection, Merge: in.Merge})
+	if err != nil {
+		return none, err
+	}
+	return outcome[*apiexchange.Report]{Result: report}, nil
 }

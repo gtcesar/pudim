@@ -345,8 +345,8 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run":          false,
 		"debug_breakpoints": false, "debug_run_to_breakpoint": false,
-		"api_list": true, "api_request_get": true, "api_routes": true, "api_history": true, "api_code": true,
-		"api_request_save": false, "api_environment_save": false, "api_routes_import": false,
+		"api_list": true, "api_request_get": true, "api_routes": true, "api_history": true, "api_code": true, "api_export": true,
+		"api_request_save": false, "api_environment_save": false, "api_routes_import": false, "api_import": false,
 		"api_send": false, "api_run": false,
 	}
 	for _, tool := range res.Tools {

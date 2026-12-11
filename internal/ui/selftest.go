@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/gtcesar/pudim/assets"
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/apiexchange"
 	"github.com/gtcesar/pudim/internal/debug"
 	"github.com/gtcesar/pudim/internal/git"
 	"github.com/gtcesar/pudim/internal/gotest"
@@ -1545,9 +1546,11 @@ func selfTestAPI(w *window, say, fail func(string, ...any), then func()) {
 							w.sidebar.VisibleChildName())
 						selfTestAPIRun(w, say, fail, func() {
 							selfTestAPIGo(w, say, fail, func() {
-								store.Delete("demo")
-								store.Delete("flow")
-								done()
+								selfTestAPIExchange(w, say, fail, func() {
+									store.Delete("demo")
+									store.Delete("flow")
+									done()
+								})
 							})
 						})
 					})
@@ -1718,6 +1721,60 @@ func Serve() { http.ListenAndServe(":8099", nil) }
 			a.store.Delete("found")
 			a.reload()
 			os.RemoveAll(filepath.Dir(source))
+			then()
+		})
+	})
+}
+
+// selfTestAPIExchange covers the import and export dialog: a pasted
+// curl command, a Postman file read off the main loop, and an export to
+// a file and to a folder.
+func selfTestAPIExchange(w *window, say, fail func(string, ...any), then func()) {
+	a := w.api
+	store := a.store
+	w.sidebar.SetVisibleChildName("api")
+	w.showCentre()
+	a.selectID("flow")
+	d := a.showExchange()
+	say("api exchange: collection offered=%q formats=%d export for=%d collection(s)", d.into.Text(), len(apiExchangeLabels), len(d.names))
+
+	d.paste.SetText("curl -X POST https://example.test/v1/orders -H 'Content-Type: application/json' -H 'Authorization: Bearer abc' -d '{\"n\":1}'")
+	d.importPasted()
+	r, err := store.Request("flow/POST v1 orders")
+	say("api exchange: pasted curl err=%v method=%s body=%v auth=%v tab=%q", err, r.Method, r.Body != nil && r.Body.Type == apiclient.BodyJSON,
+		r.Auth != nil && r.Auth.Type == apiclient.AuthBearer, a.current().id)
+	say("api exchange: the result warns about the credential=%v", strings.Contains(d.result.Text(), "credential"))
+	a.closeTab(a.current())
+
+	file := filepath.Join(w.root, "other.postman_collection.json")
+	os.WriteFile(file, []byte(`{"info": {"name": "Other", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+ "item": [{"name": "Group", "item": [{"name": "Ping", "request": {"method": "GET", "url": "{{base}}/ping"}}]}]}`), 0o644)
+	d.into.SetText("")
+	d.importPath(file)
+	waitFor("api exchange import", 10000, func() bool { return strings.Contains(d.result.Text(), "imported") }, fail, func() {
+		_, err := store.Request("Other/Group/Ping")
+		say("api exchange: file imported err=%v result=%q", err, strings.SplitN(d.result.Text(), "\n", 2)[0])
+		d.merge.SetActive(false)
+		d.importPath(file)
+		waitFor("api exchange refusal", 10000, func() bool { return strings.Contains(d.result.Text(), "Not imported") }, fail, func() {
+			say("api exchange: a second import without adding is refused=%v", strings.Contains(d.result.Text(), "exists"))
+
+			out := filepath.Join(w.root, "exported")
+			files, notes, err := apiexchange.Export(store, "Other", apiexchange.Bruno)
+			d.write(files, notes, out)
+			_, statErr := os.Stat(filepath.Join(out, "Group", "Ping.bru"))
+			say("api exchange: bruno export err=%v files=%d written=%v result=%q", err, len(files), statErr == nil,
+				strings.SplitN(d.result.Text(), "\n", 2)[0][:15])
+			d.write(files, notes, out)
+			say("api exchange: exporting over a folder that has things is refused=%v", strings.Contains(d.result.Text(), "Not exported"))
+			back, err := apiexchange.Read(out, "")
+			say("api exchange: the export reads back err=%v requests=%d", err, len(back.Requests))
+
+			d.win.Close()
+			os.RemoveAll(out)
+			os.Remove(file)
+			store.Delete("Other")
+			a.reload()
 			then()
 		})
 	})

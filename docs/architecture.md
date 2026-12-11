@@ -9,6 +9,7 @@ internal/mcp       MCP server: tools are adapters over the packages below
 assets             artwork: icon, wordmark, mascot, splash; embedded where the IDE uses it
 internal/apiclient saved HTTP requests, environments, variables and sending them
 internal/goroutes  the HTTP routes a project's Go code registers, read from its syntax
+internal/apiexchange  collections in other tools' formats: curl, Postman, OpenAPI, Insomnia, Bruno
 internal/product   the product's names and identifiers, and the move from the earlier name
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runconfig named run configurations; env values kept local
@@ -601,10 +602,10 @@ per workspace:
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |
-| network | `api_request_save`, `api_environment_save`, `api_routes_import`, `api_send`, `api_run` | ask |
+| network | `api_request_save`, `api_environment_save`, `api_routes_import`, `api_import`, `api_send`, `api_run` | ask |
 
 The API client's reading tools (`api_list`, `api_request_get`,
-`api_routes`, `api_history`, `api_code`) are in read.
+`api_routes`, `api_history`, `api_code`, `api_export`) are in read.
 
 A tool can also demand confirmation for one call whatever the policy says,
 by setting `Confirm` in what it describes: under `allow` the call is then
@@ -797,4 +798,47 @@ host of its choosing. The host is shown and logged, not restricted; an
 allow-list of hosts per environment would be the next step if that proves
 too weak.
 
-Not done: import and export.
+### Other tools' formats
+
+`internal/apiexchange` imports `apiclient`, never the reverse, like
+`goroutes`. Every format is read into one neutral value, the `Bundle`
+(a collection's own settings, folders, requests, environments, notes),
+and written from one, so there are five readers and six writers rather
+than a converter per pair. `Import` puts a bundle in the store and
+`Load` takes one out.
+
+Rules that hold across the formats:
+
+- A file from somebody else is data. No script in it is run, no link in
+  a Bruno folder is followed, and an OpenAPI reference to another file
+  is counted, not fetched.
+- Nothing is dropped in silence. A reader counts what it has no place
+  for and the bundle carries the notes to the user; a count, not a line
+  per item, because a collection can hold hundreds of scripts.
+- Nothing that exists is replaced: not a collection (`Merge` adds to
+  one), not an environment. An import that fails half way removes the
+  collection it started.
+- Names are made valid, not refused: `FileName` for files and folders
+  (the request keeps the name it had as its display name), `VarName` for
+  variables, with every reference rewritten to match.
+- Secrets. `Load` never reads a secret's value, so no writer can leak
+  one. On the way in, an environment's variables whose names look like
+  credentials are moved to its secrets (`Env.splitSecrets`): other tools
+  keep everything in one list, and what they keep there would otherwise
+  land in a shared file. It is a guess by name, erring towards secret.
+  A literal credential in a request has nowhere to go, so `finish`
+  warns.
+
+The curl reader has its own shell tokenizer (quotes, `$'...'`,
+continued lines) because the command is pasted text, not something to
+hand to a shell. OpenAPI bodies are built from schemas with a depth
+limit and a guard for schemas that contain themselves.
+
+YAML is not read: it needs a parser the module does not have, and adding
+a dependency is the user's call. `Detect` says so instead of failing on
+the first character.
+
+Over MCP, `api_export` is in read (it returns the files and writes
+none) and `api_import` in network; it takes a path through
+`Server.resolve`, refuses hidden files like the upload rule does, or the
+text itself.

@@ -62,7 +62,7 @@ breakpoint through the IDE, under permissions you set per project.
 
 **For AI agents**
 - `pudim mcp serve`: an MCP server over stdio, confined to one project,
-  with twenty-eight tools
+  with thirty tools
 - Permissions per project and per kind of action (read, build, execute,
   dependencies, network): allow, ask or deny, enforced in the server
 - An audit log of every call. No tool runs arbitrary commands, and
@@ -73,8 +73,8 @@ breakpoint through the IDE, under permissions you set per project.
   `test`, `debug`, `search`, `symbols`, `references`, `rename`, `git`,
   `modules`, `project inspect`. Run `pudim` with no arguments for the list
 
-Not there yet: multiple cursors, merge and conflict handling, installers,
-and imports for the [API client](#api-client). See
+Not there yet: multiple cursors, merge and conflict handling, and
+installers. See
 [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Building (macOS)
@@ -243,16 +243,62 @@ count or delay; a path into JSON has no wildcards or filters; there is no
 check on XML other than on its text; a file to upload has
 to be inside the project; cookies, the timeout and a request's notes are
 edited in its file, not in the window; the history has no page in the
-window yet (`pudim api history`); and no OAuth 2.0, GraphQL, WebSocket
-or import from other tools yet.
+window yet (`pudim api history`); and no OAuth 2.0, GraphQL or WebSocket
+yet.
+
+### Import and export
+
+The download button in the API client's bar, `pudim api import` and
+`pudim api export` read and write other tools' collections:
+
+| Format | Read | Written |
+|---|---|---|
+| curl | a command, pasted or piped in | a shell script, one command per request |
+| Postman | collections v2.0 and v2.1, environments | a v2.1 collection and one environment file each |
+| OpenAPI | OpenAPI 3 and Swagger 2, in JSON | OpenAPI 3.0 |
+| Insomnia | export format 4, in JSON | export format 4 |
+| Bruno | the collection's folder | a folder |
+| Pudim | one JSON file | one JSON file, with everything |
+
+```bash
+pudim api import shop.postman_collection.json
+pbpaste | pudim api import - --into shop        # a curl command from the clipboard
+pudim api export shop --format bruno -o ./shop-bruno
+```
+
+An import never replaces a collection or an environment that exists:
+`--as` gives another name and `--into` adds to one. What a format says
+that Pudim has no place for is listed after the import, not dropped in
+silence: scripts (none is ever run), OAuth and the other authentications
+Pudim does not have, examples of responses. From a Postman test script
+only the status it expects is read, and becomes a check; Bruno's
+assertions become checks.
+
+Credentials: variables of an imported environment whose names look like
+credentials (`token`, `password`, `api_key` and the like) are stored as
+secrets, on this machine only, and the import says which. A credential
+written straight into a request or into a collection's variables cannot
+be moved anywhere, so the import warns about it instead. An export names
+the secrets and never has their values.
+
+An OpenAPI description says what an API accepts, so reading one gives a
+request per operation with every parameter listed (the optional ones
+switched off), a body built from the schema, and the first success the
+description promises as the check. Writing one describes only what the
+saved requests show.
+
+Not read yet: YAML (OpenAPI and Insomnia 5 are often YAML; convert to
+JSON first), and references from an OpenAPI file to other files.
 
 ### Agents and the API client
 
-Ten of the MCP tools are the API client. Reading is in the `read` class:
-`api_list`, `api_request_get`, `api_routes`, `api_history` and `api_code`.
+Twelve of the MCP tools are the API client. Reading is in the `read` class:
+`api_list`, `api_request_get`, `api_routes`, `api_history`, `api_code`
+and `api_export`.
 Everything that changes a saved request or sends one is in a class of its
 own, `network`, which starts at `ask`: `api_request_save`,
-`api_environment_save`, `api_routes_import`, `api_send` and `api_run`.
+`api_environment_save`, `api_routes_import`, `api_import`, `api_send` and
+`api_run`.
 
 What an agent never gets is a secret's value:
 

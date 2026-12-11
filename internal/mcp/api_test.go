@@ -461,3 +461,72 @@ func show(w http.ResponseWriter, r *http.Request) { _ = r.URL.Query().Get("full"
 		t.Error("a run of nothing succeeded")
 	}
 }
+
+func TestAPIImportAndExportOverMCP(t *testing.T) {
+	srv := newAPIServer(t)
+	root := apiProject(t, srv)
+	os.WriteFile(filepath.Join(root, "other.json"), []byte(`{"info": {"name": "Other", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+	  "item": [{"name": "Ping", "request": {"method": "GET", "url": "{{base}}/ping"}}]}`), 0o644)
+	os.WriteFile(filepath.Join(root, "env.json"), []byte(`{"name": "Imported", "values": [{"key": "api_token", "value": "from-a-file-6644"}]}`), 0o644)
+	os.WriteFile(filepath.Join(root, ".env"), []byte("curl https://x.test/?k=hidden-value-1"), 0o600)
+	outside := filepath.Join(t.TempDir(), "out.json")
+	os.WriteFile(outside, []byte(`curl https://x.test/outside`), 0o644)
+
+	h := connect(t, root)
+	// Writing a collection out is reading; reading one in changes things.
+	var exported apiExportOutput
+	if res := h.call(t, "api_export", map[string]any{"collection": "shop", "format": "postman"}, &exported); res.IsError || len(exported.Files) != 3 {
+		t.Fatalf("export: %s %d files", resultText(res), len(exported.Files))
+	}
+	raw, _ := json.Marshal(exported)
+	if strings.Contains(string(raw), apiSecretValue) || !strings.Contains(exported.Files[0].Content, "{{token}}") {
+		t.Errorf("export: %s", raw)
+	}
+	if res := h.call(t, "api_import", map[string]any{"path": "other.json"}, nil); !res.IsError {
+		t.Fatal("an import went through with nobody asked")
+	}
+	allow(t, h, permissions.Network)
+	var report struct {
+		Collection   string
+		Requests     []string
+		Environments []string
+		Secrets      int
+	}
+	if res := h.call(t, "api_import", map[string]any{"path": "other.json"}, &report); res.IsError || report.Collection != "Other" || len(report.Requests) != 1 {
+		t.Fatalf("import: %s %+v", resultText(res), report)
+	}
+	if res := h.call(t, "api_import", map[string]any{"path": "other.json"}, nil); !res.IsError {
+		t.Error("a second import replaced the collection")
+	}
+	res := h.call(t, "api_import", map[string]any{"text": "curl -X POST https://x.test/items -H 'Authorization: Bearer typed-in-0001'", "collection": "shop"}, &report)
+	if res.IsError || report.Requests[0] != "shop/POST items" {
+		t.Errorf("curl: %s %+v", resultText(res), report)
+	}
+	// An environment's credentials become secrets, and are not echoed.
+	res = h.call(t, "api_import", map[string]any{"path": "env.json"}, &report)
+	raw, _ = json.Marshal(res)
+	if res.IsError || report.Secrets != 1 || strings.Contains(string(raw), "6644") {
+		t.Errorf("environment: %s", raw)
+	}
+	var list apiListOutput
+	h.call(t, "api_list", nil, &list)
+	raw, _ = json.Marshal(list)
+	if strings.Contains(string(raw), "6644") {
+		t.Errorf("the imported secret shows in the list: %s", raw)
+	}
+	for name, args := range map[string]map[string]any{
+		"a hidden file":    {"path": ".env"},
+		"a file outside":   {"path": outside},
+		"the secrets":      {"path": ".pudim/local/api-secrets.json"},
+		"neither":          {},
+		"both":             {"path": "other.json", "text": "curl https://x.test"},
+		"not a collection": {"text": "hello"},
+	} {
+		if res := h.call(t, "api_import", args, nil); !res.IsError {
+			t.Errorf("%s was imported", name)
+		}
+	}
+	if e := h.lastEntry(t); strings.Contains(entryText(e), "typed-in") || strings.Contains(entryText(e), "hidden-value") {
+		t.Errorf("audit entry %s", entryText(e))
+	}
+}

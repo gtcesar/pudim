@@ -211,6 +211,20 @@ func (s *Store) SaveFolder(id string, f Folder) error {
 	return writeJSON(filepath.Join(dir, folderFile), f)
 }
 
+// Folder reads a folder's own settings; a folder that has none gets the
+// zero value.
+func (s *Store) Folder(id string) (Folder, error) {
+	var f Folder
+	dir, err := s.dir(id)
+	if err != nil {
+		return f, err
+	}
+	if err := readJSON(filepath.Join(dir, folderFile), &f); err != nil && !errors.Is(err, ErrNotFound) {
+		return f, err
+	}
+	return f, nil
+}
+
 func (s *Store) requireCollection(id string) error {
 	name, _, _ := strings.Cut(id, "/")
 	if _, err := os.Stat(filepath.Join(s.collections(), name, collectionFile)); err != nil {

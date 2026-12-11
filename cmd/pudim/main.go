@@ -80,6 +80,10 @@ Usage:
   {cmd} api handler <id>       where the Go function that answers a request is (file:line)
   {cmd} api code <id> [--lang go|gotest|curl] [-e env] [-o file]
                                  the request as code; gotest also takes a folder or a collection
+  {cmd} api import <file|folder|-> [--format f] [--as name | --into collection] [--json]
+                                 read a Postman, OpenAPI, Insomnia, Bruno or Pudim collection, or a curl command
+  {cmd} api export <collection> [--format pudim|postman|openapi|insomnia|bruno|curl] [-o path]
+                                 write a collection in that format; secrets go by name, never by value
   {cmd} api delete <id> [--yes]  a request; --yes for a folder or collection
   {cmd} api env list           environments; secrets by name only (JSON)
   {cmd} api env new <name> [--protected]

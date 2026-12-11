@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gtcesar/pudim/internal/apiclient"
+	"github.com/gtcesar/pudim/internal/apiexchange"
 	"github.com/gtcesar/pudim/internal/goroutes"
 	"github.com/gtcesar/pudim/internal/workspace"
 )
@@ -79,6 +80,12 @@ func runAPI(ctx context.Context, args []string) (code int, ok bool) {
 
 	case len(args) >= 2 && args[0] == "code":
 		return apiCode(store, args[1:])
+
+	case len(args) >= 2 && args[0] == "import":
+		return apiImport(store, args[1:])
+
+	case len(args) >= 2 && args[0] == "export":
+		return apiExport(store, args[1:])
 
 	case len(args) == 2 && args[0] == "handler":
 		// Where the Go function that answers a request is.
@@ -541,5 +548,105 @@ func apiCode(store *apiclient.Store, args []string) (int, bool) {
 		return 0, true
 	}
 	fmt.Print(code)
+	return 0, true
+}
+
+// apiImport reads a collection another tool wrote. "-" reads standard
+// input, which is how a curl command copied from somewhere gets in.
+func apiImport(store *apiclient.Store, args []string) (int, bool) {
+	source, format, opt, asJSON := args[0], "", apiexchange.Options{}, false
+	for i := 1; i < len(args); i++ {
+		if args[i] == "--json" {
+			asJSON = true
+			continue
+		}
+		if i+1 >= len(args) {
+			return 0, false
+		}
+		switch args[i] {
+		case "--format":
+			format = args[i+1]
+		case "--as":
+			opt.Collection = args[i+1]
+		case "--into":
+			opt.Collection, opt.Merge = args[i+1], true
+		default:
+			return 0, false
+		}
+		i++
+	}
+	var (
+		bundle *apiexchange.Bundle
+		err    error
+	)
+	if source == "-" {
+		var data []byte
+		if data, err = io.ReadAll(io.LimitReader(os.Stdin, 32<<20)); err == nil {
+			bundle, err = apiexchange.Parse(data, format)
+		}
+	} else {
+		bundle, err = apiexchange.Read(source, format)
+	}
+	if err != nil {
+		return fail(err), true
+	}
+	report, err := apiexchange.Import(store, bundle, opt)
+	if err != nil {
+		return fail(err), true
+	}
+	if asJSON {
+		return printJSON(report), true
+	}
+	if report.Collection != "" {
+		fmt.Printf("%d request(s) in the collection %s\n", len(report.Requests), report.Collection)
+	}
+	for _, env := range report.Environments {
+		fmt.Printf("environment %s\n", env)
+	}
+	if report.Secrets > 0 {
+		fmt.Printf("%d secret value(s) stored on this machine only\n", report.Secrets)
+	}
+	for _, note := range report.Notes {
+		fmt.Fprintln(os.Stderr, "note:", note)
+	}
+	return 0, true
+}
+
+// apiExport writes a collection in another tool's format: to standard
+// output when it is one file and no path was given.
+func apiExport(store *apiclient.Store, args []string) (int, bool) {
+	collection, format, out := args[0], apiexchange.Pudim, ""
+	for i := 1; i < len(args); i++ {
+		if i+1 >= len(args) {
+			return 0, false
+		}
+		switch args[i] {
+		case "--format":
+			format = args[i+1]
+		case "-o":
+			out = args[i+1]
+		default:
+			return 0, false
+		}
+		i++
+	}
+	files, notes, err := apiexchange.Export(store, collection, format)
+	if err != nil {
+		return fail(err), true
+	}
+	switch {
+	case out != "":
+		if err := apiexchange.Save(files, out); err != nil {
+			return fail(err), true
+		}
+		fmt.Fprintf(os.Stderr, "%d file(s) written to %s\n", len(files), out)
+	case len(files) == 1:
+		os.Stdout.Write(files[0].Data)
+	default:
+		return fail(fmt.Errorf("the %s format is %d files: give a folder with -o", format, len(files))), true
+	}
+	for _, note := range notes {
+		fmt.Fprintln(os.Stderr, "note:", note)
+	}
 	return 0, true
 }
