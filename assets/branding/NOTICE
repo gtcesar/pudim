@@ -1,0 +1,21 @@
+Who the pictures in assets/ belong to.
+
+tibras-*.png
+    The TIBRAS logotype and its pennant symbol, from the TIBRAS brand
+    manual. They belong to TIBRAS, are not covered by the MIT licence of
+    the code, and are used here unaltered in shape and colour, as the
+    manual requires.
+
+pudim-mascot.svg and the pictures made from it (the splash, the brand
+board, their PNG exports)
+    An original drawing made for Pudim, in the spirit of the Go gopher.
+    The Go gopher was designed by Renee French and is licensed under the
+    Creative Commons Attribution 4.0 licence
+    (https://creativecommons.org/licenses/by/4.0/); the mascot is offered
+    under the same licence, with that credit.
+
+pudim-app-icon*, pudim-wordmark*, pudim.icns, pudim.ico, icons/hicolor
+    Drawn for Pudim and distributed with the project under its MIT
+    licence. The name Pudim and these marks identify the project; using
+    them for something else would mislead people, whatever the licence
+    allows.

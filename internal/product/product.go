@@ -27,9 +27,11 @@ const (
 	// AppUserModelID on Windows.
 	AppID = "br.com.tibras.pudim"
 
-	Publisher   = "TIBRAS"
-	Website     = "https://github.com/gtcesar/pudim"
-	License     = "MIT"
+	Publisher = "TIBRAS"
+	Website   = "https://github.com/gtcesar/pudim"
+	License   = "MIT"
+	// Tagline is the short line under the name; Slogan the longer one.
+	Tagline     = "Native Go IDE"
 	Slogan      = "Built in Go. Built for Go."
 	Description = "A lightweight, native, open-source IDE built exclusively for Go developers."
 

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1160" viewBox="0 0 1600 1160">
+  <!-- Pudim's brand board. It refers to files in icons/ and branding/,
+       so render it from this folder after the other exports (see export.sh). -->
+  <rect width="1600" height="1160" fill="#0B1426"/>
+  <g font-family="'SF Pro Rounded', 'Nunito', 'Exo 2', 'Helvetica Neue', sans-serif">
+  <text x="56" y="76" font-size="30" font-weight="700" fill="#F5F7FA">Pudim · brand board</text>
+  <text x="56" y="106" font-size="15" fill="#8FA3C8">Native Go IDE — a TIBRAS open source project</text>
+  <rect x="1050" y="52" width="111" height="36" rx="18" fill="#1B2A4A"/><text x="1105" y="76" font-size="15" font-weight="600" fill="#19C2EC" text-anchor="middle">Friendly</text>
+  <rect x="1174.8" y="52" width="159" height="36" rx="18" fill="#1B2A4A"/><text x="1254" y="76" font-size="15" font-weight="600" fill="#19C2EC" text-anchor="middle">Fast &amp; Native</text>
+  <rect x="1347.6" y="52" width="130" height="36" rx="18" fill="#1B2A4A"/><text x="1413" y="76" font-size="15" font-weight="600" fill="#19C2EC" text-anchor="middle">Go-Focused</text>
+  <text x="56" y="160" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">SPLASH SCREEN</text>
+  <rect x="54" y="174" width="724" height="409" rx="14" fill="#1B2A4A"/>
+  <image x="56" y="176" width="720" height="405" xlink:href="branding/pudim-splash.png"/>
+  <text x="830" y="160" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">APPLICATION ICON</text>
+  <rect x="830" y="176" width="350" height="405" rx="14" fill="#121E36"/>
+  <image x="875" y="196" width="260" height="260" xlink:href="icons/pudim-app-icon.svg"/>
+  <image x="868" y="460" width="96" height="96" xlink:href="icons/pudim-app-icon.svg"/>
+  <image x="978" y="492" width="64" height="64" xlink:href="icons/pudim-app-icon.svg"/>
+  <image x="1056" y="508" width="48" height="48" xlink:href="icons/pudim-app-icon.svg"/>
+  <image x="1118" y="524" width="32" height="32" xlink:href="icons/pudim-app-icon.svg"/>
+  <image x="1164" y="540" width="16" height="16" xlink:href="icons/pudim-app-icon.svg"/>
+  <text x="1232" y="160" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">SECONDARY ICON</text>
+  <rect x="1232" y="176" width="150" height="150" rx="14" fill="#121E36"/><image x="1267" y="211" width="80" height="80" xlink:href="icons/pudim-app-icon-outline-light.png"/>
+  <rect x="1394" y="176" width="150" height="150" rx="14" fill="#F5F7FA"/><image x="1429" y="211" width="80" height="80" xlink:href="icons/pudim-app-icon-outline.png"/>
+  <rect x="1232" y="338" width="312" height="52" rx="10" fill="#121E36"/><image x="1250" y="353" width="22" height="22" xlink:href="icons/pudim-app-icon-outline-light.png"/><text x="1284" y="370" font-size="14" fill="#F5F7FA">Menus · title bar · 16–24 px</text>
+  <text x="1232" y="430" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">MASCOT</text>
+  <rect x="1232" y="444" width="312" height="340" rx="14" fill="#121E36"/><image x="1268" y="456" width="240" height="264" xlink:href="branding/pudim-mascot.svg"/>
+  <text x="1388" y="760" font-size="13" fill="#8FA3C8" text-anchor="middle">A gopher in a hoodie, mid-spoonful</text>
+  <text x="56" y="632" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">WORDMARK</text>
+  <rect x="56" y="646" width="355" height="190" rx="14" fill="#121E36"/><image x="96" y="672" width="275" height="100" xlink:href="branding/pudim-wordmark-light.png"/><text x="233" y="812" font-size="15" font-weight="600" fill="#19C2EC" text-anchor="middle" letter-spacing="0.6">Native Go IDE</text>
+  <rect x="423" y="646" width="355" height="190" rx="14" fill="#F5F7FA"/><image x="463" y="672" width="275" height="100" xlink:href="branding/pudim-wordmark.png"/><text x="600" y="812" font-size="15" font-weight="600" fill="#0086B3" text-anchor="middle" letter-spacing="0.6">Native Go IDE</text>
+  <text x="830" y="632" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">LAUNCHER / DOCK</text>
+  <rect x="830" y="646" width="350" height="138" rx="14" fill="#121E36"/>
+  <rect x="852" y="676" width="306" height="80" rx="22" fill="#F5F7FA" fill-opacity="0.14" stroke="#F5F7FA" stroke-opacity="0.2"/>
+  <rect x="868" y="688" width="50" height="50" rx="12" fill="#3B4B6E"/>
+  <rect x="925" y="688" width="50" height="50" rx="12" fill="#4A5F8A"/>
+  <image x="974" y="676" width="66" height="66" xlink:href="icons/pudim-app-icon.svg"/><circle cx="1007" cy="749" r="2.5" fill="#F5F7FA"/>
+  <rect x="1039" y="688" width="50" height="50" rx="12" fill="#3B4B6E"/>
+  <rect x="1096" y="688" width="50" height="50" rx="12" fill="#4A5F8A"/>
+  <text x="830" y="826" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">TITLE BAR</text>
+  <rect x="830" y="840" width="714" height="62" rx="12" fill="#22262E"/>
+  <circle cx="856" cy="871" r="6" fill="#FF5F57"/><circle cx="876" cy="871" r="6" fill="#FEBC2E"/><circle cx="896" cy="871" r="6" fill="#28C840"/>
+  <image x="924" y="858" width="26" height="26" xlink:href="icons/pudim-app-icon.svg"/>
+  <text x="960" y="877" font-size="16" font-weight="700" fill="#F5F7FA">Pudim</text>
+  <rect x="1024" y="855" width="104" height="32" rx="8" fill="#2E333D"/><text x="1076" y="876" font-size="13" fill="#C9D1E0" text-anchor="middle">my-project</text>
+  <rect x="1148" y="855" width="260" height="32" rx="8" fill="#191C22"/><text x="1164" y="876" font-size="13" fill="#7C8799">Go to file or symbol…</text>
+  <rect x="1428" y="855" width="96" height="32" rx="8" fill="#2E333D"/><path d="M 1446 864 l 11 7 l -11 7 Z" fill="#3FCF6B"/><text x="1466" y="876" font-size="13" fill="#F5F7FA">Run</text>
+  <text x="56" y="886" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">PALETTE</text>
+  <rect x="56" y="900" width="82" height="82" rx="14" fill="#00ADD8"/><text x="56" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Go Blue</text><text x="56" y="1024" font-size="12" fill="#8FA3C8">#00ADD8</text>
+  <rect x="148" y="900" width="82" height="82" rx="14" fill="#0B1426" stroke="#2A3D66"/><text x="148" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Night</text><text x="148" y="1024" font-size="12" fill="#8FA3C8">#0B1426</text>
+  <rect x="240" y="900" width="82" height="82" rx="14" fill="#121E36" stroke="#2A3D66"/><text x="240" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Surface</text><text x="240" y="1024" font-size="12" fill="#8FA3C8">#121E36</text>
+  <rect x="332" y="900" width="82" height="82" rx="14" fill="#1B2A4A" stroke="#2A3D66"/><text x="332" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Panel</text><text x="332" y="1024" font-size="12" fill="#8FA3C8">#1B2A4A</text>
+  <rect x="424" y="900" width="82" height="82" rx="14" fill="#D9801F"/><text x="424" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Caramel</text><text x="424" y="1024" font-size="12" fill="#8FA3C8">#D9801F</text>
+  <rect x="516" y="900" width="82" height="82" rx="14" fill="#F6CE6A"/><text x="516" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Custard</text><text x="516" y="1024" font-size="12" fill="#8FA3C8">#F6CE6A</text>
+  <rect x="608" y="900" width="82" height="82" rx="14" fill="#FFF4D6"/><text x="608" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Cream</text><text x="608" y="1024" font-size="12" fill="#8FA3C8">#FFF4D6</text>
+  <rect x="700" y="900" width="82" height="82" rx="14" fill="#F5F7FA"/><text x="700" y="1006" font-size="13" font-weight="600" fill="#F5F7FA">Off-white</text><text x="700" y="1024" font-size="12" fill="#8FA3C8">#F5F7FA</text>
+  <text x="830" y="950" font-size="13" font-weight="600" fill="#8FA3C8" letter-spacing="1.2">RULES OF THUMB</text>
+  <circle cx="836" cy="975" r="3" fill="#D9801F"/><text x="850" y="980" font-size="14" fill="#C9D1E0">The pudding is the mark; the mascot is for moments (splash, docs, errors).</text>
+  <circle cx="836" cy="1001" r="3" fill="#D9801F"/><text x="850" y="1006" font-size="14" fill="#C9D1E0">Go blue carries the brand, caramel is the accent — one warm touch per screen.</text>
+  <circle cx="836" cy="1027" r="3" fill="#D9801F"/><text x="850" y="1032" font-size="14" fill="#C9D1E0">TIBRAS signs small, bottom right, never next to the name.</text>
+  <circle cx="836" cy="1053" r="3" fill="#D9801F"/><text x="850" y="1058" font-size="14" fill="#C9D1E0">The name is drawn, not typeset: use the wordmark file, do not retype it.</text>
+  <text x="56" y="1116" font-size="12" fill="#5E6F92">Pudim is a TIBRAS open source project · MIT · Mascot in the spirit of the Go gopher by Renee French (CC BY 4.0)</text>
+  </g>
+  <image x="1444" y="1096" width="100" height="23" opacity="0.8" xlink:href="branding/tibras-negative.png"/>
+</svg>

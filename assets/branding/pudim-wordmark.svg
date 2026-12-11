@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="320" viewBox="0 0 440 160">
+  <!-- "Pudim" drawn as strokes, so it needs no font. The dot of the i is a
+       drop of caramel; the line under the name is Go blue. Letters take
+       currentColor: off-white on dark, Night on light. -->
+  <g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 24 16 V 104 M 24 16 H 50 a 25 25 0 0 1 0 50 H 24"/>
+    <path d="M 108 44 V 79 a 25 25 0 0 0 50 0 V 44 M 158 44 V 104"/>
+    <path d="M 252 16 V 104 M 252 74 a 30 30 0 1 0 -60 0 a 30 30 0 1 0 60 0"/>
+    <path d="M 286 46 V 104"/>
+    <path d="M 320 44 V 104 M 320 66 a 22 22 0 0 1 44 0 V 104 M 364 66 a 22 22 0 0 1 44 0 V 104"/>
+  </g>
+  <path d="M 286 4 C 292 12 297 17 297 22 a 11 11 0 0 1 -22 0 C 275 17 280 12 286 4 Z" fill="#D9801F"/>
+  <path d="M 24 136 Q 216 156 408 132" fill="none" stroke="#00ADD8" stroke-width="7" stroke-linecap="round"/>
+</svg>

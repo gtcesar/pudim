@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="900" viewBox="0 0 800 450">
+  <!-- The opening picture, 800x450 drawn at twice that for dense screens.
+       The application fills in the words in braces and inlines the two
+       images; as a file it renders on its own with the braces showing.
+       The wordmark is a copy of pudim-wordmark.svg in off-white. -->
+  <defs>
+    <radialGradient id="glow" cx="0.76" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#19C2EC" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#19C2EC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0B1426"/>
+      <stop offset="1" stop-color="#0B1426" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="#0B1426"/>
+  <!-- a hint of an editor behind the mascot -->
+  <g>
+    <rect x="404" y="58" width="440" height="330" rx="14" fill="#121E36" stroke="#1B2A4A" stroke-width="1.5"/>
+    <rect x="404" y="58" width="44" height="330" fill="#0F1A30"/>
+    <g fill="#2A3D66">
+      <rect x="418" y="76" width="16" height="16" rx="4"/>
+      <rect x="418" y="106" width="16" height="16" rx="4"/>
+      <rect x="418" y="136" width="16" height="16" rx="4"/>
+      <rect x="418" y="166" width="16" height="16" rx="4"/>
+    </g>
+    <rect x="448" y="58" width="396" height="30" fill="#16233F"/>
+    <rect x="460" y="66" width="74" height="22" rx="5" fill="#121E36"/>
+    <rect x="470" y="75" width="42" height="5" rx="2.5" fill="#19C2EC" fill-opacity="0.7"/>
+    <rect x="548" y="75" width="50" height="5" rx="2.5" fill="#2A3D66"/>
+    <g fill-opacity="0.55">
+      <rect x="468" y="108" width="54" height="6" rx="3" fill="#19C2EC"/>
+      <rect x="530" y="108" width="38" height="6" rx="3" fill="#F6CE6A"/>
+      <rect x="468" y="128" width="30" height="6" rx="3" fill="#D9801F"/>
+      <rect x="506" y="128" width="96" height="6" rx="3" fill="#8FA3C8"/>
+      <rect x="486" y="148" width="70" height="6" rx="3" fill="#8FA3C8"/>
+      <rect x="564" y="148" width="44" height="6" rx="3" fill="#19C2EC"/>
+      <rect x="486" y="168" width="110" height="6" rx="3" fill="#F6CE6A"/>
+      <rect x="486" y="188" width="52" height="6" rx="3" fill="#D9801F"/>
+      <rect x="468" y="208" width="18" height="6" rx="3" fill="#8FA3C8"/>
+      <rect x="468" y="238" width="62" height="6" rx="3" fill="#19C2EC"/>
+      <rect x="538" y="238" width="80" height="6" rx="3" fill="#8FA3C8"/>
+      <rect x="486" y="258" width="90" height="6" rx="3" fill="#8FA3C8"/>
+    </g>
+    <!-- the terminal strip -->
+    <rect x="448" y="300" width="396" height="88" fill="#0F1A30"/>
+    <path d="M 464 318 l 7 6 l -7 6 M 478 331 h 10" fill="none" stroke="#19C2EC" stroke-opacity="0.8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="498" y="321" width="84" height="6" rx="3" fill="#8FA3C8" fill-opacity="0.45"/>
+    <rect x="464" y="344" width="120" height="6" rx="3" fill="#8FA3C8" fill-opacity="0.3"/>
+  </g>
+  <rect x="380" y="40" width="200" height="370" fill="url(#fade)"/>
+  <rect width="800" height="450" fill="url(#glow)"/>
+  <image x="500" y="92" width="264" height="290.4" xlink:href="pudim-mascot.svg"/>
+
+  <!-- the name -->
+  <g transform="translate(58 104) scale(0.78)">
+    <g fill="none" stroke="#F5F7FA" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 24 16 V 104 M 24 16 H 50 a 25 25 0 0 1 0 50 H 24"/>
+      <path d="M 108 44 V 79 a 25 25 0 0 0 50 0 V 44 M 158 44 V 104"/>
+      <path d="M 252 16 V 104 M 252 74 a 30 30 0 1 0 -60 0 a 30 30 0 1 0 60 0"/>
+      <path d="M 286 46 V 104"/>
+      <path d="M 320 44 V 104 M 320 66 a 22 22 0 0 1 44 0 V 104 M 364 66 a 22 22 0 0 1 44 0 V 104"/>
+    </g>
+    <path d="M 286 4 C 292 12 297 17 297 22 a 11 11 0 0 1 -22 0 C 275 17 280 12 286 4 Z" fill="#D9801F"/>
+    <path d="M 24 136 Q 216 156 408 132" fill="none" stroke="#00ADD8" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <g font-family="'SF Pro Rounded', 'Nunito', 'Exo 2', 'Helvetica Neue', sans-serif">
+    <text x="76" y="254" font-size="19" font-weight="600" fill="#19C2EC" letter-spacing="0.6">{tagline}</text>
+    <text x="76" y="318" font-size="12" fill="#F5F7FA" fill-opacity="0.75">Initializing workspace…</text>
+    <text x="76" y="352" font-size="11" fill="#F5F7FA" fill-opacity="0.5">Workspace: {workspace}</text>
+    <text x="76" y="52" font-size="11" fill="#F5F7FA" fill-opacity="0.45">v{version}</text>
+    <text x="76" y="414" font-size="10.5" fill="#F5F7FA" fill-opacity="0.45">Open source · {license} License</text>
+    <text x="690" y="414" font-size="10.5" fill="#F5F7FA" fill-opacity="0.45" text-anchor="end">by</text>
+  </g>
+  <image x="696" y="401" width="72" height="16.5" opacity="0.8" xlink:href="tibras-negative.png"/>
+</svg>

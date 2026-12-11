@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#19C2EC"/>
+      <stop offset="1" stop-color="#0090BF"/>
+    </linearGradient>
+    <linearGradient id="custard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE9A8"/>
+      <stop offset="1" stop-color="#F6CE6A"/>
+    </linearGradient>
+    <linearGradient id="caramel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D9801F"/>
+      <stop offset="1" stop-color="#B25A0E"/>
+    </linearGradient>
+  </defs>
+  <!-- The tile: the proportions macOS, Windows and Linux launchers expect,
+       with the art inside the central 80%. -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <!-- plate and its shadow -->
+  <ellipse cx="512" cy="736" rx="318" ry="52" fill="#00668A" fill-opacity="0.35"/>
+  <ellipse cx="512" cy="716" rx="318" ry="52" fill="#FFF8E4"/>
+  <ellipse cx="512" cy="710" rx="268" ry="34" fill="#B25A0E"/>
+  <!-- the pudding: one rounded trapezoid -->
+  <path d="M 372 372 H 652 L 742 690 H 282 Z" fill="url(#custard)" stroke="url(#custard)" stroke-width="56" stroke-linejoin="round"/>
+  <!-- caramel: the top and three drips -->
+  <path d="M 344 372 Q 344 344 372 344 H 652 Q 680 344 680 372 L 700 440
+           C 706 470 668 474 662 446 C 656 424 624 424 618 448
+           L 614 506 C 610 540 566 540 562 506 L 558 452
+           C 552 426 516 426 510 452 L 508 472
+           C 504 500 466 500 462 472 L 460 450
+           C 454 426 420 426 414 450 L 410 484
+           C 406 512 366 510 366 482 L 362 448
+           C 358 430 336 432 330 446 Q 322 430 324 440 Z"
+        fill="url(#caramel)"/>
+  <!-- one soft highlight on the caramel -->
+  <path d="M 392 378 H 520" fill="none" stroke="#FFD08A" stroke-opacity="0.75" stroke-width="16" stroke-linecap="round"/>
+</svg>

@@ -6,6 +6,7 @@
 cmd/pudim          one binary: `open`, `run`, `build`, `modules`, `project inspect`, `mcp serve`
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
+assets             artwork: icon, wordmark, mascot, splash; embedded where the IDE uses it
 internal/product   the product's names and identifiers, and the move from the earlier name
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runconfig named run configurations; env values kept local
@@ -341,11 +342,12 @@ Breakpoints are stored by `internal/debug` (`LoadBreakpoints`,
 
 ## Brand, splash and terminal
 
-`internal/ui/brand` holds the TIBRAS logotype and pennant and the Go
-gopher, embedded in the binary; `NOTICE` there says whose they are. The
-splash is one SVG composed at start (`splash.go`) so its layout does not
-depend on widget allocation. It follows the brand manual: navy `#000A66`,
-gold `#FFCC00`, Exo 2 when installed.
+The `assets` package holds the artwork and embeds the drawings the IDE
+shows; `assets/branding/NOTICE` says whose they are and `assets/README.md`
+lists the files, the palette and what each system needs. The splash is one
+SVG, `assets/branding/pudim-splash.svg`, filled in at start (`splash.go`)
+so its layout does not depend on widget allocation. The header mark is the
+application icon (`brand.go`).
 
 The Terminal tab has two forms behind one small interface
 (`terminalTab`, `vterm.go`). The default is a real terminal: VTE's GTK 4

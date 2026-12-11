@@ -58,9 +58,9 @@ notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 button.pudim-compact { min-height: 22px; padding: 1px 12px; font-size: 0.92em; }
 .pudim-hint { opacity: 0.5; }
 
-.pudim-splash { background-color: #000A66; }
+.pudim-splash { background-color: #0B1426; }
 progressbar.pudim-splash-bar > trough { min-height: 3px; border: none; border-radius: 2px; background-color: alpha(white, 0.16); }
-progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 24px; border: none; border-radius: 2px; background-color: #FFCC00; background-image: none; }
+progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 24px; border: none; border-radius: 2px; background-color: #F2A23A; background-image: none; }
 
 .pudim-tools { padding: 10px; }
 .pudim-section { font-weight: 700; margin-top: 8px; }

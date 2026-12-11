@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="880" viewBox="0 0 400 440">
+  <!-- Pudim's mascot: a gopher in a hoodie, eating a pudding. An original
+       drawing in the spirit of the Go gopher designed by Renee French
+       (CC BY 4.0); see NOTICE. -->
+  <defs>
+    <clipPath id="body">
+      <path d="M 200 44 C 296 44 328 120 328 214 C 328 330 318 404 200 404 C 82 404 72 330 72 214 C 72 120 104 44 200 44 Z"/>
+    </clipPath>
+  </defs>
+  <ellipse cx="200" cy="412" rx="124" ry="12" fill="#000000" fill-opacity="0.22"/>
+  <!-- feet -->
+  <ellipse cx="150" cy="402" rx="34" ry="14" fill="#F0D2A4"/>
+  <ellipse cx="250" cy="402" rx="34" ry="14" fill="#F0D2A4"/>
+  <!-- ears -->
+  <circle cx="112" cy="96" r="27" fill="#6AD7E5"/>
+  <circle cx="112" cy="96" r="13" fill="#3FA9C2"/>
+  <circle cx="288" cy="96" r="27" fill="#6AD7E5"/>
+  <circle cx="288" cy="96" r="13" fill="#3FA9C2"/>
+  <!-- body, then the hoodie cut to its shape -->
+  <path d="M 200 44 C 296 44 328 120 328 214 C 328 330 318 404 200 404 C 82 404 72 330 72 214 C 72 120 104 44 200 44 Z" fill="#6AD7E5"/>
+  <g clip-path="url(#body)">
+    <path d="M 60 262 Q 200 214 340 262 V 420 H 60 Z" fill="#22355E"/>
+    <path d="M 60 262 Q 200 214 340 262 V 276 Q 200 230 60 276 Z" fill="#2E4577"/>
+    <path d="M 118 404 V 372 Q 200 350 282 372 V 404 Z" fill="#1A2A4D"/>
+  </g>
+  <!-- drawstrings -->
+  <path d="M 186 246 V 282 M 214 246 V 282" fill="none" stroke="#FFF4D6" stroke-width="5" stroke-linecap="round"/>
+  <!-- </> on the chest -->
+  <g fill="none" stroke="#19C2EC" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 228 340 l -12 11 l 12 11 M 238 366 l 10 -30 M 258 340 l 12 11 l -12 11"/>
+  </g>
+  <!-- eyes, looking at the pudding -->
+  <circle cx="154" cy="150" r="39" fill="#FFFFFF"/>
+  <circle cx="246" cy="150" r="39" fill="#FFFFFF"/>
+  <circle cx="146" cy="162" r="16" fill="#0B1426"/>
+  <circle cx="236" cy="162" r="16" fill="#0B1426"/>
+  <circle cx="141" cy="156" r="5" fill="#FFFFFF"/>
+  <circle cx="231" cy="156" r="5" fill="#FFFFFF"/>
+  <!-- round glasses -->
+  <g fill="none" stroke="#22355E" stroke-width="7">
+    <circle cx="154" cy="150" r="43"/>
+    <circle cx="246" cy="150" r="43"/>
+    <path d="M 197 146 h 6" stroke-linecap="round"/>
+  </g>
+  <!-- snout, nose, teeth -->
+  <ellipse cx="200" cy="206" rx="32" ry="21" fill="#F0D2A4"/>
+  <ellipse cx="200" cy="194" rx="13" ry="9" fill="#3A2A22"/>
+  <path d="M 190 216 h 20 v 13 a 4 4 0 0 1 -4 4 h -12 a 4 4 0 0 1 -4 -4 Z" fill="#FFFFFF"/>
+  <path d="M 200 217 v 15" stroke="#D8D2C4" stroke-width="2"/>
+  <!-- the plate, held in one paw -->
+  <ellipse cx="128" cy="338" rx="74" ry="13" fill="#FFF8E4"/>
+  <ellipse cx="128" cy="336" rx="56" ry="8" fill="#B25A0E"/>
+  <path d="M 100 280 H 156 L 172 332 H 84 Z" fill="#F9D777" stroke="#F9D777" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M 94 280 Q 94 274 100 274 H 156 Q 162 274 162 280 L 166 294 C 167 302 158 302 157 295 C 155 289 147 289 146 296 L 145 308 C 144 316 134 316 133 308 L 132 297 C 130 290 122 290 121 297 L 120 302 C 119 309 110 309 109 302 L 108 296 C 106 290 98 290 96 296 L 92 306 Q 88 300 90 294 Z" fill="#C96A14"/>
+  <path d="M 106 282 H 132" stroke="#FFD08A" stroke-opacity="0.8" stroke-width="4" stroke-linecap="round"/>
+  <!-- a spoonful taken out of the corner -->
+  <path d="M 146 268 Q 176 270 176 304 Q 150 298 146 268 Z" fill="#22355E"/>
+  <circle cx="150" cy="350" r="19" fill="#6AD7E5"/>
+  <circle cx="150" cy="350" r="19" fill="none" stroke="#3FA9C2" stroke-width="3"/>
+  <!-- the other paw, with the spoon on its way up -->
+  <path d="M 292 300 L 246 244" stroke="#DADFE8" stroke-width="7" stroke-linecap="round"/>
+  <ellipse cx="240" cy="237" rx="15" ry="10" transform="rotate(50 240 237)" fill="#DADFE8"/>
+  <ellipse cx="240" cy="235" rx="10" ry="6" transform="rotate(50 240 235)" fill="#F9D777"/>
+  <circle cx="294" cy="302" r="19" fill="#6AD7E5"/>
+  <circle cx="294" cy="302" r="19" fill="none" stroke="#3FA9C2" stroke-width="3"/>
+</svg>

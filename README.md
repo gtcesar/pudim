@@ -153,6 +153,14 @@ The status line shows the Git branch, the cursor's line and column, the Go
 version in use and the machine (OS, architecture, CPUs). A splash is shown
 while the first window is built; `PUDIM_NO_SPLASH=1` turns it off.
 
+## Artwork
+
+The icon, the wordmark, the mascot, the splash and the palette are in
+[assets/](assets/README.md), with the icon ready for macOS (`.icns`),
+Windows (`.ico`) and Linux (an icon-theme tree and a `.desktop` file in
+`packaging/`). The brand board is
+[assets/branding/pudim-brand-board.png](assets/branding/pudim-brand-board.png).
+
 ## Editing aids
 
 - **Signature while typing a call:** after `(` or `,` a small box above
@@ -255,5 +263,6 @@ flow are complete and stable. `pudim version` prints it.
 ## License
 
 [MIT](LICENSE) for the code. The TIBRAS logotype and pennant belong to
-TIBRAS, and the Go gopher was designed by Renee French (CC BY 4.0); see
-[internal/ui/brand/NOTICE](internal/ui/brand/NOTICE).
+TIBRAS, and the mascot is drawn in the spirit of the Go gopher designed
+by Renee French (CC BY 4.0); see
+[assets/branding/NOTICE](assets/branding/NOTICE).
