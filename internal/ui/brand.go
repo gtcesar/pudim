@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
-// GoForge is a TIBRAS open source project and carries its identity: the
+// Pudim is a TIBRAS open source project and carries its identity: the
 // pennant as the IDE's mark, navy and gold as its colours. The images come
 // from the TIBRAS brand manual and remain TIBRAS's; they are not covered
 // by the licence of the code.

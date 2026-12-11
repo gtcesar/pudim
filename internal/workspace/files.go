@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // Entry is one item of a directory listing.
@@ -18,7 +20,7 @@ type Entry struct {
 }
 
 // hidden names are never useful in a project tree.
-var hidden = map[string]bool{".git": true, ".DS_Store": true, ".goforge": true}
+var hidden = map[string]bool{".git": true, ".DS_Store": true, product.ProjectDir: true, product.LegacyProjectDir: true}
 
 // ReadDir lists dir for a project tree: directories first, then files, each
 // group sorted case-insensitively. A symlink to a directory counts as a
@@ -93,7 +95,7 @@ func WriteFile(path string, data []byte) error {
 		mode = info.Mode().Perm()
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".goforge-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"."+product.Command+"-*")
 	if err != nil {
 		return err
 	}
@@ -163,11 +165,11 @@ func exists(path string) bool {
 }
 
 // LocalDir returns the project's directory for state that belongs to this
-// machine only, .goforge/local, creating it if needed. The directory
+// machine only, .pudim/local, creating it if needed. The directory
 // carries a .gitignore of its own, so what is kept there stays out of
 // version control whatever the project's ignore rules say.
 func LocalDir(root string) (string, error) {
-	dir := filepath.Join(root, ".goforge", "local")
+	dir := product.ProjectPath(root, "local")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

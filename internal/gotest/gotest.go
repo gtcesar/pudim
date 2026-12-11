@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"goforge/internal/process"
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 // Status is how a test or a package ended.

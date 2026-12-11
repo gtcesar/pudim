@@ -9,8 +9,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/lsp"
-	"goforge/internal/textedit"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/textedit"
 )
 
 // This file is the bridge between gopls's view of a document (lines and
@@ -47,8 +47,8 @@ func (d *document) iterAt(pos lsp.Position) (*gtk.TextIter, bool) {
 }
 
 const (
-	tagError   = "goforge-diag-error"
-	tagWarning = "goforge-diag-warning"
+	tagError   = "pudim-diag-error"
+	tagWarning = "pudim-diag-warning"
 )
 
 func (d *document) createDiagnosticTags() {

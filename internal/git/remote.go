@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // Errors of the operations that talk to a remote.
@@ -18,7 +18,7 @@ var (
 	ErrDetached   = errors.New("git: not on a branch (detached HEAD)")
 	// ErrDiverged means the branch and its upstream each have commits the
 	// other lacks. Pull only fast-forwards, so this needs a merge or a
-	// rebase, which GoForge leaves to the user.
+	// rebase, which Pudim leaves to the user.
 	ErrDiverged = errors.New("git: the branch and its remote have diverged; merge or rebase in a terminal")
 	// ErrRejected means the remote has commits this branch lacks.
 	ErrRejected = errors.New("git: the remote has changes you do not have; pull first")

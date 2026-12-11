@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // ErrNotRepo means the directory is not inside a Git working tree.

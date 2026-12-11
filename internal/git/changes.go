@@ -7,7 +7,8 @@ import (
 	"regexp"
 	"strconv"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // LineChange is a run of lines that differ from the last commit.
@@ -56,7 +57,7 @@ func Changes(ctx context.Context, dir, path, text string) ([]LineChange, error) 
 	}
 	// Git compares files, not strings: both sides go to a private
 	// temporary directory, never into the project.
-	tmp, err := os.MkdirTemp("", "goforge-changes-")
+	tmp, err := os.MkdirTemp("", product.Command+"-changes-")
 	if err != nil {
 		return nil, err
 	}

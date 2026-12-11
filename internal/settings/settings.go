@@ -1,4 +1,4 @@
-// Package settings stores the user's preferences for GoForge itself. They
+// Package settings stores the user's preferences for Pudim itself. They
 // are per user, not per project, and never hold secrets.
 package settings
 
@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // Settings are the preferences that survive between sessions.
@@ -19,11 +21,11 @@ const DefaultTheme = "Adwaita-dark"
 
 // Path is where the settings file lives.
 func Path() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := product.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "goforge", "settings.json"), nil
+	return filepath.Join(dir, "settings.json"), nil
 }
 
 // Load reads the settings at path. A missing or damaged file yields the

@@ -11,8 +11,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/lsp"
-	"goforge/internal/search"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/search"
 )
 
 // searchPanel is the sidebar page that searches the whole project. The
@@ -64,7 +64,7 @@ func newSearchPanel(w *window) *searchPanel {
 
 	s.list = gtk.NewListBox()
 	s.list.SetSelectionMode(gtk.SelectionSingle)
-	s.list.AddCSSClass("goforge-list")
+	s.list.AddCSSClass("pudim-list")
 	empty := gtk.NewLabel("Results appear here.\nClick one to open it at that line.")
 	empty.AddCSSClass("dim-label")
 	empty.SetXAlign(0)

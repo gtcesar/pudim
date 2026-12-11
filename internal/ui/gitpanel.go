@@ -13,7 +13,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/git"
+	"github.com/gtcesar/pudim/internal/git"
 )
 
 // diffPage is the position of the Diff tab in the bottom notebook.
@@ -78,7 +78,7 @@ func newGitPanel(w *window) *gitPanel {
 	// The remote: what Fetch learns is shown as counts on Pull and Push.
 	remoteBtn := func(label, tip string, run func()) *gtk.Button {
 		b := gtk.NewButtonWithLabel(label)
-		b.AddCSSClass("goforge-compact")
+		b.AddCSSClass("pudim-compact")
 		b.SetTooltipText(tip)
 		b.SetHExpand(true)
 		b.ConnectClicked(run)
@@ -106,7 +106,7 @@ func newGitPanel(w *window) *gitPanel {
 	// A text view has no placeholder of its own: a label over it, shown
 	// while the message is empty, says what the box is for.
 	hint := gtk.NewLabel("Commit message")
-	hint.AddCSSClass("goforge-hint")
+	hint.AddCSSClass("pudim-hint")
 	hint.SetHAlign(gtk.AlignStart)
 	hint.SetVAlign(gtk.AlignStart)
 	hint.SetMarginStart(7)
@@ -138,7 +138,7 @@ func newGitPanel(w *window) *gitPanel {
 	g.status.AddCSSClass("dim-label")
 
 	g.list = gtk.NewListBox()
-	g.list.AddCSSClass("goforge-list")
+	g.list.AddCSSClass("pudim-list")
 	g.list.SetSelectionMode(gtk.SelectionSingle)
 	g.list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(g.rows) && !g.rows[i].header {
@@ -146,7 +146,7 @@ func newGitPanel(w *window) *gitPanel {
 		}
 	})
 	g.history = gtk.NewListBox()
-	g.history.AddCSSClass("goforge-list")
+	g.history.AddCSSClass("pudim-list")
 	g.history.SetSelectionMode(gtk.SelectionSingle)
 	g.history.ConnectRowActivated(func(row *gtk.ListBoxRow) {
 		if i := row.Index(); i >= 0 && i < len(g.commits) {

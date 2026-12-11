@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 func tree(t *testing.T, files map[string]string) string {
@@ -83,15 +85,15 @@ func TestRegexpAndUnicode(t *testing.T) {
 
 func TestSkipsWhatMustNotBeRead(t *testing.T) {
 	root := tree(t, map[string]string{
-		"ok.go":                 "secret-token\n",
-		".env":                  "API_KEY=secret-token\n",
-		".env.local":            "secret-token\n",
-		".git/config":           "secret-token\n",
-		".goforge/local/x":      "secret-token\n",
-		"vendor/dep/dep.go":     "secret-token\n",
-		"node_modules/m/i.js":   "secret-token\n",
-		"bin/tool":              "\x00\x01secret-token\n",
-		"internal/.hidden/f.go": "secret-token\n",
+		"ok.go":                         "secret-token\n",
+		".env":                          "API_KEY=secret-token\n",
+		".env.local":                    "secret-token\n",
+		".git/config":                   "secret-token\n",
+		product.ProjectDir + "/local/x": "secret-token\n",
+		"vendor/dep/dep.go":             "secret-token\n",
+		"node_modules/m/i.js":           "secret-token\n",
+		"bin/tool":                      "\x00\x01secret-token\n",
+		"internal/.hidden/f.go":         "secret-token\n",
 	})
 	// A big file, and a symlink that leads out of the project.
 	os.WriteFile(filepath.Join(root, "huge.txt"), []byte(strings.Repeat("secret-token\n", maxFileSize/13+10)), 0o644)

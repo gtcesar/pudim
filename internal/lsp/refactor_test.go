@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 const refSrc = "package main\n\n// é: a non-ASCII rune before the call shifts byte columns.\nfunc helper() int { return 1 }\n\nfunc main() {\n\t_, é := helper(), helper()\n\t_ = é\n}\n"
@@ -85,7 +87,7 @@ func TestReferencesAndRename(t *testing.T) {
 	if info, _ := os.Stat(other); info.Mode().Perm() != 0o640 {
 		t.Errorf("mode after Write = %v, want 0640", info.Mode().Perm())
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".goforge-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, "."+product.Command+"-*")); len(left) != 0 {
 		t.Errorf("temporary files left behind: %v", left)
 	}
 

@@ -2,9 +2,10 @@ package debug
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 func TestBreakpointsRoundTripAndCleaning(t *testing.T) {
@@ -33,7 +34,7 @@ func TestBreakpointsRoundTripAndCleaning(t *testing.T) {
 	if err := SaveBreakpoints(root, map[string][]int{"a.go": nil}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".goforge", "local", "breakpoints.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(product.ProjectPath(root, "local", "breakpoints.json")); !os.IsNotExist(err) {
 		t.Errorf("with no breakpoints the file should be gone: %v", err)
 	}
 }

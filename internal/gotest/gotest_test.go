@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 func write(t *testing.T, path, body string) {

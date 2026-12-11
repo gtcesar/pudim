@@ -6,7 +6,7 @@ import (
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/settings"
+	"github.com/gtcesar/pudim/internal/settings"
 )
 
 // themeIDs lists the installed editor colour schemes, sorted.

@@ -12,7 +12,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/gotest"
+	"github.com/gtcesar/pudim/internal/gotest"
 )
 
 // testsPage is the position of the Tests tab in the bottom notebook.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // File operations started from the tree. The rules (stay inside the

@@ -9,7 +9,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/lsp"
+	"github.com/gtcesar/pudim/internal/lsp"
 )
 
 // Code folding. GtkSourceView has none, so it is built from two pieces it
@@ -21,9 +21,9 @@ import (
 // Expanding an outer block therefore also expands blocks folded inside it.
 
 const (
-	foldTag    = "goforge-folded"
-	markOpen   = "goforge-fold-open"   // block is shown; click to collapse
-	markClosed = "goforge-fold-closed" // block is hidden; click to expand
+	foldTag    = "pudim-folded"
+	markOpen   = "pudim-fold-open"   // block is shown; click to collapse
+	markClosed = "pudim-fold-closed" // block is hidden; click to expand
 )
 
 type foldState struct {

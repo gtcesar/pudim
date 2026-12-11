@@ -3,8 +3,8 @@ package ui
 import (
 	"testing"
 
-	"goforge/internal/lsp"
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 func diag(line, sev int, msg string) lsp.Diagnostic {

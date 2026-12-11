@@ -3,7 +3,7 @@ package git
 import (
 	"os"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // withEnv returns spec with an environment in which git cannot stop to ask

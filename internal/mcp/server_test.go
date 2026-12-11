@@ -11,7 +11,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"goforge/internal/permissions"
+	"github.com/gtcesar/pudim/internal/permissions"
 )
 
 // harness is a server under test with a real MCP client session talking to

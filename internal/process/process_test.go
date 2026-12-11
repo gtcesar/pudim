@@ -48,7 +48,7 @@ func TestRunNonZeroExitIsNotAnError(t *testing.T) {
 }
 
 func TestRunStartFailure(t *testing.T) {
-	_, err := Run(context.Background(), Spec{Name: "goforge-no-such-binary"}, nil)
+	_, err := Run(context.Background(), Spec{Name: "pudim-no-such-binary"}, nil)
 	if err == nil {
 		t.Fatal("want an error for a missing executable")
 	}
@@ -57,8 +57,8 @@ func TestRunStartFailure(t *testing.T) {
 func TestRunUsesDirAndEnv(t *testing.T) {
 	dir := t.TempDir()
 	out, err := Output(context.Background(), Spec{
-		Name: "sh", Args: []string{"-c", "pwd -P; echo $GOFORGE_TEST"},
-		Dir: dir, Env: []string{"GOFORGE_TEST=yes", "PATH=/usr/bin:/bin"},
+		Name: "sh", Args: []string{"-c", "pwd -P; echo $PUDIM_TEST"},
+		Dir: dir, Env: []string{"PUDIM_TEST=yes", "PATH=/usr/bin:/bin"},
 	})
 	if err != nil {
 		t.Fatal(err)

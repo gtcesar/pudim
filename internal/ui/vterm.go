@@ -9,7 +9,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/ui/vte"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/ui/vte"
 )
 
 // terminalTab is the Terminal tab, whichever of its two forms this build
@@ -23,10 +24,10 @@ type terminalTab interface {
 	shutdown()
 }
 
-// newTerminalTab prefers the real terminal. GOFORGE_TERMINAL=plain asks
+// newTerminalTab prefers the real terminal. PUDIM_TERMINAL=plain asks
 // for the console, for the day VTE misbehaves on someone's machine.
 func newTerminalTab(w *window) terminalTab {
-	if vte.Available && os.Getenv("GOFORGE_TERMINAL") != "plain" {
+	if vte.Available && product.Getenv("TERMINAL") != "plain" {
 		if t, err := newVTermPanel(w); err == nil {
 			return t
 		}

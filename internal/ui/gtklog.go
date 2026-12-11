@@ -6,6 +6,8 @@ import (
 	"os"
 	"runtime"
 	"strings"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // gdkNoise lists messages GDK's macOS backend logs during ordinary use of a
@@ -35,9 +37,9 @@ func isGdkNoise(goos, domain, message string) bool {
 
 // installLogFilter routes GLib's log, which the binding sends to slog's
 // default logger, through a handler that drops the known noise. Setting
-// GOFORGE_DEBUG_GTK shows everything.
+// PUDIM_DEBUG_GTK shows everything.
 func installLogFilter() {
-	if os.Getenv("GOFORGE_DEBUG_GTK") != "" {
+	if product.Getenv("DEBUG_GTK") != "" {
 		return
 	}
 	// A fresh handler, not slog.Default().Handler(): wrapping the default

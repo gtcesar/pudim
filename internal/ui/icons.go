@@ -10,6 +10,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // The icons are Lucide's (ISC licence, see icons/LICENSE), embedded so the
@@ -78,7 +80,7 @@ func iconTexture(name, tint string) *gdk.Texture {
 	}
 	if !iconState.warned {
 		iconState.warned = true
-		fmt.Fprintf(os.Stderr, "goforge: icon %q cannot be drawn: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, product.Command+": icon %q cannot be drawn: %v\n", name, err)
 	}
 	iconState.cache[key] = nil
 	return nil

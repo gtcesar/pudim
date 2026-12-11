@@ -9,7 +9,8 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/runconfig"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/runconfig"
 )
 
 // runEntry is one choice in the toolbar's run dropdown: a saved
@@ -219,7 +220,7 @@ func (p *runPanel) editConfig() {
 	envFrame.SetChild(envScroll)
 	field("Environment", envFrame)
 
-	note := gtk.NewLabel("One NAME=value per line. Values stay on this computer, in .goforge/local; only the names are saved with the project.")
+	note := gtk.NewLabel("One NAME=value per line. Values stay on this computer, in " + product.ProjectDir + "/local; only the names are saved with the project.")
 	note.SetXAlign(0)
 	note.SetWrap(true)
 	note.SetMaxWidthChars(60)

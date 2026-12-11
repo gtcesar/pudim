@@ -3,9 +3,10 @@
 ## Shape
 
 ```
-cmd/goforge        one binary: `open`, `run`, `build`, `modules`, `project inspect`, `mcp serve`
+cmd/pudim          one binary: `open`, `run`, `build`, `modules`, `project inspect`, `mcp serve`
 internal/ui        GTK4 front end (the only package that imports GTK)
 internal/mcp       MCP server: tools are adapters over the packages below
+internal/product   the product's names and identifiers, and the move from the earlier name
 internal/lsp       gopls client, JSON-RPC over stdio
 internal/runconfig named run configurations; env values kept local
 internal/runner    build and run main packages; parse compiler diagnostics
@@ -18,7 +19,7 @@ internal/process   external commands: streaming output, cancellation, tree kill
 ```
 
 The GUI, the CLI and the MCP server are three front ends over one set of
-packages. `goforge project inspect` and the MCP tool `project_inspect` both
+packages. `pudim project inspect` and the MCP tool `project_inspect` both
 call `workspace.Inspect`; neither contains logic of its own. New features
 follow the same rule, so anything a person can do in the window an agent can
 do over MCP.
@@ -87,7 +88,7 @@ document. Reading, validating and writing files is done by
 `internal/workspace`, which refuses binary or oversized files and saves
 atomically through a temporary file.
 
-`GOFORGE_SELFTEST=1 goforge open <scratch project>` drives the window
+`PUDIM_SELFTEST=1 pudim open <scratch project>` drives the window
 programmatically and prints what happened. It is the regression check for UI
 behaviour until there is a proper GUI test harness. It cannot judge
 appearance, keyboard shortcuts or the unsaved-changes dialogs.
@@ -138,7 +139,7 @@ document version, and GTK is asked to query again when it arrives.
 
 The editor theme is any installed GtkSourceView style scheme. The window
 chrome follows the scheme's light or dark variant. The choice is the first
-entry in `goforge/settings.json` in the user's configuration directory
+entry in `pudim/settings.json` in the user's configuration directory
 (`internal/settings`).
 
 ## Code folding
@@ -179,7 +180,7 @@ first in the menu.
   tabs change in place as one undoable step, and a confirmation comes
   first if a file that is not open would be rewritten.
 
-`goforge actions <file>:<line>:<col>` lists them and `--apply "<title>"`
+`pudim actions <file>:<line>:<col>` lists them and `--apply "<title>"`
 applies one; it starts its own gopls and waits up to four seconds for the
 diagnostics a fix depends on. Not offered over MCP, which writes no source.
 
@@ -228,7 +229,7 @@ switching Go versions and build targets.
 `internal/session` remembers, per project, which files were open and
 where the cursor was in each, which tab was in front, the sidebar page,
 the window size and the two divider positions. It lives in
-`.goforge/local/session.json` (mode 0600), next to the run environment
+`.pudim/local/session.json` (mode 0600), next to the run environment
 values and equally outside version control; `workspace.LocalDir` creates
 that directory with its own `.gitignore`.
 
@@ -261,7 +262,7 @@ groups. Unsaved editor buffers are replaced as they are in the editor.
 The Search page shows the totals and asks before applying. Applying uses
 the same path as rename: open tabs are edited in place and left unsaved,
 other files are rewritten on disk atomically with their permissions kept.
-`goforge replace` writes directly; `-n` lists what would change. A plan
+`pudim replace` writes directly; `-n` lists what would change. A plan
 that would touch more than 2000 files is refused as a likely mistake.
 
 Replace is not offered over MCP: no MCP tool writes project files.
@@ -284,7 +285,7 @@ search (hidden files, vendor, node_modules).
   not parse it keeps the last good outline instead of going blank.
 - The go-to prompt lists matching files first and then declarations, the
   latter only when gopls is running and the query has two letters or more.
-- `goforge symbols` and the MCP tool `go_symbols` start a gopls per call
+- `pudim symbols` and the MCP tool `go_symbols` start a gopls per call
   and read the disk; `find_files` needs no gopls.
 
 Known limitations: the outline has no filter and does not highlight the
@@ -326,7 +327,7 @@ is built in a private temporary folder, never in the project.
 
 `Start` builds and loads the program, `SetBreakpoints` and `Run` follow,
 and events (stopped, output, exited, terminated) arrive in order on one
-goroutine. `RunToStop` is the one-shot form used by `goforge debug`.
+goroutine. `RunToStop` is the one-shot form used by `pudim debug`.
 `Evaluate` can call functions of the program, so it is for the person at
 the keyboard and must not be offered to MCP clients.
 
@@ -353,7 +354,7 @@ the dozen calls needed, because gotk4 has none. The widget pointer is
 handed to gotk4 as a plain `GtkWidget`. The shell runs in a
 pseudo-terminal VTE owns, so it does not go through `internal/process`;
 closing the window hangs it up. Built with `-tags novte`, on Windows, or
-with `GOFORGE_TERMINAL=plain`, the tab is the older console
+with `PUDIM_TERMINAL=plain`, the tab is the older console
 (`terminal.go`), which runs each command through `internal/process` with
 no TTY. Either way it is deliberately GUI-only; arbitrary command
 execution is never offered to MCP clients.
@@ -370,7 +371,7 @@ Installing is `go install <package>@latest`, nothing more. It writes one
 binary into GOBIN (or GOPATH/bin). It does not touch the Go installation,
 PATH or shell configuration, and it happens only after the user confirms a
 dialog that shows the exact command and the destination, or types
-`goforge tools install <name>`. The package paths are fixed in the code;
+`pudim tools install <name>`. The package paths are fixed in the code;
 the version, when given, must be `latest` or a semantic version.
 
 Over MCP, `go_tools` says which tools are installed and their versions,
@@ -397,8 +398,8 @@ contents (`PlanRewrites`).
   first whenever a rename touches such a file. Version control is the way
   back for those.
 - Unsaved buffers are what the plan is computed against, not the disk.
-- `goforge rename` writes every file directly; `-n` lists what would
-  change. `goforge references` and the MCP tool `go_references` read the
+- `pudim rename` writes every file directly; `-n` lists what would
+  change. `pudim references` and the MCP tool `go_references` read the
   disk and start a gopls of their own for each call, which costs a few
   seconds. Rename is not offered over MCP: no MCP tool writes source files.
 
@@ -412,9 +413,9 @@ A run configuration names a main package with arguments, a working
 directory and environment variables. `internal/runconfig` stores it in two
 files:
 
-- `.goforge/run.json` is meant to be committed. It has everything except
+- `.pudim/run.json` is meant to be committed. It has everything except
   the values of environment variables: only their names.
-- `.goforge/local/run-env.json` (mode 0600) has the values. The directory
+- `.pudim/local/run-env.json` (mode 0600) has the values. The directory
   carries its own `.gitignore` containing `*`, so it stays out of version
   control whatever the project's ignore rules say.
 
@@ -485,7 +486,7 @@ modified and deleted lines. Git does the comparing (`diff --no-index
 no diff algorithm of our own. The editor shows the result in a narrow
 gutter column, green for added, blue for modified, a red line where lines
 were removed; it is recomputed half a second after typing stops and after
-anything on the Git page. `goforge git changes <file>` prints the same.
+anything on the Git page. `pudim git changes <file>` prints the same.
 Files the last commit does not have get no marks, and neither do files
 over 2 MB. The marks cannot be clicked yet to see or revert the old text.
 
@@ -576,7 +577,7 @@ govulncheck, licences, and previewing the go.mod diff before an update.
 
 ## MCP
 
-`goforge mcp serve [dir]` speaks MCP over stdio and is confined to `dir`.
+`pudim mcp serve [dir]` speaks MCP over stdio and is confined to `dir`.
 Confinement is enforced in `internal/mcp` (`Server.resolve`): paths are made
 absolute, symlinks are resolved, and anything outside the root is refused
 before a tool runs. Tool results are structured, with schemas inferred from
@@ -601,9 +602,9 @@ per workspace:
 it puts the check in front of the tool's code. Rules that hold:
 
 - The policy is stored in the user's configuration directory
-  (`goforge/permissions.json`), never in the project, so a repository cannot
+  (`pudim/permissions.json`), never in the project, so a repository cannot
   grant itself anything. No MCP tool changes it; the user does, with
-  `goforge mcp permissions set` or the MCP tab.
+  `pudim mcp permissions set` or the MCP tab.
 - Anything unclear is a refusal: a missing or malformed rule is `deny`, and
   an unreadable policy file refuses every call, including reads.
 - `ask` returns an elicitation to the client (SEP-2322 input request; the
@@ -634,7 +635,7 @@ what the client claims, not an authenticated identity.
 
 ### Audit log
 
-Every call is appended to `goforge/mcp-audit.jsonl` in the user's
+Every call is appended to `pudim/mcp-audit.jsonl` in the user's
 configuration directory (mode 0600, rotated at 4 MB keeping one old file):
 time, workspace, client, tool, class, how the permission check ended
 (allowed, approved, declined, denied), whether the tool succeeded, and the
@@ -642,7 +643,7 @@ arguments. Program arguments passed to `app_run` are shown in the prompt but
 only counted in the log, since they can carry secrets. An unanswered prompt
 leaves no entry.
 
-`goforge mcp log` and the MCP tab read it.
+`pudim mcp log` and the MCP tab read it.
 
 Not built yet: talking to a running IDE window over local IPC so the UI
 shows MCP activity as it happens and can draw the confirmation itself

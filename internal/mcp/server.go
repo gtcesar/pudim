@@ -1,4 +1,4 @@
-// Package mcp exposes GoForge's internal services as a Model Context
+// Package mcp exposes Pudim's internal services as a Model Context
 // Protocol server. Tools here are thin adapters: the work is done by the
 // same packages the GUI and the CLI call.
 package mcp
@@ -18,7 +18,8 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"goforge/internal/permissions"
+	"github.com/gtcesar/pudim/internal/permissions"
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // Server is an MCP server confined to one workspace root.
@@ -86,7 +87,7 @@ func NewServer(root, version string, opts Options) (*Server, error) {
 
 	s := &Server{
 		root:    root,
-		sdk:     sdk.NewServer(&sdk.Implementation{Name: "goforge", Version: version}, nil),
+		sdk:     sdk.NewServer(&sdk.Implementation{Name: product.MCPServer, Version: version}, nil),
 		store:   opts.Store,
 		log:     opts.Log,
 		pending: map[string]pendingCall{},
@@ -163,7 +164,7 @@ func register[In, Out any](s *Server, tool *sdk.Tool, class permissions.Class,
 			// A full disk must not turn into a failed tool call, but it
 			// must not pass silently either.
 			if logErr := s.log.Append(entry); logErr != nil {
-				fmt.Fprintln(os.Stderr, "goforge: audit log:", logErr)
+				fmt.Fprintln(os.Stderr, product.Command+": audit log:", logErr)
 			}
 		}
 
@@ -210,7 +211,7 @@ func (s *Server) authorize(req *sdk.CallToolRequest, tool string, class permissi
 		// Unreadable policy means refuse, never fall back to defaults.
 		return permissions.Denied, nil, fmt.Errorf("permission denied: the permission settings cannot be read (%v)", err)
 	}
-	howTo := fmt.Sprintf("Only the user can change this, by running: goforge mcp permissions set %s allow", class)
+	howTo := fmt.Sprintf("Only the user can change this, by running: pudim mcp permissions set %s allow", class)
 
 	switch policy.For(class) {
 	case permissions.Allow:
@@ -245,7 +246,7 @@ func (s *Server) authorize(req *sdk.CallToolRequest, tool string, class permissi
 		}
 		return "", &sdk.CallToolResult{
 			InputRequests: sdk.InputRequestMap{confirmKey: &sdk.ElicitParams{
-				Message: fmt.Sprintf("GoForge: %s wants to %s in %s. Allow this once?", clientName(req), summary, s.root),
+				Message: fmt.Sprintf(product.Name+": %s wants to %s in %s. Allow this once?", clientName(req), summary, s.root),
 				// No fields to fill in: accepting the prompt is the answer.
 				RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			}},

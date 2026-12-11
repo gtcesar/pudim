@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 func TestSaveAndLoad(t *testing.T) {
@@ -26,7 +28,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if info, _ := os.Stat(path(root)); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
 	}
-	if ignore, _ := os.ReadFile(filepath.Join(root, ".goforge", "local", ".gitignore")); string(ignore) != "*\n" {
+	if ignore, _ := os.ReadFile(product.ProjectPath(root, "local", ".gitignore")); string(ignore) != "*\n" {
 		t.Errorf(".gitignore = %q", ignore)
 	}
 	// Saving again replaces, and an empty session is a valid one.
@@ -40,7 +42,7 @@ func TestSaveAndLoad(t *testing.T) {
 
 func TestLoadDistrustsTheFile(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".goforge", "local"), 0o755)
+	os.MkdirAll(product.ProjectPath(root, "local"), 0o755)
 	write := func(body string) { os.WriteFile(path(root), []byte(body), 0o644) }
 
 	write(`{"files":[

@@ -14,9 +14,9 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/process"
-	"goforge/internal/runconfig"
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/runconfig"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 // maxOutputLines bounds the output view so a chatty program cannot grow the
@@ -80,7 +80,7 @@ func newRunPanel(w *window) *runPanel {
 	// statusBar, along the bottom edge, says what the last run did.
 	p.toolbar = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	p.statusBar = gtk.NewBox(gtk.OrientationHorizontal, 10)
-	p.statusBar.AddCSSClass("goforge-status")
+	p.statusBar.AddCSSClass("pudim-status")
 	// The project's name is also in the header's project menu: say that
 	// this one chooses what Run starts.
 	target := gtk.NewLabel("Target")

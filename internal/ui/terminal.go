@@ -13,7 +13,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // termPanel is the Terminal tab: a command line that runs in the project
@@ -74,7 +74,7 @@ func newTermPanel(w *window) *termPanel {
 	scroll.SetChild(t.view)
 
 	t.prompt = gtk.NewLabel("")
-	t.prompt.AddCSSClass("goforge-value")
+	t.prompt.AddCSSClass("pudim-value")
 	t.entry = gtk.NewEntry()
 	t.entry.SetHExpand(true)
 	t.entry.SetPlaceholderText("Type a command and press Enter")

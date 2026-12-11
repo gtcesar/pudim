@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // Module is one entry of the build list.

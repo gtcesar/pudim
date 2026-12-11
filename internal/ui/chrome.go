@@ -9,8 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
-	"goforge/internal/toolchain"
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/workspace"
 	"path/filepath"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -37,7 +38,7 @@ const railWidth = 72
 // newRail builds the column of buttons that choose the sidebar page.
 func (w *window) newRail() *gtk.Box {
 	rail := gtk.NewBox(gtk.OrientationVertical, 0)
-	rail.AddCSSClass("goforge-rail")
+	rail.AddCSSClass("pudim-rail")
 	w.rail = map[string]*gtk.ToggleButton{}
 	var first *gtk.ToggleButton
 	for _, page := range sidePages {
@@ -87,8 +88,8 @@ func (w *window) placeTools(windowWidth, width int) {
 // newHeader builds the window's top bar: what the project is, a way to
 // find anything in it, and the actions on the program.
 func (w *window) newHeader() *gtk.HeaderBar {
-	brand := gtk.NewLabel("GoForge")
-	brand.AddCSSClass("goforge-brand")
+	brand := gtk.NewLabel(product.Name)
+	brand.AddCSSClass("pudim-brand")
 	// The project's name opens the menu for going somewhere else.
 	inner := gtk.NewBox(gtk.OrientationHorizontal, 6)
 	inner.Append(newIcon("folder", 15, "dim"))
@@ -125,11 +126,11 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	text.SetHExpand(true)
 	hint.Append(text)
 	key := gtk.NewLabel("⌘P")
-	key.AddCSSClass("goforge-key")
+	key.AddCSSClass("pudim-key")
 	hint.Append(key)
 	search := gtk.NewButton()
 	search.SetChild(hint)
-	search.AddCSSClass("goforge-search")
+	search.AddCSSClass("pudim-search")
 	search.SetTooltipText("Go to a file or a declaration by name (⌘P)")
 	search.ConnectClicked(w.showGoto)
 
@@ -175,7 +176,7 @@ func (w *window) newWelcome() gtk.Widgetter {
 	box.SetHAlign(gtk.AlignCenter)
 	box.SetVAlign(gtk.AlignCenter)
 	title := gtk.NewLabel(filepath.Base(w.root))
-	title.AddCSSClass("goforge-welcome-title")
+	title.AddCSSClass("pudim-welcome-title")
 	box.Append(title)
 	sub := gtk.NewLabel("Open a file from the project tree, or:")
 	sub.AddCSSClass("dim-label")
@@ -189,7 +190,7 @@ func (w *window) newWelcome() gtk.Widgetter {
 		{"⌥↩", "Fix or rewrite at the cursor"},
 	} {
 		key := gtk.NewLabel(line[0])
-		key.AddCSSClass("goforge-key")
+		key.AddCSSClass("pudim-key")
 		key.SetWidthChars(4)
 		what := gtk.NewLabel(line[1])
 		what.SetXAlign(0)

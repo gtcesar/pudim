@@ -1,6 +1,6 @@
 // Package session remembers how a project's window was left: which files
 // were open, where the cursor was in each, and how the window was laid
-// out. It is kept in .goforge/local/session.json, which is private to this
+// out. It is kept in .pudim/local/session.json, which is private to this
 // machine and never committed.
 //
 // Only positions and names are stored. The text of unsaved files is not:
@@ -13,7 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // File is an open file and its cursor.
@@ -48,7 +49,7 @@ type State struct {
 const MaxFiles = 60
 
 func path(root string) string {
-	return filepath.Join(root, ".goforge", "local", "session.json")
+	return product.ProjectPath(root, "local", "session.json")
 }
 
 // Load returns the remembered state for the project at root. A missing or

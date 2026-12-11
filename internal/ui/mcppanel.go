@@ -7,7 +7,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/permissions"
+	"github.com/gtcesar/pudim/internal/permissions"
 )
 
 // mcpPanel is the bottom tab where the user sees and sets what MCP clients

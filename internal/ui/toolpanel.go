@@ -10,8 +10,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/modules"
-	"goforge/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/modules"
+	"github.com/gtcesar/pudim/internal/toolchain"
 )
 
 // toolPanel is the right-hand summary of the Go side of the project: the
@@ -36,7 +36,7 @@ func newToolPanel(w *window) *toolPanel {
 		label := gtk.NewLabel(text)
 		label.SetXAlign(0)
 		row.Append(label)
-		row.AddCSSClass("goforge-section")
+		row.AddCSSClass("pudim-section")
 		return row
 	}
 	value := func() *gtk.Label {
@@ -44,14 +44,14 @@ func newToolPanel(w *window) *toolPanel {
 		l.SetXAlign(0)
 		l.SetEllipsize(pango.EllipsizeMiddle)
 		l.SetSelectable(true)
-		l.AddCSSClass("goforge-value")
+		l.AddCSSClass("pudim-value")
 		return l
 	}
 
 	title := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	title.Append(brandMark(22))
 	name := gtk.NewLabel("Go Toolchain")
-	name.AddCSSClass("goforge-brand")
+	name.AddCSSClass("pudim-brand")
 	title.Append(name)
 
 	t.sdk = value()
@@ -68,14 +68,14 @@ func newToolPanel(w *window) *toolPanel {
 
 	card := func(children ...gtk.Widgetter) *gtk.Box {
 		b := gtk.NewBox(gtk.OrientationVertical, 6)
-		b.AddCSSClass("goforge-card")
+		b.AddCSSClass("pudim-card")
 		for _, c := range children {
 			b.Append(c)
 		}
 		return b
 	}
 	box := gtk.NewBox(gtk.OrientationVertical, 6)
-	box.AddCSSClass("goforge-tools")
+	box.AddCSSClass("pudim-tools")
 	box.Append(title)
 	box.Append(section("box", "Go SDK"))
 	box.Append(card(t.sdk))
@@ -144,7 +144,7 @@ func (t *toolPanel) update(env toolchain.Env, err error, tools []toolchain.Statu
 			val.SetHExpand(true)
 			val.SetEllipsize(pango.EllipsizeMiddle)
 			val.SetTooltipText(v[1])
-			val.AddCSSClass("goforge-value")
+			val.AddCSSClass("pudim-value")
 			text := v[1]
 			copyBtn := iconButton("copy", "Copy "+v[0], func() { t.w.win.Clipboard().SetText(text) })
 			copyBtn.SetHasFrame(false)
@@ -167,7 +167,7 @@ func (t *toolPanel) update(env toolchain.Env, err error, tools []toolchain.Statu
 		name.SetXAlign(0)
 		name.SetHExpand(true)
 		ver := gtk.NewLabel(state)
-		ver.AddCSSClass("goforge-value")
+		ver.AddCSSClass("pudim-value")
 		ver.AddCSSClass("dim-label")
 		row := gtk.NewBox(gtk.OrientationHorizontal, 6)
 		row.SetTooltipText(st.Purpose)

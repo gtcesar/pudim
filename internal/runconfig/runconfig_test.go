@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 func TestSaveKeepsSecretsOutOfTheSharedFile(t *testing.T) {
@@ -34,7 +36,7 @@ func TestSaveKeepsSecretsOutOfTheSharedFile(t *testing.T) {
 	if info, _ := os.Stat(localPath(root)); info.Mode().Perm() != 0o600 {
 		t.Errorf("local file mode = %v, want 0600", info.Mode().Perm())
 	}
-	if ignore, _ := os.ReadFile(filepath.Join(root, ".goforge", "local", ".gitignore")); string(ignore) != "*\n" {
+	if ignore, _ := os.ReadFile(product.ProjectPath(root, "local", ".gitignore")); string(ignore) != "*\n" {
 		t.Errorf("local .gitignore = %q", ignore)
 	}
 
@@ -50,7 +52,7 @@ func TestSaveKeepsSecretsOutOfTheSharedFile(t *testing.T) {
 	}
 
 	// A clone of the repository has the shared file only.
-	os.RemoveAll(filepath.Join(root, ".goforge", "local"))
+	os.RemoveAll(product.ProjectPath(root, "local"))
 	clone, err := Load(root)
 	if err != nil || len(clone) != 2 {
 		t.Fatalf("Load without local values = %+v, %v", clone, err)
@@ -134,7 +136,7 @@ func TestValidation(t *testing.T) {
 // trusted further than a configuration typed by the user.
 func TestHostileSharedFileIsFiltered(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".goforge"), 0o755)
+	os.MkdirAll(product.ProjectPath(root), 0o755)
 	body := `{"configurations":[
 		{"name":"good","package":"./cmd/x","env":["TOKEN"]},
 		{"name":"flag","package":"-exec=/bin/sh"},

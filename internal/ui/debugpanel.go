@@ -13,9 +13,9 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/debug"
-	"goforge/internal/process"
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/debug"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 // debugPage is the position of the Debug tab.
@@ -101,18 +101,18 @@ func newDebugPanel(w *window) *debugPanel {
 	bar.Append(g.state)
 
 	g.stack = gtk.NewListBox()
-	g.stack.AddCSSClass("goforge-list")
+	g.stack.AddCSSClass("pudim-list")
 	g.stack.SetSelectionMode(gtk.SelectionSingle)
 	g.stack.ConnectRowActivated(func(row *gtk.ListBoxRow) { g.showFrame(row.Index(), true) })
 	g.vars = gtk.NewListBox()
-	g.vars.AddCSSClass("goforge-list")
+	g.vars.AddCSSClass("pudim-list")
 	g.vars.SetSelectionMode(gtk.SelectionNone)
 	g.vars.ConnectRowActivated(func(row *gtk.ListBoxRow) { g.toggleVar(row.Index()) })
 
 	column := func(title string, list *gtk.ListBox) *gtk.Box {
 		head := gtk.NewLabel(title)
 		head.SetXAlign(0)
-		head.AddCSSClass("goforge-th")
+		head.AddCSSClass("pudim-th")
 		head.SetMarginStart(10)
 		scroll := gtk.NewScrolledWindow()
 		scroll.SetVExpand(true)
@@ -133,7 +133,7 @@ func newDebugPanel(w *window) *debugPanel {
 	g.result.SetXAlign(0)
 	g.result.SetSelectable(true)
 	g.result.SetEllipsize(pango.EllipsizeEnd)
-	g.result.AddCSSClass("goforge-value")
+	g.result.AddCSSClass("pudim-value")
 	evalRow := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	evalRow.SetMarginStart(8)
 	evalRow.SetMarginEnd(8)
@@ -597,12 +597,12 @@ func (g *debugPanel) showVars() {
 		}
 		name := gtk.NewLabel(mark + r.v.Name)
 		name.SetXAlign(0)
-		name.AddCSSClass("goforge-td-name")
+		name.AddCSSClass("pudim-td-name")
 		value := gtk.NewLabel(r.v.Value)
 		value.SetXAlign(0)
 		value.SetEllipsize(pango.EllipsizeEnd)
 		value.SetHExpand(true)
-		value.AddCSSClass("goforge-value")
+		value.AddCSSClass("pudim-value")
 		kind := gtk.NewLabel(r.v.Type)
 		kind.AddCSSClass("dim-label")
 		kind.SetEllipsize(pango.EllipsizeStart)

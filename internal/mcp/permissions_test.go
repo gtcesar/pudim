@@ -12,9 +12,9 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"goforge/internal/lsp"
-	"goforge/internal/permissions"
-	"goforge/internal/runconfig"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/permissions"
+	"github.com/gtcesar/pudim/internal/runconfig"
 )
 
 // marker is the file the test program creates when it really runs. Checking

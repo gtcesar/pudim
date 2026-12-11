@@ -9,7 +9,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/lsp"
+	"github.com/gtcesar/pudim/internal/lsp"
 )
 
 // actionRange is where code actions are asked for: the selection, or the

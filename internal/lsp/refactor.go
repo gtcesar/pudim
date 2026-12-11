@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // This file turns the server's answers into things a front end can show
@@ -144,7 +146,7 @@ func (r Rewrite) Write() error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(r.Path), ".goforge-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(r.Path), "."+product.Command+"-*.tmp")
 	if err != nil {
 		return err
 	}

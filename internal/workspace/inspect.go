@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // Module is one module of a project. A project has more than one only when

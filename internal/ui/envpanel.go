@@ -10,7 +10,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/toolchain"
 )
 
 // envPage is the position of the Environment tab in the bottom notebook.
@@ -41,7 +41,7 @@ func newEnvPanel(w *window) *envPanel {
 	// are installed, and a way to look again.
 	p.status = gtk.NewLabel("")
 	p.status.SetXAlign(0)
-	p.status.AddCSSClass("goforge-section")
+	p.status.AddCSSClass("pudim-section")
 	p.goInfo = gtk.NewLabel("")
 	p.goInfo.SetXAlign(0)
 	p.goInfo.SetSelectable(true)
@@ -112,7 +112,7 @@ func (p *envPanel) show(env toolchain.Env, err error, tools []toolchain.Status) 
 	for col, title := range []string{"Tool", "Version", "Status", "Used for", ""} {
 		head := gtk.NewLabel(title)
 		head.SetXAlign(0)
-		head.AddCSSClass("goforge-th")
+		head.AddCSSClass("pudim-th")
 		p.grid.Attach(head, col, 0, 1, 1)
 	}
 	// Go itself heads the table: every tool below needs it.
@@ -167,15 +167,15 @@ func (p *envPanel) row(n int, st toolchain.Status, action, canInstall bool) {
 	if st.Path != "" {
 		purpose.SetTooltipText(st.Path)
 	}
-	p.grid.Attach(cell(st.Name, "goforge-td-name"), 0, n, 1, 1)
-	p.grid.Attach(cell(version, "goforge-value"), 1, n, 1, 1)
+	p.grid.Attach(cell(st.Name, "pudim-td-name"), 0, n, 1, 1)
+	p.grid.Attach(cell(version, "pudim-value"), 1, n, 1, 1)
 	p.grid.Attach(status, 2, n, 1, 1)
 	p.grid.Attach(purpose, 3, n, 1, 1)
 	if action {
 		btn := gtk.NewButtonWithLabel(label)
 		btn.SetSizeRequest(84, -1)
 		btn.SetVAlign(gtk.AlignCenter)
-		btn.AddCSSClass("goforge-compact")
+		btn.AddCSSClass("pudim-compact")
 		btn.SetSensitive(canInstall)
 		btn.SetTooltipText("go install " + st.Package + "@latest")
 		btn.ConnectClicked(func() { p.request(st.Tool) })

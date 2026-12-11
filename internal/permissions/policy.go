@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // Class groups operations by what they can do to the user's machine.
@@ -107,13 +109,9 @@ type Store struct {
 // NewStore returns a store backed by the file at path.
 func NewStore(path string) *Store { return &Store{path: path} }
 
-// DefaultDir is where GoForge keeps per-user MCP state.
+// DefaultDir is where Pudim keeps per-user MCP state.
 func DefaultDir() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "goforge"), nil
+	return product.UserConfigDir()
 }
 
 type storeFile struct {

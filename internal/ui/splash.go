@@ -9,6 +9,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // splashMillis is how long the splash stays once the project window is
@@ -34,25 +36,25 @@ const splashArt = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://w
   <image x="645" y="206" width="144" height="190" xlink:href="data:image/svg+xml;base64,%s"/>
   <image x="64" y="128" width="76" height="76" xlink:href="data:image/png;base64,%s"/>
   <g font-family="'Exo 2', 'Helvetica Neue', sans-serif">
-    <text x="158" y="178" font-size="54" font-weight="800" fill="#FFFFFF">GoForge</text>
-    <text x="160" y="206" font-size="16" font-weight="500" fill="#FFCC00">Fast. Native. Built for Go.</text>
+    <text x="158" y="178" font-size="54" font-weight="800" fill="#FFFFFF">%s</text>
+    <text x="160" y="206" font-size="16" font-weight="500" fill="#FFCC00">%s</text>
     <text x="66" y="292" font-size="12" fill="#FFFFFF" fill-opacity="0.75">Initializing workspace…</text>
     <text x="66" y="326" font-size="11" fill="#FFFFFF" fill-opacity="0.5">Workspace: %s</text>
-    <text x="206" y="404" font-size="11" fill="#FFFFFF" fill-opacity="0.6">Open source · MIT License · Powered by TIBRAS</text>
+    <text x="206" y="404" font-size="11" fill="#FFFFFF" fill-opacity="0.6">Open source · %s License · Powered by %s</text>
     <text x="66" y="52" font-size="11" fill="#FFFFFF" fill-opacity="0.45">v%s</text>
   </g>
   <image x="64" y="382" width="124" height="28.4" xlink:href="data:image/png;base64,%s"/>
 </svg>`
 
 // showSplash puts up the opening picture while the project window is
-// built. It is skipped by the self-test and by GOFORGE_NO_SPLASH.
+// built. It is skipped by the self-test and by PUDIM_NO_SPLASH.
 func showSplash(app *gtk.Application, root string) *gtk.ApplicationWindow {
 	win := gtk.NewApplicationWindow(app)
 	win.SetDecorated(false)
 	win.SetResizable(false)
 	win.SetDefaultSize(800, 450)
-	win.SetTitle("GoForge")
-	win.AddCSSClass("goforge-splash")
+	win.SetTitle(product.Name)
+	win.AddCSSClass("pudim-splash")
 
 	embed := func(name string) string {
 		data, _ := brandFiles.ReadFile("brand/" + name)
@@ -64,7 +66,9 @@ func showSplash(app *gtk.Application, root string) *gtk.ApplicationWindow {
 		name = append(name[:39], '…')
 	}
 	art := fmt.Sprintf(splashArt, embed("gopher.svg"), embed("tibras-symbol.png"),
-		html.EscapeString(string(name)), html.EscapeString(Version), embed("tibras-negative.png"))
+		html.EscapeString(product.Name), html.EscapeString(product.Slogan),
+		html.EscapeString(string(name)), html.EscapeString(product.License), html.EscapeString(product.Publisher),
+		html.EscapeString(Version), embed("tibras-negative.png"))
 	overlay := gtk.NewOverlay()
 	if t, err := gdk.NewTextureFromBytes(glib.NewBytesWithGo([]byte(art))); err == nil {
 		pic := gtk.NewPictureForPaintable(t)
@@ -75,7 +79,7 @@ func showSplash(app *gtk.Application, root string) *gtk.ApplicationWindow {
 	// A thin gold line on a visible track, under the status text. How
 	// long the window takes is not known, so it pulses instead of filling.
 	bar := gtk.NewProgressBar()
-	bar.AddCSSClass("goforge-splash-bar")
+	bar.AddCSSClass("pudim-splash-bar")
 	bar.SetHAlign(gtk.AlignStart)
 	bar.SetVAlign(gtk.AlignStart)
 	bar.SetMarginStart(66)

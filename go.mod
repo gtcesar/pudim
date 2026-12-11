@@ -1,4 +1,4 @@
-module goforge
+module github.com/gtcesar/pudim
 
 go 1.27.4
 

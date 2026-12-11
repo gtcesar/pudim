@@ -16,11 +16,12 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/debug"
-	"goforge/internal/lsp"
-	"goforge/internal/session"
-	"goforge/internal/settings"
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/debug"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/session"
+	"github.com/gtcesar/pudim/internal/settings"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // Run opens a project window and blocks until the application quits. path
@@ -34,12 +35,12 @@ func Run(path string) int {
 		path, err = filepath.EvalSymlinks(path)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "goforge:", err)
+		fmt.Fprintln(os.Stderr, product.Command+":", err)
 		return 1
 	}
 	root, err := workspace.FindRoot(path)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "goforge:", err)
+		fmt.Fprintln(os.Stderr, product.Command+":", err)
 		return 1
 	}
 	initial := ""
@@ -51,21 +52,21 @@ func Run(path string) int {
 
 	installLogFilter()
 	start := time.Now()
-	app := gtk.NewApplication("org.tibras.goforge", gio.ApplicationNonUnique)
+	app := gtk.NewApplication(product.AppID, gio.ApplicationNonUnique)
 	app.ConnectActivate(func() {
 		gtksource.Init()
 		installStyle()
 		// The picture goes up first and the window is built behind it;
 		// the self-test wants neither the picture nor the wait.
-		if !selfTesting && os.Getenv("GOFORGE_NO_SPLASH") == "" {
+		if !selfTesting && product.Getenv("NO_SPLASH") == "" {
 			splash := showSplash(app, root)
 			hold := uint(splashMillis)
-			if os.Getenv("GOFORGE_DEBUG_SPLASH") != "" {
+			if product.Getenv("DEBUG_SPLASH") != "" {
 				hold = 20000 // long enough to look at it
 			}
 			glib.TimeoutAdd(60, func() bool {
 				openProject(app, root, initial)
-				if os.Getenv("GOFORGE_DEBUG_STARTUP") != "" {
+				if product.Getenv("DEBUG_STARTUP") != "" {
 					glib.IdleAdd(func() {
 						fmt.Printf("startup: %s (60ms of it is the splash going up first)\n", time.Since(start).Round(time.Millisecond))
 					})
@@ -79,9 +80,9 @@ func Run(path string) int {
 			return
 		}
 		w := openProject(app, root, initial)
-		// GOFORGE_DEBUG_STARTUP prints the time to the first idle after the
+		// PUDIM_DEBUG_STARTUP prints the time to the first idle after the
 		// window is presented, which approximates time-to-first-frame.
-		if os.Getenv("GOFORGE_DEBUG_STARTUP") != "" {
+		if product.Getenv("DEBUG_STARTUP") != "" {
 			glib.IdleAdd(func() {
 				fmt.Printf("startup: %s\n", time.Since(start).Round(time.Millisecond))
 			})
@@ -95,7 +96,7 @@ func Run(path string) int {
 }
 
 // openProject opens a window on a project as it was left, and initial,
-// if not empty, in a tab. The first use creates the project's .goforge
+// if not empty, in a tab. The first use creates the project's .pudim
 // folder, where the IDE keeps what it knows about the project.
 func openProject(app *gtk.Application, root, initial string) *window {
 	w := newWindow(app, root)
@@ -240,7 +241,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	})
 	w.sideTitle = gtk.NewLabel("")
 	w.sideTitle.SetXAlign(0)
-	w.sideTitle.AddCSSClass("goforge-side-title")
+	w.sideTitle.AddCSSClass("pudim-side-title")
 	side := gtk.NewBox(gtk.OrientationVertical, 0)
 	side.SetSizeRequest(200, -1)
 	side.Append(w.sideTitle)
@@ -279,7 +280,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.sidePane = paned
 
 	w.win = gtk.NewApplicationWindow(app)
-	w.win.SetTitle("GoForge — " + filepath.Base(root))
+	w.win.SetTitle(product.Name + " — " + filepath.Base(root))
 	w.win.SetDefaultSize(1280, 800)
 
 	// Before the run panel: its toolbar holds the Debug button.
@@ -609,7 +610,7 @@ func (w *window) startLSP() {
 				// Editing still works without gopls, but silently losing
 				// completion and diagnostics would look like a bug: say so
 				// in the window, not only on stderr.
-				fmt.Fprintln(os.Stderr, "goforge:", err)
+				fmt.Fprintln(os.Stderr, product.Command+":", err)
 				w.run.setNotice("Code intelligence is off: " + strings.TrimPrefix(err.Error(), "lsp: "))
 				return
 			}

@@ -12,18 +12,18 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"goforge/internal/debug"
-	"goforge/internal/git"
-	"goforge/internal/gotest"
-	"goforge/internal/lsp"
-	"goforge/internal/modules"
-	"goforge/internal/permissions"
-	"goforge/internal/process"
-	"goforge/internal/runconfig"
-	"goforge/internal/runner"
-	"goforge/internal/search"
-	"goforge/internal/toolchain"
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/debug"
+	"github.com/gtcesar/pudim/internal/git"
+	"github.com/gtcesar/pudim/internal/gotest"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/modules"
+	"github.com/gtcesar/pudim/internal/permissions"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/runconfig"
+	"github.com/gtcesar/pudim/internal/runner"
+	"github.com/gtcesar/pudim/internal/search"
+	"github.com/gtcesar/pudim/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 func (s *Server) registerTools() {

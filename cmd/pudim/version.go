@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// version is the release this build belongs to. GoForge has had no
+// version is the release this build belongs to. Pudim has had no
 // release yet, so it is the next one with -dev: 0.x says the IDE is still
 // changing shape, and -dev says this is not a tagged build. A release
 // build sets it with -ldflags "-X main.version=0.1.0".

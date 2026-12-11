@@ -8,20 +8,20 @@ import (
 // appCSS is the one place that decides spacing and type sizes, so panels
 // built at different times look like parts of the same window.
 const appCSS = `
-.goforge-rail { padding: 6px 4px; }
-.goforge-rail button {
+.pudim-rail { padding: 6px 4px; }
+.pudim-rail button {
 	min-width: 58px; padding: 7px 2px; margin: 1px 0;
 	border: none; box-shadow: none; background: none; border-radius: 8px;
 }
-.goforge-rail button label { font-size: 0.8em; }
-.goforge-rail button:hover { background-color: alpha(@theme_fg_color, 0.07); }
-.goforge-rail button:checked { background-color: alpha(#FFCC00, 0.20); }
+.pudim-rail button label { font-size: 0.8em; }
+.pudim-rail button:hover { background-color: alpha(@theme_fg_color, 0.07); }
+.pudim-rail button:checked { background-color: alpha(#FFCC00, 0.20); }
 
-.goforge-side-title { font-weight: 700; padding: 9px 12px 5px 12px; }
-.goforge-tree, .goforge-tree row { background: none; }
-.goforge-tree row { padding: 1px 4px; min-height: 22px; border-radius: 5px; margin: 0 4px; }
-.goforge-tree row:hover { background-color: alpha(@theme_fg_color, 0.06); }
-.goforge-tree row:selected { background-color: alpha(@theme_selected_bg_color, 0.25); color: @theme_fg_color; }
+.pudim-side-title { font-weight: 700; padding: 9px 12px 5px 12px; }
+.pudim-tree, .pudim-tree row { background: none; }
+.pudim-tree row { padding: 1px 4px; min-height: 22px; border-radius: 5px; margin: 0 4px; }
+.pudim-tree row:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.pudim-tree row:selected { background-color: alpha(@theme_selected_bg_color, 0.25); color: @theme_fg_color; }
 
 paned > separator {
 	min-width: 5px; min-height: 5px;
@@ -34,41 +34,41 @@ notebook > header tab { padding: 3px 10px; min-height: 22px; }
 notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 
 /* Lists of many short rows: changed files, commits, dependencies. */
-.goforge-list, .goforge-list row { background: none; }
-.goforge-list row { padding: 0 2px; min-height: 0; border-radius: 5px; }
-.goforge-list row:hover { background-color: alpha(@theme_fg_color, 0.06); }
-.goforge-list row button { min-width: 22px; min-height: 22px; padding: 1px; }
+.pudim-list, .pudim-list row { background: none; }
+.pudim-list row { padding: 0 2px; min-height: 0; border-radius: 5px; }
+.pudim-list row:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.pudim-list row button { min-width: 22px; min-height: 22px; padding: 1px; }
 
-.goforge-brand { font-weight: 800; }
-.goforge-badge {
+.pudim-brand { font-weight: 800; }
+.pudim-badge {
 	background-color: #2f7fe0; color: white; border-radius: 7px;
 	padding: 1px 7px; font-weight: 800;
 }
-.goforge-search { min-width: 300px; }
-.goforge-search label { opacity: 0.7; }
-.goforge-key {
+.pudim-search { min-width: 300px; }
+.pudim-search label { opacity: 0.7; }
+.pudim-key {
 	font-size: 0.9em; padding: 1px 6px;
 	border-radius: 4px; background-color: alpha(@theme_fg_color, 0.1);
 }
-.goforge-status { padding: 3px 10px; font-size: 0.9em; }
-.goforge-status > box { margin-left: 8px; opacity: 0.85; }
+.pudim-status { padding: 3px 10px; font-size: 0.9em; }
+.pudim-status > box { margin-left: 8px; opacity: 0.85; }
 
-.goforge-th { font-size: 0.85em; font-weight: 700; opacity: 0.6; padding-bottom: 2px; }
-.goforge-td-name { font-weight: 700; }
-button.goforge-compact { min-height: 22px; padding: 1px 12px; font-size: 0.92em; }
-.goforge-hint { opacity: 0.5; }
+.pudim-th { font-size: 0.85em; font-weight: 700; opacity: 0.6; padding-bottom: 2px; }
+.pudim-td-name { font-weight: 700; }
+button.pudim-compact { min-height: 22px; padding: 1px 12px; font-size: 0.92em; }
+.pudim-hint { opacity: 0.5; }
 
-.goforge-splash { background-color: #000A66; }
-progressbar.goforge-splash-bar > trough { min-height: 3px; border: none; border-radius: 2px; background-color: alpha(white, 0.16); }
-progressbar.goforge-splash-bar > trough > progress { min-height: 3px; min-width: 24px; border: none; border-radius: 2px; background-color: #FFCC00; background-image: none; }
+.pudim-splash { background-color: #000A66; }
+progressbar.pudim-splash-bar > trough { min-height: 3px; border: none; border-radius: 2px; background-color: alpha(white, 0.16); }
+progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 24px; border: none; border-radius: 2px; background-color: #FFCC00; background-image: none; }
 
-.goforge-tools { padding: 10px; }
-.goforge-section { font-weight: 700; margin-top: 8px; }
-.goforge-card {
+.pudim-tools { padding: 10px; }
+.pudim-section { font-weight: 700; margin-top: 8px; }
+.pudim-card {
 	border: 1px solid alpha(@theme_fg_color, 0.13); border-radius: 8px; padding: 9px;
 }
-.goforge-value { font-family: monospace; font-size: 0.9em; }
-.goforge-welcome-title { font-size: 1.6em; font-weight: 800; }
+.pudim-value { font-family: monospace; font-size: 0.9em; }
+.pudim-welcome-title { font-size: 1.6em; font-weight: 800; }
 `
 
 func installStyle() {

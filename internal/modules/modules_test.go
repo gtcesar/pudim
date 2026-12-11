@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // These tests must not touch the network. Dependencies are local modules

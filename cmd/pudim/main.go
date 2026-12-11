@@ -1,4 +1,4 @@
-// Command goforge is the GoForge IDE: the desktop application, the CLI and
+// Command pudim is the Pudim: the desktop application, the CLI and
 // the MCP server in one binary, all on the same internal packages.
 package main
 
@@ -14,71 +14,78 @@ import (
 	"strings"
 	"syscall"
 
-	"goforge/internal/git"
-	"goforge/internal/gotest"
-	"goforge/internal/lsp"
-	"goforge/internal/mcp"
-	"goforge/internal/modules"
-	"goforge/internal/permissions"
-	"goforge/internal/process"
-	"goforge/internal/runconfig"
-	"goforge/internal/runner"
-	"goforge/internal/search"
-	"goforge/internal/toolchain"
-	"goforge/internal/ui"
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/git"
+	"github.com/gtcesar/pudim/internal/gotest"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/mcp"
+	"github.com/gtcesar/pudim/internal/modules"
+	"github.com/gtcesar/pudim/internal/permissions"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/runconfig"
+	"github.com/gtcesar/pudim/internal/runner"
+	"github.com/gtcesar/pudim/internal/search"
+	"github.com/gtcesar/pudim/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/ui"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
-const usage = `GoForge IDE — Built in Go. Built for Go.
+// usageText names the command as {cmd} and the product as {name}; usage
+// fills them in from the product metadata.
+const usageText = `{name} — {slogan}
 
 Usage:
-  goforge open <path>            open a project directory, or a file in its project
-  goforge run [pkg] [-- args]    build and run a main package of the project here
-  goforge run -c <name> [-- args] run a saved configuration; extra args are appended
-  goforge run --list             list saved run configurations (JSON, no env values)
-  goforge build [pkg]            check that a package compiles
-  goforge debug [pkg] --break <file:line>... [-- args]
+  {cmd} open <path>            open a project directory, or a file in its project
+  {cmd} run [pkg] [-- args]    build and run a main package of the project here
+  {cmd} run -c <name> [-- args] run a saved configuration; extra args are appended
+  {cmd} run --list             list saved run configurations (JSON, no env values)
+  {cmd} build [pkg]            check that a package compiles
+  {cmd} debug [pkg] --break <file:line>... [-- args]
                                  run under dlv to the first stop; print stack and variables (JSON)
-  goforge test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
-  goforge search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
-  goforge replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
-  goforge files <name>           find files by name, best match first
-  goforge symbols <file.go>      the declarations in a file (JSON)
-  goforge symbols -w <name>      find declarations by name in the project (JSON)
-  goforge references <file>:<line>:<col>   where the symbol there is used (JSON)
-  goforge actions <file>:<line>:<col>   fixes and rewrites gopls offers there
-  goforge actions <file>:<line>:<col> --apply "<title>"   apply one of them
-  goforge rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
-  goforge git status             branch and changed files (JSON)
-  goforge git diff [--staged] <file>
-  goforge git changes <file>     lines that differ from the last commit (JSON)
-  goforge git branches           local branches (JSON)
-  goforge git switch <branch>    check out a branch; never forces
-  goforge git branch <name>      create a branch here and switch to it
-  goforge git log [-n N] [file]  recent commits (JSON)
-  goforge git show <commit>      a commit's message and diff
-  goforge git remotes            configured remotes, credentials removed (JSON)
-  goforge git fetch              download what the remotes have; changes no file
-  goforge git pull               fast-forward the branch to its upstream; never merges
-  goforge git push [--plan]      push the branch, never forced; --plan only shows what would go (JSON)
-  goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
-  goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
-  goforge modules tidy           add missing and drop unused requirements
-  goforge doctor                 show the Go installation and the tools the IDE uses
-  goforge tools                  the same tools as JSON
-  goforge tools install <name>[@version]   go install gopls, dlv or govulncheck
-  goforge project inspect [dir]  describe the Go project in dir (JSON)
-  goforge mcp serve [dir]        serve MCP over stdio, confined to dir
-  goforge mcp permissions [dir]  show what MCP clients may do in dir
-  goforge mcp permissions set <class> <allow|ask|deny> [dir]
+  {cmd} test [pkg] [-run re]   run tests (pkg defaults to ./...); -json for the full report
+  {cmd} search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
+  {cmd} replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
+  {cmd} files <name>           find files by name, best match first
+  {cmd} symbols <file.go>      the declarations in a file (JSON)
+  {cmd} symbols -w <name>      find declarations by name in the project (JSON)
+  {cmd} references <file>:<line>:<col>   where the symbol there is used (JSON)
+  {cmd} actions <file>:<line>:<col>   fixes and rewrites gopls offers there
+  {cmd} actions <file>:<line>:<col> --apply "<title>"   apply one of them
+  {cmd} rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
+  {cmd} git status             branch and changed files (JSON)
+  {cmd} git diff [--staged] <file>
+  {cmd} git changes <file>     lines that differ from the last commit (JSON)
+  {cmd} git branches           local branches (JSON)
+  {cmd} git switch <branch>    check out a branch; never forces
+  {cmd} git branch <name>      create a branch here and switch to it
+  {cmd} git log [-n N] [file]  recent commits (JSON)
+  {cmd} git show <commit>      a commit's message and diff
+  {cmd} git remotes            configured remotes, credentials removed (JSON)
+  {cmd} git fetch              download what the remotes have; changes no file
+  {cmd} git pull               fast-forward the branch to its upstream; never merges
+  {cmd} git push [--plan]      push the branch, never forced; --plan only shows what would go (JSON)
+  {cmd} modules list [-u]      list dependencies (JSON); -u also checks for updates
+  {cmd} modules get <mod[@v]>  add a dependency or change its version (@none removes)
+  {cmd} modules tidy           add missing and drop unused requirements
+  {cmd} doctor                 show the Go installation and the tools the IDE uses
+  {cmd} tools                  the same tools as JSON
+  {cmd} tools install <name>[@version]   go install gopls, dlv or govulncheck
+  {cmd} project inspect [dir]  describe the Go project in dir (JSON)
+  {cmd} mcp serve [dir]        serve MCP over stdio, confined to dir
+  {cmd} mcp permissions [dir]  show what MCP clients may do in dir
+  {cmd} mcp permissions set <class> <allow|ask|deny> [dir]
                                  class: read, build, execute or dependencies
-  goforge mcp log [-n N] [dir]   show the last N (default 30) MCP calls in dir
-  goforge version
+  {cmd} mcp log [-n N] [dir]   show the last N (default 30) MCP calls in dir
+  {cmd} version
 
 dir defaults to the current directory, pkg to ".".
 `
 
+var usage = strings.NewReplacer("{cmd}", product.Command, "{name}", product.Name, "{slogan}", product.Slogan).Replace(usageText)
+
 func main() {
+	// Settings saved under the product's earlier name carry over.
+	product.MigrateUserConfig()
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -115,7 +122,7 @@ func run(args []string) int {
 		}
 		c, ok := runconfig.Find(configs, args[2])
 		if !ok {
-			return fail(fmt.Errorf("no run configuration called %q; see goforge run --list", args[2]))
+			return fail(fmt.Errorf("no run configuration called %q; see pudim run --list", args[2]))
 		}
 		root, err := filepath.Abs(".")
 		if err != nil {
@@ -129,7 +136,7 @@ func run(args []string) int {
 			rc.Args = append(rc.Args, args[4:]...)
 		}
 		if unset := c.Unset(); len(unset) > 0 {
-			fmt.Fprintf(os.Stderr, "goforge: no value on this machine for: %s\n", strings.Join(unset, ", "))
+			fmt.Fprintf(os.Stderr, product.Command+": no value on this machine for: %s\n", strings.Join(unset, ", "))
 		}
 		res, err := runner.Run(ctx, rc, printOutput, nil)
 		return exitCode(ctx, res, err)
@@ -176,7 +183,7 @@ func run(args []string) int {
 			fmt.Printf("%s:%d:%d: %s\n", rel, m.Line, m.Column, m.Text)
 		}
 		if res.Truncated {
-			fmt.Fprintf(os.Stderr, "goforge: stopped at %d matches\n", len(res.Matches))
+			fmt.Fprintf(os.Stderr, product.Command+": stopped at %d matches\n", len(res.Matches))
 		}
 		if len(res.Matches) == 0 {
 			return 1
@@ -524,7 +531,7 @@ func run(args []string) int {
 		return showLog(dir, n)
 
 	case len(args) == 1 && args[0] == "version":
-		fmt.Println("goforge", buildVersion())
+		fmt.Println(product.Command, buildVersion())
 		return 0
 
 	case len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help"):
@@ -546,7 +553,7 @@ func printJSON(v any) int {
 }
 
 func fail(err error) int {
-	fmt.Fprintln(os.Stderr, "goforge:", err)
+	fmt.Fprintln(os.Stderr, product.Command+":", err)
 	return 1
 }
 
@@ -773,13 +780,13 @@ func doctor(ctx context.Context) int {
 	fmt.Printf("GOPATH    %s\n", env.GOPATH)
 	onPath := ""
 	if !env.BinDirOnPath {
-		onPath = "  (not on PATH; GoForge finds tools there anyway)"
+		onPath = "  (not on PATH; " + product.Name + " finds tools there anyway)"
 	}
 	fmt.Printf("tools in  %s%s\n\n", env.BinDir, onPath)
 	for _, st := range toolchain.Inspect(ctx) {
 		switch {
 		case !st.Installed:
-			fmt.Printf("%-12s missing    %s\n%14sinstall: goforge tools install %s\n", st.Name, st.Purpose, "", st.Name)
+			fmt.Printf("%-12s missing    %s\n%14sinstall: pudim tools install %s\n", st.Name, st.Purpose, "", st.Name)
 		default:
 			version := st.Version
 			if version == "" {

@@ -91,14 +91,14 @@ import (
 
 func main() {
 	wd, _ := os.Getwd()
-	fmt.Println("args:", os.Args[1:], "env:", os.Getenv("GOFORGE_T"), "wd:", wd)
+	fmt.Println("args:", os.Args[1:], "env:", os.Getenv("PUDIM_T"), "wd:", wd)
 	fmt.Fprintln(os.Stderr, "to stderr")
 	os.Exit(3)
 }
 `})
 	var build, run []string
 	starts := 0
-	res, err := Run(context.Background(), Config{Dir: dir, Args: []string{"a", "b c"}, Env: []string{"GOFORGE_T=on"}},
+	res, err := Run(context.Background(), Config{Dir: dir, Args: []string{"a", "b c"}, Env: []string{"PUDIM_T=on"}},
 		func(o Output) { collect(&build, StageBuild)(o); collect(&run, StageRun)(o) }, func() { starts++ })
 	if err != nil {
 		t.Fatal(err)

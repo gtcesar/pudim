@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // choose shows a modal question over parent with one button per label and
@@ -17,7 +19,7 @@ func choose(parent *gtk.Window, message, detail string, labels []string, done fu
 	dlg.SetTransientFor(parent)
 	dlg.SetModal(true)
 	dlg.SetResizable(false)
-	dlg.SetTitle("GoForge")
+	dlg.SetTitle(product.Name)
 
 	box := gtk.NewBox(gtk.OrientationVertical, 12)
 	box.SetMarginTop(20)
@@ -110,7 +112,7 @@ func prompt(parent *gtk.Window, message, initial, action string, done func(text 
 	dlg.SetTransientFor(parent)
 	dlg.SetModal(true)
 	dlg.SetResizable(false)
-	dlg.SetTitle("GoForge")
+	dlg.SetTitle(product.Name)
 
 	title := gtk.NewLabel(message)
 	title.AddCSSClass("title-4")

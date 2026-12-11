@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // diskStamp is what the file looked like when the document last agreed

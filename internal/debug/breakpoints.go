@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // Breakpoints are one person's, on one machine: they live in the
-// project's .goforge/local folder, which Git ignores.
+// project's .pudim/local folder, which Git ignores.
 func breakpointsPath(root string) string {
-	return filepath.Join(root, ".goforge", "local", "breakpoints.json")
+	return product.ProjectPath(root, "local", "breakpoints.json")
 }
 
 // LoadBreakpoints reads the saved breakpoints: file, relative to root with

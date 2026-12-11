@@ -23,12 +23,13 @@ import (
 	"sync"
 	"time"
 
-	"goforge/internal/runner"
-	"goforge/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/runner"
+	"github.com/gtcesar/pudim/internal/toolchain"
 )
 
 // ErrNoDelve means dlv is not installed.
-var ErrNoDelve = errors.New("debug: dlv is not installed (goforge tools install dlv)")
+var ErrNoDelve = errors.New("debug: dlv is not installed (pudim tools install dlv)")
 
 // BuildError means the program did not compile; Output is what the
 // compiler said.
@@ -136,7 +137,7 @@ func Start(ctx context.Context, cfg runner.Config, onEvent func(Event)) (*Sessio
 	}
 	// The debug binary goes in a private temporary folder: dlv would
 	// otherwise write it in the project.
-	tmp, err := os.MkdirTemp("", "goforge-debug-")
+	tmp, err := os.MkdirTemp("", product.Command+"-debug-")
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +187,7 @@ func Start(ctx context.Context, cfg runner.Config, onEvent func(Event)) (*Sessio
 	go s.deliver()
 
 	if err := s.call(ctx, "initialize", map[string]any{
-		"adapterID": "goforge", "linesStartAt1": true, "columnsStartAt1": true, "pathFormat": "path",
+		"adapterID": product.Command, "linesStartAt1": true, "columnsStartAt1": true, "pathFormat": "path",
 		"supportsVariableType": true,
 	}, nil); err != nil {
 		return fail(err)

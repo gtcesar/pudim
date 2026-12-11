@@ -11,8 +11,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/modules"
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/modules"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // modulesPanel is the sidebar page listing the project's dependencies. It
@@ -54,7 +54,7 @@ func newModulesPanel(w *window) *modulesPanel {
 	actions.Append(m.status)
 
 	m.list = gtk.NewListBox()
-	m.list.AddCSSClass("goforge-list")
+	m.list.AddCSSClass("pudim-list")
 	m.list.SetSelectionMode(gtk.SelectionNone)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"sort"
 
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 // Snapshot is where a program stood the first time it stopped, or how it

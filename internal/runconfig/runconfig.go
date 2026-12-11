@@ -2,10 +2,10 @@
 // starting one of its programs, with arguments, environment and working
 // directory.
 //
-// A configuration is split across two files. .goforge/run.json is meant to
+// A configuration is split across two files. .pudim/run.json is meant to
 // be committed and holds everything except the values of environment
 // variables, of which it keeps only the names. The values live in
-// .goforge/local/run-env.json, which is private to this machine: database
+// .pudim/local/run-env.json, which is private to this machine: database
 // passwords and API keys are what people put in a run environment, and they
 // must not travel with the repository.
 package runconfig
@@ -21,8 +21,9 @@ import (
 	"sort"
 	"strings"
 
-	"goforge/internal/runner"
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/runner"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // Config is one run configuration.
@@ -154,8 +155,8 @@ type sharedConfig struct {
 	Env []string `json:"env,omitempty"`
 }
 
-func sharedPath(root string) string { return filepath.Join(root, ".goforge", "run.json") }
-func localPath(root string) string  { return filepath.Join(root, ".goforge", "local", "run-env.json") }
+func sharedPath(root string) string { return product.ProjectPath(root, "run.json") }
+func localPath(root string) string  { return product.ProjectPath(root, "local", "run-env.json") }
 
 func readJSON(path string, v any) error {
 	data, err := os.ReadFile(path)

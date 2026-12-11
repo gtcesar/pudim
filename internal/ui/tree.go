@@ -10,7 +10,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/workspace"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // fileTree is the project sidebar: a virtualised list over a tree model whose
@@ -74,7 +75,7 @@ func newFileTree(w *window) *fileTree {
 
 	t.selection = gtk.NewSingleSelection(t.model)
 	view := gtk.NewListView(t.selection, &factory.ListItemFactory)
-	view.AddCSSClass("goforge-tree")
+	view.AddCSSClass("pudim-tree")
 	view.ConnectActivate(t.activate)
 
 	scroll := gtk.NewScrolledWindow()
@@ -205,7 +206,7 @@ func (t *fileTree) list(dir string) *gtk.StringList {
 	entries, err := workspace.ReadDir(dir)
 	if err != nil {
 		// An unreadable directory shows as empty; say why on stderr.
-		fmt.Fprintln(os.Stderr, "goforge:", err)
+		fmt.Fprintln(os.Stderr, product.Command+":", err)
 	}
 	paths := make([]string, len(entries))
 	for i, e := range entries {

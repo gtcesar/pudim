@@ -24,45 +24,45 @@ package vte
 #include <signal.h>
 #include <vte/vte.h>
 
-extern void goforgeVteSpawned(VteTerminal *terminal, GPid pid, GError *error, gpointer data);
-extern void goforgeVteExited(VteTerminal *terminal, int status, gpointer data);
+extern void pudimVteSpawned(VteTerminal *terminal, GPid pid, GError *error, gpointer data);
+extern void pudimVteExited(VteTerminal *terminal, int status, gpointer data);
 
 // The Go side's handle travels as an integer: it is not a pointer, and
 // cgo's checks should not take it for one.
-static GtkWidget *goforge_vte_new(uintptr_t data) {
+static GtkWidget *pudim_vte_new(uintptr_t data) {
 	GtkWidget *w = vte_terminal_new();
-	g_signal_connect(w, "child-exited", G_CALLBACK(goforgeVteExited), (gpointer)data);
+	g_signal_connect(w, "child-exited", G_CALLBACK(pudimVteExited), (gpointer)data);
 	return w;
 }
 
-static void goforge_vte_spawn(GtkWidget *w, const char *cwd, char **argv, char **envv, uintptr_t data) {
+static void pudim_vte_spawn(GtkWidget *w, const char *cwd, char **argv, char **envv, uintptr_t data) {
 	vte_terminal_spawn_async(VTE_TERMINAL(w), VTE_PTY_DEFAULT, cwd, argv, envv, G_SPAWN_DEFAULT,
-		NULL, NULL, NULL, -1, NULL, (VteTerminalSpawnAsyncCallback)goforgeVteSpawned, (gpointer)data);
+		NULL, NULL, NULL, -1, NULL, (VteTerminalSpawnAsyncCallback)pudimVteSpawned, (gpointer)data);
 }
 
-static void goforge_vte_feed_child(GtkWidget *w, const char *text, gssize n) {
+static void pudim_vte_feed_child(GtkWidget *w, const char *text, gssize n) {
 	vte_terminal_feed_child(VTE_TERMINAL(w), text, n);
 }
 
-static void goforge_vte_feed(GtkWidget *w, const char *text, gssize n) {
+static void pudim_vte_feed(GtkWidget *w, const char *text, gssize n) {
 	vte_terminal_feed(VTE_TERMINAL(w), text, n);
 }
 
-static char *goforge_vte_text(GtkWidget *w) {
+static char *pudim_vte_text(GtkWidget *w) {
 	return vte_terminal_get_text_format(VTE_TERMINAL(w), VTE_FORMAT_TEXT);
 }
 
-static void goforge_vte_copy(GtkWidget *w) {
+static void pudim_vte_copy(GtkWidget *w) {
 	vte_terminal_copy_clipboard_format(VTE_TERMINAL(w), VTE_FORMAT_TEXT);
 }
 
-static void goforge_vte_paste(GtkWidget *w) { vte_terminal_paste_clipboard(VTE_TERMINAL(w)); }
+static void pudim_vte_paste(GtkWidget *w) { vte_terminal_paste_clipboard(VTE_TERMINAL(w)); }
 
-static void goforge_vte_reset(GtkWidget *w) { vte_terminal_reset(VTE_TERMINAL(w), TRUE, TRUE); }
+static void pudim_vte_reset(GtkWidget *w) { vte_terminal_reset(VTE_TERMINAL(w), TRUE, TRUE); }
 
-static gboolean goforge_vte_has_selection(GtkWidget *w) { return vte_terminal_get_has_selection(VTE_TERMINAL(w)); }
+static gboolean pudim_vte_has_selection(GtkWidget *w) { return vte_terminal_get_has_selection(VTE_TERMINAL(w)); }
 
-static void goforge_vte_setup(GtkWidget *w, const char *font, long scrollback) {
+static void pudim_vte_setup(GtkWidget *w, const char *font, long scrollback) {
 	VteTerminal *t = VTE_TERMINAL(w);
 	vte_terminal_set_scrollback_lines(t, scrollback);
 	vte_terminal_set_scroll_on_keystroke(t, TRUE);
@@ -76,7 +76,7 @@ static void goforge_vte_setup(GtkWidget *w, const char *font, long scrollback) {
 
 // colours: foreground, background, then 16 palette entries, as strings
 // gdk_rgba_parse understands.
-static void goforge_vte_colours(GtkWidget *w, char **spec) {
+static void pudim_vte_colours(GtkWidget *w, char **spec) {
 	GdkRGBA c[18];
 	for (int i = 0; i < 18; i++) {
 		if (!gdk_rgba_parse(&c[i], spec[i])) return;
@@ -84,7 +84,7 @@ static void goforge_vte_colours(GtkWidget *w, char **spec) {
 	vte_terminal_set_colors(VTE_TERMINAL(w), &c[0], &c[1], &c[2], 16);
 }
 
-static void goforge_kill_group(GPid pid) { if (pid > 0) kill(-pid, SIGHUP); }
+static void pudim_kill_group(GPid pid) { if (pid > 0) kill(-pid, SIGHUP); }
 */
 import "C"
 
@@ -122,7 +122,7 @@ type Terminal struct {
 func New(font string, scrollback int) (*Terminal, error) {
 	t := &Terminal{}
 	t.handle = cgo.NewHandle(t)
-	t.ptr = C.goforge_vte_new(C.uintptr_t(t.handle))
+	t.ptr = C.pudim_vte_new(C.uintptr_t(t.handle))
 	if t.ptr == nil {
 		t.handle.Delete()
 		return nil, errors.New("vte: the widget could not be created")
@@ -145,7 +145,7 @@ func New(font string, scrollback int) (*Terminal, error) {
 		cfont = C.CString(font)
 		defer C.free(unsafe.Pointer(cfont))
 	}
-	C.goforge_vte_setup(t.ptr, cfont, C.long(scrollback))
+	C.pudim_vte_setup(t.ptr, cfont, C.long(scrollback))
 	return t, nil
 }
 
@@ -173,11 +173,11 @@ func (t *Terminal) Spawn(dir string, argv, env []string) {
 	defer freeArgv()
 	cenv, freeEnv := cstrings(env)
 	defer freeEnv()
-	C.goforge_vte_spawn(t.ptr, cdir, cargv, cenv, C.uintptr_t(t.handle))
+	C.pudim_vte_spawn(t.ptr, cdir, cargv, cenv, C.uintptr_t(t.handle))
 }
 
-//export goforgeVteSpawned
-func goforgeVteSpawned(_ *C.VteTerminal, pid C.GPid, gerr *C.GError, data C.gpointer) {
+//export pudimVteSpawned
+func pudimVteSpawned(_ *C.VteTerminal, pid C.GPid, gerr *C.GError, data C.gpointer) {
 	t, ok := cgo.Handle(uintptr(data)).Value().(*Terminal)
 	if !ok {
 		return
@@ -193,8 +193,8 @@ func goforgeVteSpawned(_ *C.VteTerminal, pid C.GPid, gerr *C.GError, data C.gpoi
 	}
 }
 
-//export goforgeVteExited
-func goforgeVteExited(_ *C.VteTerminal, status C.int, data C.gpointer) {
+//export pudimVteExited
+func pudimVteExited(_ *C.VteTerminal, status C.int, data C.gpointer) {
 	t, ok := cgo.Handle(uintptr(data)).Value().(*Terminal)
 	if !ok {
 		return
@@ -212,19 +212,19 @@ func (t *Terminal) Running() bool { return t.pid != 0 }
 func (t *Terminal) Send(text string) {
 	c := C.CString(text)
 	defer C.free(unsafe.Pointer(c))
-	C.goforge_vte_feed_child(t.ptr, c, C.gssize(len(text)))
+	C.pudim_vte_feed_child(t.ptr, c, C.gssize(len(text)))
 }
 
 // Print writes text on the screen without sending it to the shell.
 func (t *Terminal) Print(text string) {
 	c := C.CString(text)
 	defer C.free(unsafe.Pointer(c))
-	C.goforge_vte_feed(t.ptr, c, C.gssize(len(text)))
+	C.pudim_vte_feed(t.ptr, c, C.gssize(len(text)))
 }
 
 // Text is what the terminal holds, scrollback included.
 func (t *Terminal) Text() string {
-	c := C.goforge_vte_text(t.ptr)
+	c := C.pudim_vte_text(t.ptr)
 	if c == nil {
 		return ""
 	}
@@ -233,14 +233,14 @@ func (t *Terminal) Text() string {
 }
 
 // HasSelection reports whether text is selected.
-func (t *Terminal) HasSelection() bool { return C.goforge_vte_has_selection(t.ptr) != 0 }
+func (t *Terminal) HasSelection() bool { return C.pudim_vte_has_selection(t.ptr) != 0 }
 
 // Copy puts the selection on the clipboard; Paste types the clipboard.
-func (t *Terminal) Copy()  { C.goforge_vte_copy(t.ptr) }
-func (t *Terminal) Paste() { C.goforge_vte_paste(t.ptr) }
+func (t *Terminal) Copy()  { C.pudim_vte_copy(t.ptr) }
+func (t *Terminal) Paste() { C.pudim_vte_paste(t.ptr) }
 
 // Reset clears the screen and the scrollback.
-func (t *Terminal) Reset() { C.goforge_vte_reset(t.ptr) }
+func (t *Terminal) Reset() { C.pudim_vte_reset(t.ptr) }
 
 // SetColours sets foreground, background and the 16-colour palette, each
 // a colour gdk_rgba_parse understands. It does nothing unless given
@@ -251,12 +251,12 @@ func (t *Terminal) SetColours(colours []string) {
 	}
 	arr, free := cstrings(colours)
 	defer free()
-	C.goforge_vte_colours(t.ptr, arr)
+	C.pudim_vte_colours(t.ptr, arr)
 }
 
 // Kill hangs up the shell and everything in its process group.
 func (t *Terminal) Kill() {
 	if t.pid != 0 {
-		C.goforge_kill_group(C.GPid(t.pid))
+		C.pudim_kill_group(C.GPid(t.pid))
 	}
 }

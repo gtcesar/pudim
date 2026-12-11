@@ -6,7 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"goforge/internal/session"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/session"
 )
 
 // sidebarPages are the page names a session may ask for.
@@ -54,7 +55,7 @@ func (w *window) saveSession() {
 		return
 	}
 	if err := session.Save(w.root, w.sessionState()); err != nil {
-		fmt.Fprintln(os.Stderr, "goforge: session not saved:", err)
+		fmt.Fprintln(os.Stderr, product.Command+": session not saved:", err)
 	}
 }
 

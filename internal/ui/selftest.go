@@ -3,17 +3,18 @@ package ui
 import (
 	"context"
 	"fmt"
-	"goforge/internal/debug"
-	"goforge/internal/git"
-	"goforge/internal/gotest"
-	"goforge/internal/lsp"
-	"goforge/internal/permissions"
-	"goforge/internal/runconfig"
-	"goforge/internal/runner"
-	"goforge/internal/search"
-	"goforge/internal/session"
-	"goforge/internal/settings"
-	"goforge/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/debug"
+	"github.com/gtcesar/pudim/internal/git"
+	"github.com/gtcesar/pudim/internal/gotest"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/permissions"
+	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/runconfig"
+	"github.com/gtcesar/pudim/internal/runner"
+	"github.com/gtcesar/pudim/internal/search"
+	"github.com/gtcesar/pudim/internal/session"
+	"github.com/gtcesar/pudim/internal/settings"
+	"github.com/gtcesar/pudim/internal/toolchain"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,7 @@ import (
 
 // selfTest drives the window the way a person would and prints what
 // happened, so the UI can be checked without anyone at the keyboard. It runs
-// when GOFORGE_SELFTEST is set and expects a project with a main.go that
+// when PUDIM_SELFTEST is set and expects a project with a main.go that
 // imports "os". It edits and saves that file: point it at a scratch copy.
 func selfTest(w *window) {
 	say := func(format string, args ...any) { fmt.Printf("selftest: "+format+"\n", args...) }
@@ -647,7 +648,7 @@ func selfTestRunConfig(w *window, say, fail func(string, ...any), then func()) {
 		Env: map[string]string{"GREETING": "self-test-secret", "NOT_SET": ""}}
 	err := p.saveConfig("", c)
 	entry, _ := p.selectedEntry()
-	shared, _ := os.ReadFile(filepath.Join(w.root, ".goforge", "run.json"))
+	shared, _ := os.ReadFile(product.ProjectPath(w.root, "run.json"))
 	say("run config: saved err=%v entries=%d selected=%q shared file has the name=%v has the value=%v",
 		err, len(p.entries), entry.label, strings.Contains(string(shared), "GREETING"), strings.Contains(string(shared), "self-test-secret"))
 	say("run config: saving a second one with the same name: %v", p.saveConfig("", c))
@@ -658,7 +659,7 @@ func selfTestRunConfig(w *window, say, fail func(string, ...any), then func()) {
 		say("run config: status=%q printed argument count 3=%v warned about the unset variable=%v",
 			p.status.Text(), strings.Contains(out, "\n3\n") || strings.HasPrefix(out, "3\n"), strings.Contains(out, "NOT_SET"))
 		err := p.deleteConfig("with args")
-		os.RemoveAll(filepath.Join(w.root, ".goforge"))
+		os.RemoveAll(product.ProjectPath(w.root))
 		say("run config: deleted err=%v entries=%d", err, len(p.entries))
 		then()
 	})
@@ -1140,7 +1141,7 @@ func selfTestDebug(w *window, say, fail func(string, ...any), then func()) {
 		return
 	}
 	main := filepath.Join(w.root, "main.go")
-	saved := filepath.Join(w.root, ".goforge", "local", "breakpoints.json")
+	saved := product.ProjectPath(w.root, "local", "breakpoints.json")
 	w.openFileAt(main, 1, 1, false)
 	// Earlier steps edited the file: find the statement to stop at.
 	source, _ := os.ReadFile(main)

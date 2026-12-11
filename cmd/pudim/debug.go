@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"goforge/internal/debug"
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/debug"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
-// runDebug handles "goforge debug [pkg] --break file:line... [-- args]":
+// runDebug handles "pudim debug [pkg] --break file:line... [-- args]":
 // it runs the program under dlv to its first stop and prints where it is
 // (JSON on stdout; the program's own output goes to stderr).
 func runDebug(ctx context.Context, args []string) (code int, ok bool) {

@@ -3,8 +3,8 @@ package ui
 import (
 	"sort"
 
-	"goforge/internal/lsp"
-	"goforge/internal/runner"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/runner"
 )
 
 // problem is one row of the Problems list, whatever reported it.

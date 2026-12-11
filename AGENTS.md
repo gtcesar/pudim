@@ -1,6 +1,6 @@
-# GoForge IDE — rules for agents and contributors
+# Pudim — rules for agents and contributors
 
-GoForge is a native desktop IDE for Go only, written in Go with GTK4.
+Pudim is a native desktop IDE for Go only, written in Go with GTK4.
 Read [docs/architecture.md](docs/architecture.md) before changing structure.
 
 ## Non-negotiables
@@ -13,7 +13,7 @@ Read [docs/architecture.md](docs/architecture.md) before changing structure.
 
 ## Architecture rules
 
-- **One core, three front ends.** `internal/ui` (GTK), `cmd/goforge` (CLI) and
+- **One core, three front ends.** `internal/ui` (GTK), `cmd/pudim` (CLI) and
   `internal/mcp` (MCP server) are thin adapters. Logic lives in the other
   `internal/` packages and must not import GTK. If a feature only works from
   the GUI, it is not done.
@@ -37,10 +37,10 @@ Read [docs/architecture.md](docs/architecture.md) before changing structure.
 gofmt -l cmd internal        # must print nothing
 go vet ./...
 go test -race ./...
-go build -o bin/goforge ./cmd/goforge
+go build -o bin/pudim ./cmd/pudim
 ```
 
-GUI changes also need a real run: `bin/goforge open <file.go>`. A widget
+GUI changes also need a real run: `bin/pudim open <file.go>`. A widget
 without working behaviour behind it is not a feature. Tests that need
 `gopls` skip when it is not installed; do not replace them with mocks.
 
@@ -54,4 +54,7 @@ without working behaviour behind it is not a feature. Tests that need
 
 - Code, comments, commit messages and docs are in English.
 - Comments explain why, and state known limitations plainly.
-- The module path is `goforge` until the public repository exists.
+- The module path is `github.com/gtcesar/pudim`.
+- The product's names (display name, executable, MCP server, application
+  id, per-project folder, environment prefix) come from `internal/product`.
+  Do not type them into strings elsewhere.

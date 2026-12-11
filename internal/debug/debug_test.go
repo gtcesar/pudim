@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"goforge/internal/runner"
-	"goforge/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/runner"
+	"github.com/gtcesar/pudim/internal/toolchain"
 )
 
 const program = `package main

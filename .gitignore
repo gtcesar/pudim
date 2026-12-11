@@ -10,8 +10,8 @@
 go.work
 go.work.sum
 
-# GoForge local, non-shareable state
-.goforge/local/
+# Pudim local, non-shareable state
+.pudim/local/
 .env
 .env.*
 !.env.example

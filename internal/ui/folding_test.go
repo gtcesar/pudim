@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"goforge/internal/lsp"
+	"github.com/gtcesar/pudim/internal/lsp"
 )
 
 func TestFoldSelection(t *testing.T) {

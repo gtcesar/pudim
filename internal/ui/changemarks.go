@@ -9,7 +9,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/git"
+	"github.com/gtcesar/pudim/internal/git"
 )
 
 // changeMarks is the narrow gutter column that shows which lines differ

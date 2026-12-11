@@ -19,7 +19,7 @@ import (
 	"runtime"
 	"strings"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
 )
 
 // Tool is an external program the IDE uses.

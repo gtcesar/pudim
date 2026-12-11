@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"goforge/internal/debug"
-	"goforge/internal/permissions"
-	"goforge/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/debug"
+	"github.com/gtcesar/pudim/internal/permissions"
+	"github.com/gtcesar/pudim/internal/toolchain"
 )
 
 const debugProgram = `package main

@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
@@ -11,10 +10,11 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"goforge/internal/lsp"
+	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/product"
 )
 
-var selfTesting = os.Getenv("GOFORGE_SELFTEST") != ""
+var selfTesting = product.Getenv("SELFTEST") != ""
 
 // proposal is a GObject implementing GtkSourceCompletionProposal that carries
 // one gopls completion item.

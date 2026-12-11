@@ -10,7 +10,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"goforge/internal/lsp"
+	"github.com/gtcesar/pudim/internal/lsp"
 )
 
 // refsPage is the position of the References tab in the bottom notebook.

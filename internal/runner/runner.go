@@ -18,7 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"goforge/internal/process"
+	"github.com/gtcesar/pudim/internal/process"
+	"github.com/gtcesar/pudim/internal/product"
 )
 
 // Config says what to build or run.
@@ -198,7 +199,7 @@ func binaryPath(cfg Config) (string, error) {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(dir + "\x00" + cfg.pkg()))
-	out := filepath.Join(cache, "goforge", "run", hex.EncodeToString(sum[:8]))
+	out := filepath.Join(cache, product.Command, "run", hex.EncodeToString(sum[:8]))
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return "", fmt.Errorf("runner: %w", err)
 	}
