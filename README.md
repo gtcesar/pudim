@@ -105,6 +105,30 @@ The status line shows the Git branch, the cursor's line and column, the Go
 version in use and the machine (OS, architecture, CPUs). A splash is shown
 while the first window is built; `GOFORGE_NO_SPLASH=1` turns it off.
 
+## Editing aids
+
+- **Signature while typing a call:** after `(` or `,` a small box above
+  the cursor shows the function's signature with the current parameter
+  in bold. It follows the cursor between arguments and goes away when
+  the cursor leaves the call, on Escape, or when the editor loses focus.
+- **Comment lines:** ⌘/ comments the selected lines out, or back in.
+  Works for Go and for the other languages with a line comment
+  (`//`, `#`, `--`); not for HTML or Markdown.
+- **Duplicate line:** ⌘D copies the current line or the selected lines
+  right below.
+- **Files changed by another program:** when you come back to the
+  window, tabs without unsaved edits are reloaded. A tab with unsaved
+  edits keeps them; you are told once, and saving asks before
+  overwriting the other version.
+
+Hovering a symbol shows its documentation, and saving a Go file
+organizes its imports and formats it; both were already there.
+
+Known limitations: no multiple cursors (GtkSourceView has none); changes
+on disk are noticed when the window becomes active, not while it is in
+front; files created or deleted outside appear in the project tree only
+after Reload.
+
 ## Git remotes
 
 The Git page has **Fetch**, **Pull** and **Push** under the branch name.

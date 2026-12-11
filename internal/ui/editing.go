@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"goforge/internal/lsp"
+	"goforge/internal/textedit"
 )
 
 // This file is the bridge between gopls's view of a document (lines and
@@ -168,4 +170,71 @@ func (d *document) format() bool {
 	// Imports first: adding or removing one changes what gofmt lays out.
 	apply(d.client.OrganizeImports)
 	return apply(d.client.Formatting)
+}
+
+// selectedLines returns the first and last line the selection touches,
+// or the cursor's line. A selection that ends at the very start of a
+// line does not include that line: that is what selecting whole lines
+// with Shift+Down leaves behind.
+func (d *document) selectedLines() (first, last int) {
+	start, end, has := d.buf.SelectionBounds()
+	if !has {
+		line := d.buf.IterAtMark(d.buf.GetInsert()).Line()
+		return line, line
+	}
+	first, last = start.Line(), end.Line()
+	if last > first && end.LineOffset() == 0 {
+		last--
+	}
+	return first, last
+}
+
+// toggleComment comments the selected lines out, or back in.
+func (d *document) toggleComment() {
+	marker := textedit.CommentMarker(d.path)
+	if marker == "" || d.readOnly {
+		return
+	}
+	first, last := d.selectedLines()
+	lines := make([]string, 0, last-first+1)
+	for l := first; l <= last; l++ {
+		lines = append(lines, d.lineText(l))
+	}
+	changed := textedit.ToggleLineComments(lines, marker)
+	d.buf.BeginUserAction()
+	// Line by line, and only the lines that differ: the cursor and the
+	// selection stay where they are.
+	for i, text := range changed {
+		if text == lines[i] {
+			continue
+		}
+		start, _ := d.buf.IterAtLine(first + i)
+		end := start.Copy()
+		if !end.EndsLine() {
+			end.ForwardToLineEnd()
+		}
+		d.buf.Delete(start, end)
+		d.buf.Insert(start, text)
+	}
+	d.buf.EndUserAction()
+}
+
+// duplicateLines copies the selected lines, or the cursor's line, right
+// below themselves.
+func (d *document) duplicateLines() {
+	if d.readOnly {
+		return
+	}
+	first, last := d.selectedLines()
+	var text strings.Builder
+	for l := first; l <= last; l++ {
+		text.WriteString("\n" + d.lineText(l))
+	}
+	end, _ := d.buf.IterAtLine(last)
+	if !end.EndsLine() {
+		end.ForwardToLineEnd()
+	}
+	d.buf.BeginUserAction()
+	d.buf.Insert(end, text.String())
+	d.buf.EndUserAction()
 }

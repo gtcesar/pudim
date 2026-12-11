@@ -749,7 +749,9 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 	if selfTestTermDone == false {
 		selfTestTermDone = true
 		selfTestTerm(w, say, fail, func() {
-			selfTestRemote(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+			selfTestRefinements(w, say, fail, func() {
+				selfTestRemote(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+			})
 		})
 		return
 	}
@@ -1235,5 +1237,73 @@ func selfTestRemote(w *window, say, fail func(string, ...any), then func()) {
 				})
 			})
 		})
+	})
+}
+
+// selfTestRefinements covers commenting and duplicating lines, the signature
+// box, and files changed on disk by another program.
+func selfTestRefinements(w *window, say, fail func(string, ...any), then func()) {
+	main := filepath.Join(w.root, "main.go")
+	w.openFileAt(main, 1, 1, false)
+	d := w.find(main)
+	if d == nil {
+		fail("main.go did not open")
+		then()
+		return
+	}
+	if d.buf.Modified() {
+		w.write(d, true)
+	}
+	original := d.text()
+	call := 0
+	for i, l := range strings.Split(original, "\n") {
+		if strings.Contains(l, "fmt.Println(") {
+			call = i
+		}
+	}
+	lineStart, _ := d.buf.IterAtLine(call)
+	d.buf.PlaceCursor(lineStart)
+	before := d.lineText(call)
+	d.toggleComment()
+	commented := d.lineText(call)
+	d.toggleComment()
+	say("editing: comment=%q back=%v", strings.TrimSpace(commented), d.lineText(call) == before)
+	lines := d.buf.LineCount()
+	d.duplicateLines()
+	say("editing: duplicate added a line=%v same text=%v", d.buf.LineCount() == lines+1, d.lineText(call+1) == before)
+	d.replaceText(original)
+
+	// The signature box: with the cursor just after the "(" of a call.
+	at, _ := d.buf.IterAtLine(call)
+	at.ForwardChars(strings.Index(before, "(") + 1)
+	d.buf.PlaceCursor(at)
+	d.view.GrabFocus()
+	d.scheduleSignature(true)
+	waitFor("signature", 15000, func() bool { return d.sig.text != "" }, fail, func() {
+		// Which call gopls picks here is its business (the cursor sits
+		// before a nested call); the parameters are tested in internal/lsp.
+		say("editing: signature is one=%v showing=%v editor keeps focus=%v", strings.Contains(d.sig.text, "("),
+			d.sig.pop != nil && d.sig.pop.Visible(), d.view.HasFocus())
+		d.hideSignature()
+		say("editing: signature hidden=%v", !d.sig.pop.Visible())
+		w.write(d, true)
+
+		// Another program rewrites the file: an unmodified tab follows.
+		os.WriteFile(main, []byte(original+"// from outside\n"), 0o644)
+		reloaded, conflicts := w.checkDisk()
+		say("editing: disk change reloaded=%d conflicts=%d tab follows=%v still unmodified=%v",
+			reloaded, conflicts, strings.HasSuffix(d.text(), "// from outside\n"), !d.buf.Modified())
+		// With unsaved edits the tab keeps them and saving would ask.
+		d.buf.Insert(d.buf.EndIter(), "// mine\n")
+		os.WriteFile(main, []byte(original+"// from outside, again and longer\n"), 0o644)
+		reloaded, conflicts = w.checkDisk()
+		say("editing: with unsaved edits reloaded=%d conflicts=%d edits kept=%v save would ask=%v notice=%q",
+			reloaded, conflicts, strings.HasSuffix(d.text(), "// mine\n"), d.diskChanged(), w.run.notice.Text())
+		d.replaceText(original)
+		w.write(d, true)
+		disk, _ := os.ReadFile(main)
+		say("editing: overwritten on purpose=%v in step again=%v", string(disk) == d.text(), !d.diskChanged())
+		w.run.setNotice("")
+		then()
 	})
 }

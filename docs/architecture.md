@@ -291,6 +291,16 @@ Known limitations: the outline has no filter and does not highlight the
 declaration the cursor is in; the go-to prompt has no keyboard movement
 from the entry into the list beyond Tab, Enter opens the first result.
 
+## Editing aids
+
+`internal/textedit` holds text operations that need no widget
+(`ToggleLineComments`, `CommentMarker`); the editor applies their result.
+`lsp.Client.SignatureHelp` asks gopls for the call around a position;
+`internal/ui/signature.go` shows it in a popover that never takes focus.
+`internal/ui/diskwatch.go` compares each open file's time and size with
+what the document last agreed with, when the window becomes active:
+there is deliberately no file watcher yet.
+
 ## Git remotes
 
 `internal/git/remote.go` holds `Fetch`, `Pull`, `PlanPush` and `Push`.

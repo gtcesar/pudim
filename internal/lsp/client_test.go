@@ -279,6 +279,35 @@ func TestHover(t *testing.T) {
 	}
 }
 
+func TestSignatureHelp(t *testing.T) {
+	const src = "package main\n\n// join puts things together.\nfunc join(left string, n int, right string) string { return left }\n\nfunc main() {\n\ts := \"\"\n\tjoin(s, 1, s)\n}\n"
+	c, path, _ := startWith(t, src)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Line 7 is `\tjoin(s, 1, s)`: on each argument in turn. (Inside a
+	// string literal gopls offers no signature.)
+	for col, want := range map[int]string{6: "left string", 9: "n int", 12: "right string"} {
+		sig, err := c.SignatureHelp(ctx, path, Position{Line: 7, Character: col})
+		if err != nil || sig == nil {
+			t.Fatalf("column %d: %v %v", col, sig, err)
+		}
+		if !strings.HasPrefix(sig.Label, "join(left string, n int, right string)") {
+			t.Errorf("label %q", sig.Label)
+		}
+		if got := sig.Label[sig.ParamStart:sig.ParamEnd]; got != want {
+			t.Errorf("column %d: active parameter %q, want %q", col, got, want)
+		}
+		if !strings.Contains(sig.Doc, "join puts things together") {
+			t.Errorf("doc %q", sig.Doc)
+		}
+	}
+	// Outside a call there is none, and that is not an error.
+	if sig, err := c.SignatureHelp(ctx, path, Position{Line: 5, Character: 3}); err != nil || sig != nil {
+		t.Errorf("outside a call: %+v %v", sig, err)
+	}
+}
+
 func TestFoldingRanges(t *testing.T) {
 	const src = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tif len(os.Args) > 1 {\n\t\tfmt.Println(1)\n\t}\n}\n"
 	c, path, _ := startWith(t, src)

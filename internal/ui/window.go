@@ -361,6 +361,23 @@ func newWindow(app *gtk.Application, root string) *window {
 		}
 	}, "<Meta>w", "<Control>w")
 
+	w.addAction("toggle-comment", func() {
+		if d := w.current(); d != nil {
+			d.toggleComment()
+		}
+	}, "<Meta>slash", "<Control>slash")
+	w.addAction("duplicate-line", func() {
+		if d := w.current(); d != nil {
+			d.duplicateLines()
+		}
+	}, "<Meta>d", "<Control>d")
+	// Coming back to the window is when another program may have
+	// changed the files.
+	w.win.NotifyProperty("is-active", func() {
+		if w.win.IsActive() && !w.closing {
+			w.checkDisk()
+		}
+	})
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
 	w.addAction("find-references", w.findReferences, "<Shift>F12")
 	w.addAction("goto-anything", w.showGoto, "<Meta>p", "<Control>p")
@@ -579,9 +596,24 @@ func (w *window) startLSP() {
 
 // save formats a Go document through gopls and writes it to disk. It
 // reports whether the write succeeded; a read-only document is left alone.
-func (w *window) save(d *document) bool {
+func (w *window) save(d *document) bool { return w.write(d, false) }
+
+// write is save; with force it does not stop to ask when the file was
+// changed on disk by something else since it was read.
+func (w *window) write(d *document, force bool) bool {
 	if d.readOnly {
 		return true
+	}
+	if !force && d.diskChanged() {
+		name := filepath.Base(d.path)
+		choose(&w.win.Window, "Overwrite "+name+"?",
+			"The file was changed on disk by another program after you opened it. Saving replaces that version with yours.",
+			[]string{"Cancel", "Overwrite"}, func(choice int) {
+				if choice == 1 {
+					w.write(d, true)
+				}
+			})
+		return false
 	}
 	d.format()
 	if err := workspace.WriteFile(d.path, []byte(d.text())); err != nil {
@@ -589,6 +621,7 @@ func (w *window) save(d *document) bool {
 		return false
 	}
 	d.buf.SetModified(false)
+	d.stamp()
 	if d.client != nil {
 		d.client.DidSave(d.path)
 	}
@@ -604,11 +637,16 @@ func (w *window) reloadIfUnmodified(path string) {
 		return
 	}
 	text, err := workspace.ReadTextFile(path)
-	if err != nil || text == d.text() {
+	if err != nil {
+		return
+	}
+	if text == d.text() {
+		d.stamp()
 		return
 	}
 	d.replaceText(text)
 	d.buf.SetModified(false)
+	d.stamp()
 }
 
 // closeDoc closes a tab, asking first if it has unsaved changes.
@@ -646,6 +684,7 @@ func (w *window) removeDoc(d *document) {
 			break
 		}
 	}
+	d.closeSignature()
 	if d.client != nil {
 		d.client.DidClose(d.path)
 	}

@@ -28,6 +28,8 @@ type document struct {
 	client  *lsp.Client
 	version int
 	hover   hoverState
+	sig     signatureState
+	disk    diskStamp
 	fold    foldState
 	marks   changeMarks
 	// scrollPending is set while a scroll to the cursor waits for the
@@ -56,6 +58,7 @@ func newDocument(w *window, path, text string) *document {
 	d.buf.EndIrreversibleAction()
 	d.buf.SetModified(false)
 	d.buf.PlaceCursor(d.buf.StartIter())
+	d.stamp()
 
 	d.view = gtksource.NewViewWithBuffer(d.buf)
 	d.view.SetMonospace(true)
@@ -66,6 +69,7 @@ func newDocument(w *window, path, text string) *document {
 	d.view.SetEditable(!d.readOnly)
 	d.createDiagnosticTags()
 	d.enableHover(w)
+	d.enableSignature()
 	d.enableFolding()
 	d.enableChangeMarks(w)
 	d.enableBreakpoints(w)
