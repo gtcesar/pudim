@@ -270,7 +270,8 @@ other files are rewritten on disk atomically with their permissions kept.
 `pudim replace` writes directly; `-n` lists what would change. A plan
 that would touch more than 2000 files is refused as a likely mistake.
 
-Replace is not offered over MCP: no MCP tool writes project files.
+Over MCP it is `text_replace`, in the `edit` class, which asks by
+default; the query and the replacement are not written to the audit log.
 
 Known limitations: no per-match preview or exclusion, no whole-word
 option, and no way to limit the replacement to a folder or file type.
@@ -407,7 +408,9 @@ contents (`PlanRewrites`).
 - `pudim rename` writes every file directly; `-n` lists what would
   change. `pudim references` and the MCP tool `go_references` read the
   disk and start a gopls of their own for each call, which costs a few
-  seconds. Rename is not offered over MCP: no MCP tool writes source files.
+  seconds. Over MCP, `go_rename` and `go_action_apply` write through the
+  same plan, in the `edit` class, which asks by default; every file of a
+  plan is checked against the workspace before the first is written.
 
 Implementations (`textDocument/implementation`) follow the same three
 routes as references: `lsp.FindImplementations`, `pudim implementations`,
@@ -629,17 +632,31 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_implementations`, `go_hints`, `go_tools`, `go_symbols`, `find_files`, `git_log` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_implementations`, `go_hints`, `go_tools`, `go_symbols`, `find_files`, `git_log`, `go_definition`, `go_hover`, `go_actions`, `git_branches`, `git_show`, `git_conflicts`, `module_updates` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
-| dependencies | `module_get`, `module_tidy` | ask |
+| edit | `go_rename`, `go_action_apply`, `text_replace` | ask |
+| git | `git_stage`, `git_commit`, `git_switch`, `git_merge`, `git_resolve` | ask |
+| dependencies | `module_get`, `module_tidy`, `go_tool_install` | ask |
 | network | `api_request_save`, `api_environment_save`, `api_routes_import`, `api_import`, `api_send`, `api_run` | ask |
-| database | `db_schema`, `db_rows`, `db_query`, `db_go_structs` | ask |
+| database | `db_schema`, `db_ddl`, `db_rows`, `db_count`, `db_query`, `db_go_structs` | ask |
 | database-write | `db_execute` | deny |
 
 The API client's reading tools (`api_list`, `api_request_get`,
 `api_routes`, `api_history`, `api_code`, `api_export`) are in read, and
 so is `db_connections`, which connects to nothing.
+
+Every module of the IDE is reachable over MCP (`internal/mcp/more.go`
+holds what was added last: definitions, hover, fixes, rename, replace,
+the local Git operations, available updates, tool installation, DDL and
+counts). Two classes exist for what changes the project: `edit` rewrites
+source files and `git` changes the local repository. Both ask.
+
+Left out whatever the policy: fetch, pull and push (no tool reaches a
+Git remote), discarding changes, a shell or the terminal, and anything
+that shows or takes a credential (adding a connection, API logins).
+`git_commit` records the subject of the message in the audit log, not
+its body.
 
 A tool can also demand confirmation for one call whatever the policy says,
 by setting `Confirm` in what it describes: under `allow` the call is then

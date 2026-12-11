@@ -351,7 +351,12 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"api_request_save": false, "api_environment_save": false, "api_routes_import": false, "api_import": false,
 		"api_send": false, "api_run": false,
 		"db_connections": true, "db_schema": true, "db_rows": true, "db_query": true, "db_go_structs": true,
-		"db_execute": false,
+		"db_execute":    false,
+		"go_definition": true, "go_hover": true, "go_actions": true, "git_branches": true, "git_show": true,
+		"module_updates": true, "db_ddl": true, "db_count": true,
+		"go_action_apply": false, "go_rename": false, "text_replace": false,
+		"git_stage": false, "git_commit": false, "git_switch": false, "git_merge": false, "git_resolve": false,
+		"go_tool_install": false,
 	}
 	for _, tool := range res.Tools {
 		readOnly, known := want[tool.Name]
@@ -988,11 +993,189 @@ func TestGitConflictsOverMCP(t *testing.T) {
 	if res := h.call(t, "git_conflicts", map[string]any{"path": "../outside.txt"}, nil); !res.IsError {
 		t.Error("a path outside the root was accepted")
 	}
-	// Nothing here merges or resolves.
+	// Resolving needs the git permission, which is asked about.
+	if res := h.call(t, "git_resolve", map[string]any{"path": "notes.txt", "side": "theirs"}, nil); !res.IsError {
+		t.Fatal("git_resolve ran without the git permission")
+	}
+	h.store.Set(h.root, permissions.Git, permissions.Allow)
+	var solved resolveOutput
+	if res := h.call(t, "git_resolve", map[string]any{"path": "notes.txt", "side": "theirs", "conflict": 1}, &solved); res.IsError || solved.Left != 0 || !solved.Staged {
+		t.Fatalf("git_resolve: %s %+v", resultText(res), solved)
+	}
+	var merged mergeOutput
+	if res := h.call(t, "git_merge", map[string]any{"action": "continue"}, &merged); res.IsError || merged.Outcome != "merged" || merged.Commit == "" {
+		t.Fatalf("git_merge continue: %s %+v", resultText(res), merged)
+	}
+	if data, _ := os.ReadFile(file); string(data) != "one\nTWO theirs\n" {
+		t.Errorf("after the merge: %q", data)
+	}
+	// Nothing here reaches a remote or throws work away.
 	tools, _ := h.ListTools(ctx, nil)
 	for _, tool := range tools.Tools {
-		if strings.Contains(tool.Name, "merge") || strings.Contains(tool.Name, "resolve") {
-			t.Errorf("%s: MCP must not change the repository", tool.Name)
+		for _, word := range []string{"push", "pull", "fetch", "discard", "reset", "shell", "terminal", "exec"} {
+			if strings.Contains(tool.Name, word) && tool.Name != "build_execute" && tool.Name != "db_execute" {
+				t.Errorf("%s: must not be an MCP tool", tool.Name)
+			}
 		}
+	}
+}
+
+func TestGitWorkOverMCP(t *testing.T) {
+	root := program(t, "")
+	ctx := context.Background()
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, kv := range [][2]string{{"GIT_AUTHOR_NAME", "T"}, {"GIT_AUTHOR_EMAIL", "t@example.test"}, {"GIT_COMMITTER_NAME", "T"}, {"GIT_COMMITTER_EMAIL", "t@example.test"}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	cmd := exec.CommandContext(ctx, "git", "init", "-q", "-b", "main")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	h := connect(t, root)
+	for name, args := range map[string]map[string]any{
+		"git_stage":  {"paths": []string{"main.go"}},
+		"git_commit": {"message": "first"},
+		"git_switch": {"branch": "topic", "create": true},
+		"git_merge":  {"branch": "topic"},
+	} {
+		if res := h.call(t, name, args, nil); !res.IsError {
+			t.Fatalf("%s ran without the git permission", name)
+		}
+	}
+	h.store.Set(h.root, permissions.Git, permissions.Allow)
+
+	if res := h.call(t, "git_stage", map[string]any{"paths": []string{"main.go", "go.mod"}}, nil); res.IsError {
+		t.Fatal(resultText(res))
+	}
+	for _, bad := range [][]string{{"../outside.txt"}, {}} {
+		if res := h.call(t, "git_stage", map[string]any{"paths": bad}, nil); !res.IsError {
+			t.Errorf("git_stage %v was accepted", bad)
+		}
+	}
+	if res := h.call(t, "git_commit", map[string]any{"message": "  "}, nil); !res.IsError {
+		t.Error("a commit without a message was accepted")
+	}
+	var c commitOutput
+	if res := h.call(t, "git_commit", map[string]any{"message": "first\n\nbody"}, &c); res.IsError || c.Commit == "" {
+		t.Fatalf("git_commit: %s", resultText(res))
+	}
+	// The message's body is not in the audit log; its subject is.
+	if e := h.lastEntry(t); e.Tool != "git_commit" || e.Params["subject"] != "first" || len(e.Params) != 1 {
+		t.Errorf("audit entry = %+v", e)
+	}
+	if res := h.call(t, "git_switch", map[string]any{"branch": "topic", "create": true}, nil); res.IsError {
+		t.Fatal(resultText(res))
+	}
+	os.WriteFile(filepath.Join(root, "extra.txt"), []byte("x\n"), 0o644)
+	h.call(t, "git_stage", map[string]any{"paths": []string{"extra.txt"}}, nil)
+	h.call(t, "git_stage", map[string]any{"paths": []string{"extra.txt"}, "unstage": true}, nil)
+	var st struct {
+		Files []struct {
+			Path      string
+			Untracked bool
+		}
+	}
+	if res := h.call(t, "git_status", nil, &st); res.IsError || len(st.Files) != 1 || !st.Files[0].Untracked {
+		t.Fatalf("after unstaging: %s %+v", resultText(res), st)
+	}
+	h.call(t, "git_stage", map[string]any{"paths": []string{"extra.txt"}}, nil)
+	h.call(t, "git_commit", map[string]any{"message": "extra"}, nil)
+	if res := h.call(t, "git_switch", map[string]any{"branch": "main"}, nil); res.IsError {
+		t.Fatal(resultText(res))
+	}
+	var b branchesOutput
+	if res := h.call(t, "git_branches", nil, &b); res.IsError || len(b.Branches) != 2 || b.Branches[0].Name != "main" || !b.Branches[0].Current {
+		t.Fatalf("git_branches: %s %+v", resultText(res), b)
+	}
+	var m mergeOutput
+	if res := h.call(t, "git_merge", map[string]any{"branch": "topic"}, &m); res.IsError || m.Outcome != "fast-forward" {
+		t.Fatalf("git_merge: %s %+v", resultText(res), m)
+	}
+	for _, bad := range []map[string]any{{}, {"branch": "topic", "action": "abort"}, {"action": "rebase"}, {"action": "abort"}, {"branch": "-x"}} {
+		if res := h.call(t, "git_merge", bad, nil); !res.IsError {
+			t.Errorf("git_merge %v was accepted", bad)
+		}
+	}
+	var show showOutput
+	if res := h.call(t, "git_show", map[string]any{"commit": m.Commit}, &show); res.IsError || !strings.Contains(show.Text, "extra.txt") {
+		t.Fatalf("git_show: %s", resultText(res))
+	}
+	if res := h.call(t, "git_show", map[string]any{"commit": "main"}, nil); !res.IsError {
+		t.Error("git_show took a branch name")
+	}
+}
+
+func TestEditingOverMCP(t *testing.T) {
+	root := t.TempDir()
+	goModule(t, root, "example.test/app")
+	src := "package main\n\n// helper doubles.\nfunc helper(n int) int { return n * 2 }\n\nfunc main() {\n\t_ = helper(2)\n}\n"
+	os.WriteFile(filepath.Join(root, "main.go"), []byte(src), 0o644)
+	os.WriteFile(filepath.Join(root, "notes.txt"), []byte("call helper here\nand Helper there\n"), 0o644)
+	h := connect(t, root)
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(root, name))
+		return string(data)
+	}
+
+	var def referencesOutput
+	if res := h.call(t, "go_definition", map[string]any{"path": "main.go", "line": 7, "column": 6}, &def); res.IsError || len(def.References) != 1 || def.References[0].Line != 4 {
+		t.Fatalf("go_definition: %s %+v", resultText(res), def)
+	}
+	var hover hoverOutput
+	if res := h.call(t, "go_hover", map[string]any{"path": "main.go", "line": 7, "column": 6}, &hover); res.IsError || !strings.Contains(hover.Text, "helper doubles") {
+		t.Fatalf("go_hover: %s %+v", resultText(res), hover)
+	}
+	var acts actionsOutput
+	if res := h.call(t, "go_actions", map[string]any{"path": "main.go", "line": 7, "column": 6}, &acts); res.IsError {
+		t.Fatalf("go_actions: %s", resultText(res))
+	}
+
+	// Writing needs the edit permission, which is asked about.
+	rename := map[string]any{"path": "main.go", "line": 4, "column": 6, "newName": "twice"}
+	if res := h.call(t, "go_rename", rename, nil); !res.IsError || read("main.go") != src {
+		t.Fatal("go_rename ran without the edit permission")
+	}
+	if res := h.call(t, "text_replace", map[string]any{"query": "helper", "replacement": "x"}, nil); !res.IsError {
+		t.Fatal("text_replace ran without the edit permission")
+	}
+	h.store.Set(h.root, permissions.Edit, permissions.Allow)
+
+	// Three edits: the declaration, the call, and the name in the comment.
+	var plan rewriteOutput
+	rename["dryRun"] = true
+	if res := h.call(t, "go_rename", rename, &plan); res.IsError || plan.Written || len(plan.Files) != 1 || plan.Files[0].File != "main.go" || plan.Files[0].Edits != 3 || read("main.go") != src {
+		t.Fatalf("dry run: %s %+v", resultText(res), plan)
+	}
+	rename["dryRun"] = false
+	if res := h.call(t, "go_rename", rename, &plan); res.IsError || !plan.Written || !strings.Contains(read("main.go"), "func twice(n int)") || strings.Contains(read("main.go"), "helper(2)") {
+		t.Fatalf("rename: %s %+v %q", resultText(res), plan, read("main.go"))
+	}
+	if res := h.call(t, "go_rename", map[string]any{"path": "notes.txt", "line": 1, "column": 1, "newName": "x"}, nil); !res.IsError {
+		t.Error("go_rename took a file that is not Go")
+	}
+
+	// The rename took the word out of main.go: notes.txt has it twice,
+	// once with a capital.
+	var rep replaceOutput
+	if res := h.call(t, "text_replace", map[string]any{"query": "helper", "replacement": "twice", "dryRun": true}, &rep); res.IsError || rep.Written || rep.Total != 2 {
+		t.Fatalf("replace dry run: %s %+v", resultText(res), rep)
+	}
+	if res := h.call(t, "text_replace", map[string]any{"query": "helper", "replacement": "twice", "caseSensitive": true}, &rep); res.IsError || !rep.Written || rep.Total != 1 {
+		t.Fatalf("replace: %s %+v", resultText(res), rep)
+	}
+	if got := read("notes.txt"); got != "call twice here\nand Helper there\n" {
+		t.Errorf("notes.txt = %q", got)
+	}
+	// What was searched for is not kept in the audit log.
+	if e := h.lastEntry(t); e.Tool != "text_replace" || e.Params["query"] != nil || e.Params["replacement"] != nil {
+		t.Errorf("audit entry = %+v", e)
+	}
+	if res := h.call(t, "text_replace", map[string]any{"query": "(", "replacement": "x", "regexp": true}, nil); !res.IsError {
+		t.Error("a broken regular expression was accepted")
+	}
+	if res := h.call(t, "go_tool_install", map[string]any{"name": "rm"}, nil); !res.IsError {
+		t.Error("go_tool_install took a tool the IDE does not know")
 	}
 }

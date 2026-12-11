@@ -130,8 +130,31 @@ Point an MCP client at the server, for example in Claude Code:
 claude mcp add pudim -- /path/to/bin/pudim mcp serve /path/to/your/project
 ```
 
-By default reading is allowed and everything else asks. See and change
-that with `pudim mcp permissions`, or in the MCP tab of the window.
+Every module of the IDE has its tools there, 56 in all:
+
+| Module | Tools |
+|---|---|
+| Project and files | `project_inspect`, `find_files`, `search_text`, `text_replace` |
+| Go code (gopls) | `go_symbols`, `go_definition`, `go_references`, `go_implementations`, `go_hover`, `go_hints`, `go_actions`, `go_action_apply`, `go_rename` |
+| Build, run, test, debug | `build_execute`, `app_run`, `run_config_list`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` |
+| Modules and tools | `module_list`, `module_updates`, `module_get`, `module_tidy`, `go_tools`, `go_tool_install` |
+| Git | `git_status`, `git_diff`, `git_log`, `git_show`, `git_branches`, `git_conflicts`, `git_stage`, `git_commit`, `git_switch`, `git_merge`, `git_resolve` |
+| API client | the twelve `api_*` tools |
+| Databases | `db_connections`, `db_schema`, `db_ddl`, `db_rows`, `db_count`, `db_query`, `db_go_structs`, `db_execute` |
+
+What each may do is decided by permission classes, checked in the
+server before a tool runs. Reading the project is allowed; changing a
+database is denied; everything else **asks you** for each call:
+compiling, running code, rewriting source files (`edit`), changing the
+local repository (`git`), dependencies, HTTP requests, reading a
+database. See and change that with `pudim mcp permissions`, or in the
+MCP tab of the window. A client that cannot show the question is
+refused.
+
+Left out on purpose, whatever the permissions: fetch, pull and push
+(nothing an agent does here reaches a Git remote), discarding changes,
+a shell or the terminal, and anything that would show or take a
+password, token or key.
 
 ## API client
 
@@ -771,7 +794,8 @@ pudim git merge --continue         # or --abort
 ```
 
 MCP clients can read the state of a merge and a file's conflicts with
-`git_conflicts`; they cannot merge or resolve.
+`git_conflicts`, and with the `git` permission, which asks by default,
+merge with `git_merge` and keep a side with `git_resolve`.
 
 Known limitations: only local branches are merged (fetch first, then
 merge the tracking branch from a terminal); no rebase, no cherry-pick;
@@ -781,7 +805,8 @@ side.
 
 Not there yet: rebasing, choosing among several remotes, tags, and force push (which
 will need its own confirmation). MCP clients get no fetch, pull or push
-tool: `git_status` reports ahead and behind, and that is all.
+tool: `git_status` reports ahead and behind, and what they commit stays
+local until you push it.
 
 ## Tests
 

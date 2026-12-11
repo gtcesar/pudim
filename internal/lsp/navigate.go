@@ -226,3 +226,32 @@ func FileHints(ctx context.Context, root, file string, from, to int) ([]Hint, er
 	}
 	return c.InlayHints(ctx, file, text, from-1, to-1)
 }
+
+// FindDefinition says where the symbol at a place in a file is declared.
+func FindDefinition(ctx context.Context, root, file string, line, column int) ([]Ref, error) {
+	var refs []Ref
+	err := session(ctx, root, file, line, column, func(c *Client, path string, pos Position) error {
+		locs, err := c.Definition(ctx, path, pos)
+		refs = Refs(locs, nil)
+		return err
+	})
+	return refs, err
+}
+
+// HoverAt is the server's description of the symbol at a place in a
+// file: its declaration and its documentation, as plain text.
+func HoverAt(ctx context.Context, root, file string, line, column int) (string, error) {
+	var text string
+	err := session(ctx, root, file, line, column, func(c *Client, path string, pos Position) error {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := c.DidOpen(path, string(data)); err != nil {
+			return err
+		}
+		text, err = c.Hover(ctx, path, pos)
+		return err
+	})
+	return text, err
+}

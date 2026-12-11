@@ -29,6 +29,13 @@ const (
 	Build Class = "build"
 	// Execute runs code from the project.
 	Execute Class = "execute"
+	// Edit rewrites source files of the project: a rename, a fix the
+	// language server offers, a replacement across files. What it
+	// writes stays inside the workspace.
+	Edit Class = "edit"
+	// Git changes the local repository: what is staged, commits,
+	// branches, merges. Nothing in it reaches a remote.
+	Git Class = "git"
 	// Dependencies changes go.mod and go.sum and downloads third-party code.
 	Dependencies Class = "dependencies"
 	// Network sends HTTP requests from the user's machine through the
@@ -49,7 +56,7 @@ const (
 )
 
 // Classes lists every class, least dangerous first.
-var Classes = []Class{Read, Build, Execute, Dependencies, Network, Database, DatabaseWrite}
+var Classes = []Class{Read, Build, Execute, Edit, Git, Dependencies, Network, Database, DatabaseWrite}
 
 // Describe says in plain words what a class permits.
 func Describe(c Class) string {
@@ -60,8 +67,12 @@ func Describe(c Class) string {
 		return "compile project code"
 	case Execute:
 		return "run project code"
+	case Edit:
+		return "rewrite source files: rename a symbol, apply a fix, replace text across files"
+	case Git:
+		return "stage, commit, switch branches and merge in the local repository (never push)"
 	case Dependencies:
-		return "add, update or remove dependencies"
+		return "add, update or remove dependencies, and install Go tools"
 	case Network:
 		return "send HTTP requests with the API client and change its saved requests"
 	case Database:
@@ -91,7 +102,7 @@ type Policy map[Class]Decision
 // reading the project is allowed, changing a database is refused, and
 // everything else needs confirmation.
 func Default() Policy {
-	return Policy{Read: Allow, Build: Ask, Execute: Ask, Dependencies: Ask, Network: Ask, Database: Ask, DatabaseWrite: Deny}
+	return Policy{Read: Allow, Build: Ask, Execute: Ask, Edit: Ask, Git: Ask, Dependencies: Ask, Network: Ask, Database: Ask, DatabaseWrite: Deny}
 }
 
 // For returns the decision for a class. A class missing from the policy, or

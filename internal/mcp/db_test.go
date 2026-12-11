@@ -351,3 +351,26 @@ func TestDBQueryIsReadOnlyOnTheServer(t *testing.T) {
 		})
 	}
 }
+
+func TestDBDDLAndCount(t *testing.T) {
+	h := connect(t, dbProject(t))
+	if res := h.call(t, "db_count", map[string]any{"connection": "shop", "table": "customers"}, nil); !res.IsError {
+		t.Fatal("db_count ran without the database permission")
+	}
+	h.store.Set(h.root, permissions.Database, permissions.Allow)
+	var n dbCountOutput
+	if res := h.call(t, "db_count", map[string]any{"connection": "shop", "table": "customers"}, &n); res.IsError || n.Rows != 300 {
+		t.Fatalf("db_count: %s %+v", resultText(res), n)
+	}
+	if res := h.call(t, "db_count", map[string]any{"connection": "shop", "table": "customers",
+		"filters": []map[string]any{{"column": "note", "op": "null"}}}, &n); res.IsError || n.Rows != 150 {
+		t.Fatalf("db_count filtered: %s %+v", resultText(res), n)
+	}
+	var ddl dbDDLOutput
+	if res := h.call(t, "db_ddl", map[string]any{"connection": "shop", "table": "customers"}, &ddl); res.IsError || !strings.Contains(ddl.SQL, "CREATE TABLE") || !strings.Contains(ddl.SQL, "email") {
+		t.Fatalf("db_ddl: %s %+v", resultText(res), ddl)
+	}
+	if res := h.call(t, "db_ddl", map[string]any{"connection": "shop", "table": "nope"}, nil); !res.IsError {
+		t.Error("the DDL of a table that is not there was given")
+	}
+}
