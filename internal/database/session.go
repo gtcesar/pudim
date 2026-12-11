@@ -164,6 +164,11 @@ func (se *Session) ReadOnly() (enforced bool, how string) {
 // tables.
 func (se *Session) HasSchemas() bool { return se.d.hasSchemas() }
 
+// HasRoutines says whether the server has stored procedures and
+// functions at all; HasSequences, sequences.
+func (se *Session) HasRoutines() bool  { return se.d.hasRoutines() }
+func (se *Session) HasSequences() bool { return se.d.hasSequences() }
+
 // Quote writes a name the way this server reads names.
 func (se *Session) Quote(name string) string { return se.d.quote(name) }
 

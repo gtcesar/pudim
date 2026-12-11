@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -335,6 +336,41 @@ func TestCatalogue(t *testing.T) {
 				t.Errorf("a table that is not there: %v", err)
 			}
 
+			// The SQL that makes them: the table's, with what hangs on
+			// it, and the view's.
+			ddl, err := se.DDL(ctx, Ref{Schema: tg.schema, Name: "orders"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{"CREATE TABLE", "customer_id", "orders_customer_total", "REFERENCES", "CASCADE", "orders_stamp", "total"} {
+				if !strings.Contains(ddl, part) {
+					t.Errorf("the SQL of orders lacks %q:\n%s", part, ddl)
+				}
+			}
+			if rebuilt := strings.HasPrefix(ddl, rebuiltNote); rebuilt != (name == "postgres") {
+				t.Errorf("rebuilt=%v:\n%s", rebuilt, ddl)
+			}
+			if name == "postgres" {
+				// What was written again is SQL the server takes: it
+				// makes the same table under another name.
+				again := strings.ReplaceAll(strings.SplitN(ddl, ";", 2)[0], `"orders"`, `"orders_again"`)
+				again = strings.NewReplacer("orders_customer", "again_customer", "orders_total_positive", "again_positive", "orders_pkey", "again_pkey").Replace(again)
+				db, _ := se.pool("")
+				if _, err := db.ExecContext(ctx, again); err != nil {
+					t.Errorf("the rebuilt SQL does not run: %v\n%s", err, again)
+				}
+				twin, err := se.Table(ctx, Ref{Schema: tg.schema, Name: "orders_again"})
+				if err != nil || !reflect.DeepEqual(columnNames(twin), columnNames(orders)) || !twin.Columns[3].Generated || len(twin.ForeignKeys) != 1 {
+					t.Errorf("the twin: %+v %v", twin, err)
+				}
+				db.ExecContext(ctx, `DROP TABLE pudim_meta.orders_again`)
+				se.Refresh()
+				objects, _ = se.Objects(ctx, "", tg.schema)
+			}
+			if ddl, err = se.DDL(ctx, Ref{Schema: tg.schema, Name: "big_orders"}); err != nil || !strings.Contains(ddl, "VIEW") || !strings.Contains(ddl, "100") {
+				t.Errorf("the SQL of the view: %v\n%s", err, ddl)
+			}
+
 			routines, err := se.Routines(ctx, "", tg.schema)
 			if err != nil {
 				t.Fatal(err)
@@ -521,5 +557,77 @@ func TestConnectFailures(t *testing.T) {
 	se.Close()
 	if err := se.Ping(ctx); err == nil {
 		t.Error("a closed session answered")
+	}
+}
+
+// Pages of rows: in the key's order, none twice, values as text.
+func TestRows(t *testing.T) {
+	for name, make := range map[string]func(*testing.T) target{"sqlite": sqliteTarget, "mysql": mysqlTarget, "postgres": postgresTarget} {
+		t.Run(name, func(t *testing.T) {
+			tg := make(t)
+			_, se := connect(t, tg)
+			ctx := context.Background()
+			db, _ := se.pool("")
+			table := qualified(se, tg.schema, "customers")
+			for i := 1; i <= 7; i++ {
+				nm := any(fmt.Sprintf("name %d", i))
+				if i == 3 {
+					nm = nil
+				}
+				insert := "INSERT INTO " + table + " (email, name) VALUES (?, ?)"
+				if name == "postgres" {
+					insert = "INSERT INTO " + table + " (email, name) VALUES ($1, $2)"
+				}
+				// Out of order, so that the order seen is the key's.
+				if _, err := db.ExecContext(ctx, insert, fmt.Sprintf("u%d@x.test", 8-i), nm); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ref := Ref{Schema: tg.schema, Name: "customers"}
+			first, err := se.Rows(ctx, ref, 3, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(first.Rows) != 3 || !first.More || len(first.Columns) != 4 || first.Columns[1].Name != "email" {
+				t.Fatalf("%+v", first)
+			}
+			if first.Rows[0][0].Text != "1" || first.Rows[0][1].Text != "u7@x.test" || first.Rows[0][2].Text != "name 1" {
+				t.Errorf("first row %+v", first.Rows[0])
+			}
+			if c := first.Rows[2][2]; !c.Null || c.Text != "" {
+				t.Errorf("a null: %+v", c)
+			}
+			if c := first.Rows[0][3]; c.Null || !strings.HasPrefix(c.Text, "20") {
+				t.Errorf("a time: %+v", c)
+			}
+			last, err := se.Rows(ctx, ref, 3, 6)
+			if err != nil || len(last.Rows) != 1 || last.More || last.Rows[0][0].Text != "7" || last.Offset != 6 {
+				t.Errorf("last page %+v %v", last, err)
+			}
+			if view, err := se.Rows(ctx, Ref{Schema: tg.schema, Name: "big_orders"}, 10, 0); err != nil || len(view.Rows) != 0 || len(view.Columns) != 2 {
+				t.Errorf("an empty view: %+v %v", view, err)
+			}
+		})
+	}
+}
+
+func TestCell(t *testing.T) {
+	long := strings.Repeat("é", MaxCell)
+	for _, tc := range []struct {
+		in   any
+		want Cell
+	}{
+		{nil, Cell{Null: true}},
+		{[]byte("plain"), Cell{Text: "plain"}},
+		{[]byte{0xff, 0x00, 0x10}, Cell{Text: "0xff0010", Binary: true}},
+		{make([]byte, 40), Cell{Text: "0x00000000000000000000000000000000… (40 bytes)", Binary: true}},
+		{int64(-7), Cell{Text: "-7"}},
+		{1.5, Cell{Text: "1.5"}},
+		{true, Cell{Text: "true"}},
+		{long, Cell{Text: strings.Repeat("é", MaxCell/2), Cut: true}},
+	} {
+		if got := cell(tc.in); got != tc.want {
+			t.Errorf("%v: %+v", tc.in, got)
+		}
 	}
 }

@@ -109,6 +109,8 @@ Usage:
   {cmd} db databases <id>      databases of the server (JSON)
   {cmd} db schemas|tables|routines|sequences <id> [-d database] [-s schema]
   {cmd} db describe <id> <table> [-d database] [-s schema]
+  {cmd} db ddl <id> <table> [-d database] [-s schema]      the SQL that makes it (JSON)
+  {cmd} db rows <id> <table> [--limit n] [--offset n] [-d database] [-s schema]   a page of its rows
                                columns, keys, indexes, constraints and triggers (JSON)
   {cmd} doctor                 show the Go installation and the tools the IDE uses
   {cmd} tools                  the same tools as JSON

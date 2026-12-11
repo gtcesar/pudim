@@ -68,6 +68,19 @@ progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 2
 	border: 1px solid alpha(@theme_fg_color, 0.13); border-radius: 8px; padding: 9px;
 }
 .pudim-value { font-family: monospace; font-size: 0.9em; }
+.pudim-db-bar { padding: 5px 10px; }
+.pudim-db-pager { padding: 4px 10px; }
+.pudim-db-pager button { min-height: 22px; padding: 1px 10px; }
+.pudim-env { font-size: 0.72em; font-weight: 800; padding: 1px 7px; border-radius: 4px;
+  background-color: alpha(@theme_fg_color, 0.10); }
+.pudim-env-production { background-color: #cf222e; color: #ffffff; }
+.pudim-env-staging { background-color: #d4a72c; color: #1f2328; }
+.pudim-env-development { background-color: alpha(#2da44e, 0.28); }
+columnview.pudim-grid > header > button { padding: 3px 8px; font-weight: 600; font-size: 0.92em; }
+columnview.pudim-grid > listview > row > cell { padding: 2px 8px; }
+columnview.pudim-grid > listview > row { min-height: 22px; }
+columnview.pudim-grid > listview > row:nth-child(even):not(:selected) { background-color: alpha(@theme_fg_color, 0.028); }
+.pudim-grid-null { opacity: 0.45; font-style: italic; }
 .pudim-api-bar { padding: 6px 10px; }
 .pudim-method { font-family: monospace; font-size: 0.8em; font-weight: 800; }
 .pudim-method-get, .pudim-method-head, .pudim-method-options { color: #2da44e; }

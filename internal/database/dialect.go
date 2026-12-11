@@ -23,6 +23,10 @@ type dialect interface {
 	// hasSchemas says there are schemas between a database and its
 	// tables.
 	hasSchemas() bool
+	// hasRoutines and hasSequences say whether the server has stored
+	// procedures and functions, and sequences, at all.
+	hasRoutines() bool
+	hasSequences() bool
 	// readOnly is how the server is asked to refuse changes, in words
 	// for the user; "" when it cannot be asked.
 	readOnly() string
@@ -37,6 +41,14 @@ type dialect interface {
 	schemas(ctx context.Context, q queryer, database string) ([]string, error)
 	objects(ctx context.Context, q queryer, database, schema string) ([]Object, error)
 	table(ctx context.Context, q queryer, ref Ref) (*Table, error)
+	// qualified is a table's name in full, as a query on its pool
+	// writes it.
+	qualified(ref Ref) string
+	// page is the end of a query that takes limit rows after offset, in
+	// the order of the quoted names in order.
+	page(order []string, limit, offset int) string
+	// ddl is the SQL that makes t; see Session.DDL.
+	ddl(ctx context.Context, q queryer, t *Table) (string, error)
 	routines(ctx context.Context, q queryer, database, schema string) ([]Routine, error)
 	sequences(ctx context.Context, q queryer, database, schema string) ([]string, error)
 }
@@ -163,3 +175,10 @@ const (
 	poolIdle = 2
 	poolLife = 5 * time.Minute
 )
+
+func (postgresDialect) hasRoutines() bool   { return true }
+func (postgresDialect) hasSequences() bool  { return true }
+func (sqliteDialect) hasRoutines() bool     { return false }
+func (sqliteDialect) hasSequences() bool    { return false }
+func (sqlserverDialect) hasRoutines() bool  { return true }
+func (sqlserverDialect) hasSequences() bool { return true }

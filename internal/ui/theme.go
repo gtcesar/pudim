@@ -49,6 +49,9 @@ func (w *window) setTheme(id string, remember bool) {
 	if w.api != nil {
 		w.api.retheme(scheme)
 	}
+	if w.db != nil {
+		w.db.retheme(scheme)
+	}
 	// GtkSourceView 5 schemes declare their variant; older ones that say
 	// nothing are treated as light.
 	chrome := gtk.InterfaceColorSchemeLight

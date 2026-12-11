@@ -11,7 +11,7 @@ import (
 )
 
 // sidebarPages are the page names a session may ask for.
-var sidebarPages = map[string]bool{"files": true, "search": true, "git": true, "outline": true, "modules": true, "api": true}
+var sidebarPages = map[string]bool{"files": true, "search": true, "git": true, "outline": true, "modules": true, "api": true, "db": true}
 
 // sessionState describes the window as it is now, for internal/session.
 func (w *window) sessionState() session.State {

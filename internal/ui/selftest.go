@@ -2,10 +2,12 @@ package ui
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"github.com/gtcesar/pudim/assets"
 	"github.com/gtcesar/pudim/internal/apiclient"
 	"github.com/gtcesar/pudim/internal/apiexchange"
+	"github.com/gtcesar/pudim/internal/database"
 	"github.com/gtcesar/pudim/internal/debug"
 	"github.com/gtcesar/pudim/internal/git"
 	"github.com/gtcesar/pudim/internal/gotest"
@@ -1864,7 +1866,7 @@ func selfTestAPILive(w *window, say, fail func(string, ...any), then func()) {
 		store.Delete("live")
 		store.ForgetTokens()
 		a.reload()
-		then()
+		selfTestDB(w, say, fail, then)
 	}
 	answered := func(t *apiTab) func() bool {
 		return func() bool { return t.stop == nil && t.res.res != nil }
@@ -1962,6 +1964,215 @@ func selfTestAPILive(w *window, say, fail func(string, ...any), then func()) {
 								})
 							})
 						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// selfTestDB drives the database client against a real SQLite file: the
+// tree read a level at a time, a table opened with its rows in pages and
+// its structure, the form that makes a connection, and closing it all.
+// Passwords go to memory: a self-test never touches the credential
+// store.
+func selfTestDB(w *window, say, fail func(string, ...any), then func()) {
+	dir, err := os.MkdirTemp("", "pudim-selftest-db")
+	if err != nil {
+		fail("db: %v", err)
+		then()
+		return
+	}
+	file := filepath.Join(dir, "shop.db")
+	raw, err := sql.Open("sqlite3", file)
+	if err == nil {
+		for _, stmt := range []string{
+			`CREATE TABLE customers (id INTEGER PRIMARY KEY, email VARCHAR(120) NOT NULL, name VARCHAR(80) DEFAULT 'anonymous', note TEXT)`,
+			`CREATE UNIQUE INDEX customers_email ON customers (email)`,
+			`CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE, total DECIMAL(10,2) NOT NULL DEFAULT 0)`,
+			`CREATE VIEW big_orders AS SELECT id, total FROM orders WHERE total > 100`,
+			`CREATE TRIGGER orders_stamp BEFORE INSERT ON orders BEGIN SELECT 1; END`,
+			`INSERT INTO customers (email, name, note) VALUES ('first@x.test', NULL, 'two' || char(10) || 'lines')`,
+			`WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 450)
+			 INSERT INTO customers (email, name) SELECT 'u' || i || '@x.test', 'name ' || i FROM n`,
+		} {
+			if _, err = raw.Exec(stmt); err != nil {
+				break
+			}
+		}
+		raw.Close()
+	}
+	if err != nil {
+		fail("db: the fixture: %v", err)
+		then()
+		return
+	}
+
+	p := w.db
+	p.store = database.Open(w.root, &database.MemorySecrets{})
+	conn := database.Connection{ID: "selftest-db", Name: "Selftest shop", Driver: database.SQLite, File: file,
+		Environment: database.Production, ReadOnly: true, Scope: database.ScopeProject}
+	if err := p.store.Save(conn); err != nil {
+		fail("db: %v", err)
+	}
+	w.sidebar.SetVisibleChildName("db")
+	if p.built {
+		p.reload()
+	}
+	done := func() {
+		for len(p.tabs) > 0 {
+			p.closeTab(p.tabs[0])
+		}
+		p.shutdown()
+		p.store.Delete("selftest-db")
+		p.store.Delete("made-here")
+		p.reload()
+		os.RemoveAll(dir)
+		w.sidebar.SetVisibleChildName("files")
+		then()
+	}
+	root := func() *dbNode {
+		for i := uint(0); i < p.roots.NItems(); i++ {
+			if n := p.nodes[p.roots.String(i)]; n != nil && n.conn == "selftest-db" {
+				return n
+			}
+		}
+		return nil
+	}
+	child := func(n *dbNode, label string) *dbNode {
+		for _, c := range n.children {
+			if c.label == label {
+				return c
+			}
+		}
+		return nil
+	}
+	labels := func(n *dbNode) string {
+		var out []string
+		for _, c := range n.children {
+			out = append(out, strings.TrimSpace(c.label+" "+c.detail))
+		}
+		return strings.Join(out, " | ")
+	}
+	// open expands a row the way a click on its arrow does, and waits
+	// for what that reads.
+	open := func(n *dbNode, next func()) {
+		row := p.rowOf(n)
+		if row == nil {
+			fail("db: %s has no row", n.label)
+			done()
+			return
+		}
+		row.SetExpanded(true)
+		waitFor("db "+n.label, 10000, func() bool { return n.loaded }, func(f string, a ...any) { fail(f, a...); done() }, next)
+	}
+
+	c := root()
+	if c == nil {
+		fail("db: the connection is not in the tree")
+		done()
+		return
+	}
+	say("db: page built=%v centre=%s rail=%v connections=%d row=%q closed tint=%s asked nothing yet=%v",
+		p.built, w.centre.VisibleChildName(), w.rail["db"].Active(), p.roots.NItems(), c.label+" "+c.detail, c.tint, len(p.sessions) == 0 && !c.loaded)
+	open(c, func() {
+		say("db: connected sessions=%d tint=%s under it=%q status=%q", len(p.sessions), c.tint, labels(c), strings.SplitN(p.status.Text(), "\n", 2)[0])
+		tables := child(c, "Tables")
+		if tables == nil {
+			fail("db: no Tables heading")
+			done()
+			return
+		}
+		say("db: tables not read before they are opened=%v", !tables.loaded)
+		open(tables, func() {
+			say("db: tables=%q count=%s", labels(tables), tables.detail)
+			orders := child(tables, "orders")
+			open(orders, func() {
+				cols := child(orders, "Columns")
+				say("db: orders holds %q columns=%q icons=%s/%s", labels(orders), labels(cols), cols.children[0].icon, cols.children[1].icon)
+				p.find("customer_i", false)
+				sel := p.selected()
+				found := sel != nil && sel.label == "customer_id"
+				p.find("customers_email", false)
+				say("db: find selects a column that was read=%v and not an index that was not=%v", found, p.selected() == sel)
+				customers := child(tables, "customers")
+				p.openTable(customers)
+				t := p.current()
+				read := func(prefix string) func() bool {
+					return func() bool { return t.table != nil && strings.HasPrefix(t.where.Text(), prefix) }
+				}
+				bad := func(f string, a ...any) { fail(f, a...); done() }
+				waitFor("db table", 10000, read("Rows 1 "), bad, func() {
+					var titles []string
+					for _, col := range t.data.cols {
+						titles = append(titles, col.Title())
+					}
+					first := t.data.rows[0]
+					say("db: table tab pages=%d where=%q columns=%q rows=%d first=%q null=%v prev=%v next=%v",
+						t.sections.NPages(), t.where.Text(), strings.Join(titles, "|"), len(t.data.rows), first[1].text, first[2].null,
+						t.prev.Sensitive(), t.next.Sensitive())
+					var tabs []string
+					for i := 0; i < t.sections.NPages(); i++ {
+						tabs = append(tabs, t.sections.TabLabelText(t.sections.NthPage(i)))
+					}
+					start, end := t.sql.Bounds()
+					ddl := t.sql.Text(start, end, false)
+					say("db: sections=%q structure rows=%d key=%q default=%q indexes=%d sql has table=%v index=%v",
+						strings.Join(tabs, "|"), len(t.structure.rows), t.structure.rows[0][5].text, t.structure.rows[2][4].text,
+						len(t.indexes.rows), strings.Contains(ddl, "CREATE TABLE customers"), strings.Contains(ddl, "customers_email"))
+					copied := ""
+					t.data.copyText = func(s string) { copied = s }
+					t.data.sel.SelectItem(0, true)
+					t.data.sel.SelectItem(1, false)
+					t.data.copySelection()
+					say("db: copied %q", copied)
+					t.next.Activate()
+					waitFor("db second page", 10000, read("Rows 201 "), bad, func() {
+						say("db: second page where=%q first id=%s", t.where.Text(), t.data.rows[0][0].text)
+						t.next.Activate()
+						waitFor("db last page", 10000, read("Rows 401 "), bad, func() {
+							say("db: last page where=%q rows=%d next=%v", t.where.Text(), len(t.data.rows), t.next.Sensitive())
+						})
+					})
+				})
+			})
+		})
+	})
+	// The view's node exists only once Views was opened: that part waits
+	// for it apart from the chain above.
+	waitFor("db chain", 60000, func() bool {
+		t := p.current()
+		return t != nil && strings.HasPrefix(t.where.Text(), "Rows 401 ")
+	}, func(f string, a ...any) { fail(f, a...); done() }, func() {
+		views := child(c, "Views")
+		open(views, func() {
+			p.openTable(child(views, "big_orders"))
+			v := p.current()
+			waitFor("db view", 10000, func() bool { return v.table != nil && v.where.Text() == "No rows" }, func(f string, a ...any) { fail(f, a...); done() }, func() {
+				say("db: view tabs=%d where=%q kind=%s", len(p.tabs), v.where.Text(), v.table.Kind)
+
+				// The form: a new connection, tested before it is saved.
+				f := p.edit(nil)
+				f.driver.SetSelected(3)
+				f.name.SetText("Made Here!")
+				f.file.SetText(filepath.Join(dir, "nowhere.db"))
+				say("db: form id follows the name=%q host hidden=%v file shown=%v", f.id.Text(), !f.user.Visible(), f.file.Visible())
+				f.runTest()
+				waitFor("db form test", 10000, func() bool { return f.testing == nil }, func(f string, a ...any) { fail(f, a...); done() }, func() {
+					say("db: form test of a missing file fails=%v", f.result.HasCSSClass("error") && f.result.Text() != "")
+					f.file.SetText(file)
+					f.runTest()
+					waitFor("db form test 2", 10000, func() bool { return f.testing == nil }, func(f string, a ...any) { fail(f, a...); done() }, func() {
+						before := p.roots.NItems()
+						say("db: form test=%q saved nothing yet=%v", f.result.Text(), before == 1)
+						f.save()
+						made, err := p.store.Get("made-here")
+						say("db: form saved connections=%d file=%v err=%v modals=%d", p.roots.NItems(), made != nil && made.File == file, err, closeModals())
+
+						c = root()
+						p.disconnect(c)
+						say("db: disconnected sessions=%d tabs=%d centre page=%s tint=%s", len(p.sessions), len(p.tabs), p.pages.VisibleChildName(), c.tint)
+						done()
 					})
 				})
 			})

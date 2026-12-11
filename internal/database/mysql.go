@@ -15,9 +15,11 @@ import (
 // column names.
 type mysqlDialect struct{ maria bool }
 
-func (mysqlDialect) defaultPort() int  { return 3306 }
-func (mysqlDialect) perDatabase() bool { return false }
-func (mysqlDialect) hasSchemas() bool  { return false }
+func (mysqlDialect) defaultPort() int     { return 3306 }
+func (mysqlDialect) perDatabase() bool    { return false }
+func (mysqlDialect) hasSchemas() bool     { return false }
+func (d mysqlDialect) hasRoutines() bool  { return true }
+func (d mysqlDialect) hasSequences() bool { return d.maria }
 
 func (mysqlDialect) readOnly() string {
 	return "every transaction of the session is read-only (SET SESSION TRANSACTION READ ONLY); SQL typed by hand can turn that off"

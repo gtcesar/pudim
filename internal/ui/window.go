@@ -129,6 +129,7 @@ type window struct {
 	run      *runPanel
 	modules  *modulesPanel
 	api      *apiPanel
+	db       *dbPanel
 	search   *searchPanel
 	git      *gitPanel
 	refs     *refsPanel
@@ -234,6 +235,8 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.sidebar.AddTitled(w.modules.widget, "modules", "Modules")
 	w.api = newAPIPanel(w)
 	w.sidebar.AddTitled(w.api.widget, "api", "API")
+	w.db = newDBPanel(w)
+	w.sidebar.AddTitled(w.db.widget, "db", "Databases")
 	w.sidebar.NotifyProperty("visible-child", func() {
 		w.showSidePage()
 		switch w.sidebar.VisibleChildName() {
@@ -245,6 +248,8 @@ func newWindow(app *gtk.Application, root string) *window {
 			w.outline.refresh()
 		case "api":
 			w.api.shown()
+		case "db":
+			w.db.shown()
 		}
 		w.showCentre()
 	})
@@ -268,6 +273,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	w.centre.AddNamed(w.newWelcome(), "welcome")
 	w.centre.AddNamed(editor, "editor")
 	w.centre.AddNamed(w.api.centre, "api")
+	w.centre.AddNamed(w.db.centre, "db")
 	w.notebook.ConnectPageAdded(func(gtk.Widgetter, uint) { w.showCentre() })
 	w.notebook.ConnectPageRemoved(func(gtk.Widgetter, uint) { w.showCentre() })
 
@@ -373,7 +379,9 @@ func newWindow(app *gtk.Application, root string) *window {
 		}
 	}, "<Meta>s", "<Control>s")
 	w.addAction("close-tab", func() {
-		if w.apiFront() {
+		if w.centre.VisibleChildName() == "db" {
+			w.db.closeCurrent()
+		} else if w.apiFront() {
 			w.api.closeCurrent()
 		} else if d := w.current(); d != nil {
 			w.closeDoc(d)
@@ -446,6 +454,7 @@ func newWindow(app *gtk.Application, root string) *window {
 		w.dbg.shutdown()
 		w.run.shutdown()
 		w.term.shutdown()
+		w.db.shutdown()
 		if w.client != nil {
 			w.client.Close()
 		}
@@ -495,6 +504,8 @@ func (w *window) showCentre() {
 	switch {
 	case w.sidebar.VisibleChildName() == "api":
 		name = "api"
+	case w.sidebar.VisibleChildName() == "db":
+		name = "db"
 	case w.notebook.NPages() > 0:
 		name = "editor"
 	}
@@ -503,10 +514,13 @@ func (w *window) showCentre() {
 	// A request and its response need the height the bottom panel
 	// usually has: it is pushed down as far as it goes while the API
 	// client is up, and put back where it was afterwards.
-	if w.split == nil || (name == "api") == (was == "api") {
+	// The API client and the database client are tools that take the
+	// centre; rows of a table want the height as much as a response.
+	tool := func(n string) bool { return n == "api" || n == "db" }
+	if w.split == nil || tool(name) == tool(was) {
 		return
 	}
-	if name == "api" {
+	if tool(name) {
 		w.splitBeforeAPI = w.split.Position()
 		if h := w.split.Height(); h > 0 {
 			w.split.SetPosition(h - 38)
@@ -540,7 +554,7 @@ func (w *window) find(path string) *document {
 // openFile shows path in a tab, reusing the tab if it is already open.
 func (w *window) openFile(path string) {
 	// A file asked for while the API client is up: the editor comes back.
-	if w.sidebar.VisibleChildName() == "api" {
+	if name := w.sidebar.VisibleChildName(); name == "api" || name == "db" {
 		w.sidebar.SetVisibleChildName("files")
 	}
 	if d := w.find(path); d != nil {

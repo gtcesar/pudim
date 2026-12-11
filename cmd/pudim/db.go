@@ -207,13 +207,41 @@ func runDB(ctx context.Context, args []string) (code int, ok bool) {
 			return se.Objects(ctx, db, schema)
 		})
 
-	case len(args) >= 3 && args[0] == "describe":
-		db, schema, ok := flags(args[3:])
+	case len(args) >= 3 && (args[0] == "describe" || args[0] == "ddl" || args[0] == "rows"):
+		// --limit and --offset belong to rows alone; what is left is -d
+		// and -s, as everywhere.
+		limit, offset := 50, 0
+		var rest []string
+		for i := 3; i < len(args); i++ {
+			if args[0] == "rows" && (args[i] == "--limit" || args[i] == "--offset") && i+1 < len(args) {
+				n, err := strconv.Atoi(args[i+1])
+				if err != nil || n < 0 {
+					return fail(fmt.Errorf("%s wants a number, not %q", args[i], args[i+1])), true
+				}
+				if args[i] == "--limit" {
+					limit = n
+				} else {
+					offset = n
+				}
+				i++
+				continue
+			}
+			rest = append(rest, args[i])
+		}
+		db, schema, ok := flags(rest)
 		if !ok {
 			return 0, false
 		}
+		ref := database.Ref{Database: db, Schema: schema, Name: args[2]}
 		return with(args[1], func(se *database.Session) (any, error) {
-			return se.Table(ctx, database.Ref{Database: db, Schema: schema, Name: args[2]})
+			switch args[0] {
+			case "ddl":
+				text, err := se.DDL(ctx, ref)
+				return map[string]string{"sql": text}, err
+			case "rows":
+				return se.Rows(ctx, ref, limit, offset)
+			}
+			return se.Table(ctx, ref)
 		})
 	}
 	return 0, false

@@ -667,8 +667,9 @@ approval for a session. The MCP tab reloads when opened or on Refresh.
 
 ## Databases
 
-`internal/database` is the database client's core, with no GTK. Stage 1
-of 6 (see [database.md](database.md)): connections and the catalogue.
+`internal/database` is the database client's core, with no GTK. Stages
+1 and 2 of 6 (see [database.md](database.md)): connections, the
+catalogue, a table's SQL and its rows a page at a time.
 
 **Connections** (`Store`) are JSON in two places, the project's
 `.pudim/db/connections.json` and the user's configuration directory. An
@@ -708,6 +709,26 @@ says nothing for SQL Server, which cannot be asked.
 the local machine; each pooled connection is a channel of one SSH
 connection, reopened once if it dropped. The host key is checked with
 `knownhosts`; there is no "accept anyway".
+
+**Rows** (`Session.Rows`) are read a page at a time, ordered by the
+primary key when there is one, asking for one row more than the page to
+know whether another follows. Nothing is counted. A value becomes a
+`Cell` of text, cut at `MaxCell`, so a page has a bounded size whatever
+the table holds. **The SQL of a table** (`Session.DDL`) is the server's
+own where it has one (MySQL, MariaDB, SQLite) and rebuilt from the
+catalogue where it has not (PostgreSQL, SQL Server), which the text
+says on its first line.
+
+**In the window** the explorer is `dbPanel` (`dbpanel.go`), the
+connection form `dbForm` and a table's tab `dbTab`. The tree is a
+`GtkTreeListModel` whose rows are read when they are expanded: GTK asks
+for the children of every row it shows only to know whether to draw an
+arrow, so that question answers with an empty list and the reading
+hangs on `notify::expanded`. Every question to a server runs in a
+goroutine and comes back with `glib.IdleAdd`. `dataGrid`
+(`datagrid.go`) is the grid: a `GtkColumnView` over rows of text, which
+knows nothing of databases and is what the SQL editor's results will
+use too.
 
 Known limits: go-keyring runs `/usr/bin/security` on macOS by itself,
 outside `internal/process`, and the value is for a moment an argument of

@@ -409,11 +409,24 @@ returns transformed (encoded, hashed, cut) is not recognised.
 ## Databases
 
 Pudim is growing a database client of its own, for MySQL, MariaDB,
-PostgreSQL, SQLite and Microsoft SQL Server. The first stage is done:
-connections, and reading what a server holds. It is reached from the
-command line for now; the explorer in the window, the data grid, the
-SQL editor and the MCP tools are the stages that follow
-([docs/database.md](docs/database.md) keeps the list).
+PostgreSQL, SQLite and Microsoft SQL Server. Two stages of six are
+done: connections and reading what a server holds, and the explorer in
+the window. Editing data, the SQL editor and the MCP tools are the
+stages that follow ([docs/database.md](docs/database.md) keeps the
+list).
+
+In the window, **Data** in the rail opens the explorer: connections,
+then databases, schemas, tables, views, procedures, functions and
+sequences, and under a table its columns, indexes, foreign keys,
+constraints and triggers. A level is read when it is opened, never
+before. A double click on a table or view opens it in a tab with its
+rows, 200 at a time, its structure and the SQL that makes it. The
+toolbar adds, edits, duplicates and deletes connections, connects and
+disconnects, reads again (F5) and imports the project's `.env`. A
+connection marked production is red, and stays labelled in every tab it
+opens.
+
+The same from the command line:
 
 ```bash
 pudim db add shop --driver postgres --host db.internal --user app --database shop \
@@ -422,6 +435,8 @@ pudim db password shop < password.txt
 pudim db test shop
 pudim db tables shop -s public
 pudim db describe shop orders
+pudim db ddl shop orders
+pudim db rows shop orders --limit 20 --offset 40
 ```
 
 - **Where a connection is kept.** With the project, in
@@ -451,7 +466,11 @@ pudim db describe shop orders
   changes nothing; `--save` keeps them, with the password in the
   credential store.
 - **Nothing counts rows.** The number beside a table is the server's own
-  estimate, or -1.
+  estimate, or -1. A page of rows says whether there are more after it,
+  not how many.
+- **Long values are cut.** A cell carries at most 2000 characters and
+  says when it was cut; bytes that are not text are shown as a few of
+  them in hexadecimal and their count.
 
 Not verified: SQL Server and MariaDB. Their code is written and
 compiles, and no such server was at hand to run it against.
