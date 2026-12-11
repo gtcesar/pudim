@@ -72,7 +72,9 @@ Usage:
   {cmd} api new collection <name>
   {cmd} api new request <id> <METHOD> <URL>
   {cmd} api send <id> [-e env] [-v name=value]... [-i] [-o file] [--json] [--yes]
-                                 send it: body to stdout, status to stderr; exit 1 from 400 up
+                                 send it: body to stdout, status and checks to stderr; exit 1 if a check fails
+  {cmd} api run <id> [-e env] [-v name=value]... [--stop] [--json] [--junit file] [--yes]
+                                 send every request of a collection or folder in order and check them
   {cmd} api delete <id> [--yes]  a request; --yes for a folder or collection
   {cmd} api env list           environments; secrets by name only (JSON)
   {cmd} api env new <name> [--protected]

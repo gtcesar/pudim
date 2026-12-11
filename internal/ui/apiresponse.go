@@ -47,6 +47,12 @@ type apiResponse struct {
 	settings *gtksource.SearchSettings
 	search   *gtksource.SearchContext
 
+	// tests lists how the request's checks went; testsTab is its tab.
+	tests    *gtk.Box
+	testsTab *gtk.Label
+	testRows []gtk.Widgetter
+	checks   []apiclient.CheckResult
+
 	// res is the response on show, kind how its body is shown.
 	res  *apiclient.Response
 	kind string
@@ -127,6 +133,13 @@ func newAPIResponse(a *apiPanel) *apiResponse {
 	tabs.SetVExpand(true)
 	tabs.AppendPage(r.bodies, gtk.NewLabel("Body"))
 	tabs.AppendPage(headScroll, gtk.NewLabel("Headers"))
+	r.tests = gtk.NewBox(gtk.OrientationVertical, 0)
+	r.tests.SetMarginTop(6)
+	testScroll := gtk.NewScrolledWindow()
+	testScroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	testScroll.SetChild(r.tests)
+	r.testsTab = gtk.NewLabel("Tests")
+	tabs.AppendPage(testScroll, r.testsTab)
 	response := gtk.NewBox(gtk.OrientationVertical, 0)
 	response.Append(bar)
 	response.Append(tabs)
@@ -395,6 +408,8 @@ func orWord(s, word string) string {
 	}
 	return s
 }
+
+func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
 
 func apiDuration(d time.Duration) string {
 	if d < time.Second {

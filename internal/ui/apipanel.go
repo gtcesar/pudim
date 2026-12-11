@@ -35,9 +35,13 @@ type apiPanel struct {
 	envNames  []string // what the drop-down lists after "No environment"
 	envSilent bool     // set while the list is rebuilt
 	env       string
-	tabs      []*apiTab
-	notebook  *gtk.Notebook
-	pages     *gtk.Stack // "empty" or "tabs"
+	// runtime holds the variables responses set in this window. They
+	// are never written anywhere.
+	runtime  map[string]string
+	tabs     []*apiTab
+	run      *apiRunPage // nil until a collection is run
+	notebook *gtk.Notebook
+	pages    *gtk.Stack // "empty" or "tabs"
 }
 
 type apiRow struct {
@@ -46,7 +50,7 @@ type apiRow struct {
 }
 
 func newAPIPanel(w *window) *apiPanel {
-	a := &apiPanel{w: w, store: apiclient.Open(w.root), collapsed: map[string]bool{}}
+	a := &apiPanel{w: w, store: apiclient.Open(w.root), collapsed: map[string]bool{}, runtime: map[string]string{}}
 	a.widget = gtk.NewBox(gtk.OrientationVertical, 6)
 	a.centre = gtk.NewBox(gtk.OrientationVertical, 0)
 	return a
@@ -78,6 +82,7 @@ func (a *apiPanel) build() {
 	tool("copy", "Duplicate the selected request", a.duplicate)
 	tool("trash-2", "Delete", a.remove)
 	tool("refresh-cw", "Read the collections from disk again", a.reload)
+	tool("play", "Run every request of the selected collection or folder, in order", a.runSelected)
 
 	a.list = gtk.NewListBox()
 	a.list.AddCSSClass("pudim-list")
@@ -110,9 +115,14 @@ func (a *apiPanel) build() {
 		if a.envSilent {
 			return
 		}
+		was := a.env
 		a.env = ""
 		if i := int(a.envDrop.Selected()); i >= 1 && i <= len(a.envNames) {
 			a.env = a.envNames[i-1]
+		}
+		if a.env != was {
+			// A token one environment handed out is not for another.
+			a.runtime = map[string]string{}
 		}
 		// Remembering the choice is a convenience; failing is no news.
 		_ = a.store.SaveState(apiclient.State{Environment: a.env})
@@ -497,11 +507,20 @@ func (a *apiPanel) closeTab(t *apiTab) {
 			break
 		}
 	}
-	if len(a.tabs) == 0 {
+	if len(a.tabs) == 0 && a.run == nil {
 		a.pages.SetVisibleChildName("empty")
 		// Out of the layout too: a notebook left with no pages reports
 		// a negative height for its tab strip, which GTK warns about.
 		a.notebook.SetVisible(false)
+	}
+}
+
+// closeCurrent closes whatever tab is in front: a request, or the run.
+func (a *apiPanel) closeCurrent() {
+	if t := a.current(); t != nil {
+		a.close(t)
+	} else if a.run != nil && a.notebook.PageNum(a.run.widget) == a.notebook.CurrentPage() {
+		a.closeRun()
 	}
 }
 

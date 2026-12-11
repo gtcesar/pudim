@@ -93,6 +93,10 @@ type Request struct {
 	Body *Body `json:"body,omitempty"`
 	// TimeoutSeconds 0 means the project's default.
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+	// Tests are what the response has to satisfy; Extract copies values
+	// of it into variables for the requests that follow.
+	Tests   []Check   `json:"tests,omitempty"`
+	Extract []Extract `json:"extract,omitempty"`
 }
 
 // Methods are the ones the client offers.
@@ -111,12 +115,20 @@ func (r *Request) Validate() error {
 // request may be saved before it has a URL: that is how a new one starts.
 func (r *Request) validateShape() error {
 	method := strings.ToUpper(r.Method)
-	for _, m := range Methods {
-		if m == method {
-			return r.Auth.validate()
+	if !contains(Methods, method) {
+		return fmt.Errorf("apiclient: unknown method %q", r.Method)
+	}
+	for _, c := range r.Tests {
+		if err := c.validate(); err != nil {
+			return err
 		}
 	}
-	return fmt.Errorf("apiclient: unknown method %q", r.Method)
+	for _, e := range r.Extract {
+		if err := e.validate(); err != nil {
+			return err
+		}
+	}
+	return r.Auth.validate()
 }
 
 func (a *Auth) validate() error {

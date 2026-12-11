@@ -1543,8 +1543,11 @@ func selfTestAPI(w *window, say, fail func(string, ...any), then func()) {
 						w.openFile(filepath.Join(w.root, "main.go"))
 						say("api: opening a file brings the editor back: centre=%s sidebar=%s", w.centre.VisibleChildName(),
 							w.sidebar.VisibleChildName())
-						store.Delete("demo")
-						done()
+						selfTestAPIRun(w, say, fail, func() {
+							store.Delete("demo")
+							store.Delete("flow")
+							done()
+						})
 					})
 				})
 			})
@@ -1554,3 +1557,82 @@ func selfTestAPI(w *window, say, fail func(string, ...any), then func()) {
 
 // brandPNG is a real PNG to serve: the TIBRAS mark the IDE embeds.
 func brandPNG() []byte { return assets.Read("branding/tibras-negative.png") }
+
+// selfTestAPIRun covers a request's checks, a value kept from one
+// response and used by the next request, and running a collection.
+func selfTestAPIRun(w *window, say, fail func(string, ...any), then func()) {
+	a := w.api
+	store := a.store
+	store.CreateCollection(apiclient.Collection{Name: "flow"})
+	store.SaveRequest("flow/1 first", &apiclient.Request{Method: "GET", URL: "{{base}}/first",
+		Extract: []apiclient.Extract{{Variable: "seen", Source: apiclient.SourceJSON, Target: "method"}}})
+	store.SaveRequest("flow/2 second", &apiclient.Request{Method: "GET", URL: "{{base}}/second?page={{seen}}",
+		Tests: []apiclient.Check{
+			{Source: apiclient.SourceJSON, Target: "page", Op: apiclient.OpEquals, Value: "GET"},
+			{Source: apiclient.SourceJSON, Target: "trace", Op: apiclient.OpEquals, Value: "zzz"},
+		}})
+	a.reload()
+	for i, name := range a.envNames {
+		if name == "local" {
+			a.envDrop.SetSelected(uint(i + 1))
+		}
+	}
+	say("api tests: changing the environment forgot the kept values=%v", len(a.runtime) == 0)
+
+	a.open("flow/1 first")
+	first := a.current()
+	first.tests.addCheck(apiclient.Check{Source: apiclient.SourceJSON, Target: "items.length", Op: apiclient.OpEquals, Value: "3"})
+	first.tests.changed()
+	row := first.tests.checkRows[0]
+	row.op.SetSelected(indexOf(apiclient.Ops, apiclient.OpExists))
+	greyed := !row.value.Sensitive()
+	row.op.SetSelected(indexOf(apiclient.Ops, apiclient.OpEquals))
+	req := first.collect()
+	say("api tests: editor rows checks=%d variables=%d title=%q value greyed for exists=%v collected=%+v",
+		len(first.tests.checkRows), len(first.tests.extractRows), first.title.Text(), greyed, req.Tests)
+	saved := first.save()
+	onDisk, _ := store.Request("flow/1 first")
+	say("api tests: saved=%v file has the check=%v and the variable=%v", saved, onDisk != nil && len(onDisk.Tests) == 1,
+		onDisk != nil && len(onDisk.Extract) == 1)
+
+	first.send()
+	waitFor("api tests first", 10000, func() bool { return first.res.res != nil && first.res.checks != nil }, fail, func() {
+		say("api tests: first tab=%q rows=%d kept=%q", first.res.testsTab.Text(), len(first.res.testRows), a.runtime["seen"])
+		a.open("flow/2 second")
+		second := a.current()
+		second.send()
+		waitFor("api tests second", 10000, func() bool { return second.res.res != nil && second.res.checks != nil }, fail, func() {
+			results := ""
+			for _, c := range second.res.checks {
+				results += fmt.Sprintf("[%s passed=%v] ", c.Name, c.Passed)
+			}
+			say("api tests: second tab=%q marked=%v %s", second.res.testsTab.Text(),
+				second.res.testsTab.HasCSSClass("pudim-tests-failed"), results)
+
+			// The runner: the same two requests from their files, with
+			// values kept from one to the next inside the run only.
+			a.runtime = map[string]string{}
+			a.runTarget("flow")
+			say("api run: started: tab=%q button=%q", a.run.title.Text(), a.run.action.Label())
+			waitFor("api run", 15000, func() bool { return a.run.report != nil }, fail, func() {
+				r := a.run.report
+				say("api run: rows=%d requests=%d failed=%d checks=%d/%d passed=%v button=%q", len(a.run.ids), r.Requests,
+					r.Failed, r.ChecksPassed, r.ChecksPassed+r.ChecksFailed, r.Passed, a.run.action.Label())
+				say("api run: summary=%q", a.run.summary.Text())
+				say("api run: the run's values stayed in the run=%v", len(a.runtime) == 0)
+				a.run.stopOnFail.SetActive(true)
+				a.run.report = nil
+				a.run.start("flow/2 second", false)
+				waitFor("api run alone", 15000, func() bool { return a.run.report != nil }, fail, func() {
+					r := a.run.report
+					say("api run: a request alone, without the value: failed=%d error=%q", r.Failed, r.Items[0].Error)
+					a.closeTab(first)
+					a.closeTab(second)
+					a.closeRun()
+					say("api run: closed: tabs=%d page=%s", len(a.tabs), a.pages.VisibleChildName())
+					then()
+				})
+			})
+		})
+	})
+}

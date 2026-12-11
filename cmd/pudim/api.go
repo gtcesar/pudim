@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -68,6 +69,9 @@ func runAPI(ctx context.Context, args []string) (code int, ok bool) {
 
 	case len(args) >= 2 && args[0] == "send":
 		return apiSend(ctx, store, args[1:])
+
+	case len(args) >= 2 && args[0] == "run":
+		return apiRun(ctx, store, args[1:])
 
 	case len(args) == 2 && args[0] == "env" && args[1] == "list":
 		return apiEnvList(store), true
@@ -173,15 +177,16 @@ func apiEnvList(store *apiclient.Store) int {
 
 // sendReport is what "api send --json" prints.
 type sendReport struct {
-	ID         string              `json:"id"`
-	Method     string              `json:"method"`
-	URL        string              `json:"url"`
-	Status     string              `json:"status"`
-	StatusCode int                 `json:"statusCode"`
-	Millis     int64               `json:"millis"`
-	Size       int64               `json:"size"`
-	Truncated  bool                `json:"truncated,omitempty"`
-	Headers    map[string][]string `json:"headers"`
+	ID         string                  `json:"id"`
+	Method     string                  `json:"method"`
+	URL        string                  `json:"url"`
+	Status     string                  `json:"status"`
+	StatusCode int                     `json:"statusCode"`
+	Millis     int64                   `json:"millis"`
+	Size       int64                   `json:"size"`
+	Truncated  bool                    `json:"truncated,omitempty"`
+	Headers    map[string][]string     `json:"headers"`
+	Checks     []apiclient.CheckResult `json:"checks"`
 	// Body is the text of the response; a body that is not text is
 	// left out and BodyOmitted says why.
 	Body        string `json:"body,omitempty"`
@@ -190,8 +195,9 @@ type sendReport struct {
 
 // apiSend handles "api send <id> [-e env] [-v name=value]... [-i]
 // [-o file] [--json] [--yes]". The body goes to standard output and the
-// status line to standard error, so the output can be piped. The exit
-// status is 0 for a response below 400 and 1 otherwise.
+// status line and the checks to standard error, so the output can be
+// piped. The exit status is 0 when the request's checks pass and 1
+// otherwise.
 func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, bool) {
 	id, env, outFile := args[0], "", ""
 	vars := map[string]string{}
@@ -253,14 +259,17 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 		return fail(fmt.Errorf("%s", prepared.Redact(scope, sendErr))), true
 	}
 
+	// The request's checks decide; one with none on the status is
+	// expected to answer below 400.
+	checks := store.Check(req, res, scope)
 	code := 0
-	if res.StatusCode >= 400 {
+	if !apiclient.Passed(checks) {
 		code = 1
 	}
 	if asJSON {
 		report := sendReport{ID: id, Method: prepared.Method, URL: prepared.DisplayURL, Status: res.Status,
 			StatusCode: res.StatusCode, Millis: res.Duration.Milliseconds(), Size: res.Size,
-			Truncated: res.Truncated, Headers: res.Header}
+			Truncated: res.Truncated, Headers: res.Header, Checks: checks}
 		if utf8.Valid(res.Body) {
 			report.Body = string(res.Body)
 		} else {
@@ -281,6 +290,7 @@ func apiSend(ctx context.Context, store *apiclient.Store, args []string) (int, b
 			}
 		}
 	}
+	printChecks(checks)
 	if res.Truncated {
 		fmt.Fprintf(os.Stderr, "warning: the body was cut at %d bytes\n", apiclient.MaxResponseBytes)
 	}
@@ -323,4 +333,100 @@ func sortedKeys(h map[string][]string) []string {
 		}
 	}
 	return keys
+}
+
+// printChecks lists how the checks went on standard error. The implied
+// one is only worth a line when it fails.
+func printChecks(checks []apiclient.CheckResult) {
+	for _, c := range checks {
+		switch {
+		case !c.Passed:
+			fmt.Fprintf(os.Stderr, "  ✗ %s: %s\n", c.Name, c.Message)
+		case !c.Implied:
+			fmt.Fprintf(os.Stderr, "  ✓ %s\n", c.Name)
+		}
+	}
+}
+
+// apiRun handles "api run <target> [-e env] [-v name=value]... [--stop]
+// [--json] [--junit file] [--yes]": it sends every request of a
+// collection or folder in order and checks the responses. Progress goes
+// to standard error, the JSON report (with --json) to standard output.
+// The exit status is 0 only when every request passed.
+func apiRun(ctx context.Context, store *apiclient.Store, args []string) (int, bool) {
+	target, junit := args[0], ""
+	opt := apiclient.RunOptions{Vars: map[string]string{}}
+	asJSON := false
+	for i := 1; i < len(args); i++ {
+		switch {
+		case args[i] == "-e" && i+1 < len(args):
+			i++
+			opt.Environment = args[i]
+		case args[i] == "--junit" && i+1 < len(args):
+			i++
+			junit = args[i]
+		case args[i] == "-v" && i+1 < len(args):
+			i++
+			name, value, found := strings.Cut(args[i], "=")
+			if !found || name == "" {
+				return 0, false
+			}
+			opt.Vars[name] = value
+		case args[i] == "--stop":
+			opt.StopOnFailure = true
+		case args[i] == "--json":
+			asJSON = true
+		case args[i] == "--yes":
+			opt.AllowWrites = true
+		default:
+			return 0, false
+		}
+	}
+	report, err := store.Run(ctx, target, opt, func(item apiclient.RunItem) {
+		mark := "✓"
+		if !item.Passed {
+			mark = "✗"
+		}
+		status := strconv.Itoa(item.StatusCode)
+		if item.StatusCode == 0 {
+			status = "---"
+		}
+		fmt.Fprintf(os.Stderr, "%s %s  %-7s %s  %d ms  %s\n", mark, status, item.Method, item.ID, item.Millis, item.URL)
+		if item.Error != "" {
+			fmt.Fprintf(os.Stderr, "  ✗ %s\n", item.Error)
+		}
+		printChecks(item.Checks)
+		for _, p := range item.Problems {
+			fmt.Fprintf(os.Stderr, "  ! %s\n", p)
+		}
+	})
+	if errors.Is(err, apiclient.ErrProtected) {
+		return fail(fmt.Errorf("%v; add --yes to run it anyway", err)), true
+	}
+	if err != nil {
+		return fail(err), true
+	}
+	fmt.Fprintf(os.Stderr, "\n%d request(s), %d failed; %d check(s) passed, %d failed; %d ms\n",
+		report.Requests, report.Failed, report.ChecksPassed, report.ChecksFailed, report.Millis)
+	if report.Stopped {
+		fmt.Fprintln(os.Stderr, "The run stopped before the end.")
+	}
+	if junit != "" {
+		data, err := report.JUnit()
+		if err == nil {
+			err = os.WriteFile(junit, data, 0o644)
+		}
+		if err != nil {
+			return fail(err), true
+		}
+	}
+	if asJSON {
+		if rc := printJSON(report); rc != 0 {
+			return rc, true
+		}
+	}
+	if !report.Passed {
+		return 1, true
+	}
+	return 0, true
 }

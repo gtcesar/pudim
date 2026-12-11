@@ -374,9 +374,7 @@ func newWindow(app *gtk.Application, root string) *window {
 	}, "<Meta>s", "<Control>s")
 	w.addAction("close-tab", func() {
 		if w.apiFront() {
-			if t := w.api.current(); t != nil {
-				w.api.close(t)
-			}
+			w.api.closeCurrent()
 		} else if d := w.current(); d != nil {
 			w.closeDoc(d)
 		}

@@ -77,6 +77,7 @@ progressbar.pudim-splash-bar > trough > progress { min-height: 3px; min-width: 2
 .pudim-http { font-weight: 800; padding: 1px 8px; border-radius: 6px; }
 .pudim-http-ok { background-color: alpha(#2da44e, 0.22); }
 .pudim-http-redirect { background-color: alpha(#d4a72c, 0.25); }
+.pudim-tests-failed { color: #f47067; font-weight: 700; }
 .pudim-http-error { background-color: alpha(#f47067, 0.28); }
 .pudim-welcome-title { font-size: 1.6em; font-weight: 800; }
 `

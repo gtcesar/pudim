@@ -43,6 +43,7 @@ type apiTab struct {
 	sendBtn *gtk.Button
 	params  *pairsEditor
 	headers *pairsEditor
+	tests   *apiTestsEditor
 
 	authType                    *gtk.DropDown
 	authPages                   *gtk.Stack
@@ -108,6 +109,8 @@ func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
 	sections.AppendPage(t.newAuthPage(), gtk.NewLabel("Authorization"))
 	sections.AppendPage(t.headers.widget, gtk.NewLabel("Headers"))
 	sections.AppendPage(t.newBodyPage(), gtk.NewLabel("Body"))
+	t.tests = newAPITestsEditor(t.changed)
+	sections.AppendPage(t.tests.widget, gtk.NewLabel("Tests"))
 
 	top := gtk.NewBox(gtk.OrientationVertical, 0)
 	top.Append(bar)
@@ -400,6 +403,7 @@ func (t *apiTab) load(req *apiclient.Request) {
 	t.body.parts.setParts(body.Parts)
 	t.body.file.SetText(body.File)
 	t.showBodyPage()
+	t.tests.set(req.Tests, req.Extract)
 	t.loading = false
 	t.updateTitle()
 }
@@ -413,6 +417,8 @@ func (t *apiTab) collect() *apiclient.Request {
 	r.URL = strings.TrimSpace(t.url.Text())
 	r.Params = t.params.get()
 	r.Headers = t.headers.get()
+	r.Tests = t.tests.getChecks()
+	r.Extract = t.tests.getExtracts()
 
 	r.Auth = nil
 	switch kind := apiAuthTypes[min(int(t.authType.Selected()), len(apiAuthTypes)-1)]; kind {
@@ -521,6 +527,8 @@ func (t *apiTab) send() {
 		t.res.showError("The environment cannot be read", err.Error())
 		return
 	}
+	// What earlier responses in this window set.
+	scope.SetRuntime(a.runtime)
 	prepared, err := a.store.Prepare(t.id, req, scope)
 	if err != nil {
 		t.res.showError("The request cannot be sent", err.Error())
@@ -541,15 +549,15 @@ func (t *apiTab) send() {
 			[]string{"Cancel", "Send"},
 			func(choice int) {
 				if choice == 1 {
-					t.dispatch(scope, prepared)
+					t.dispatch(req, scope, prepared)
 				}
 			})
 		return
 	}
-	t.dispatch(scope, prepared)
+	t.dispatch(req, scope, prepared)
 }
 
-func (t *apiTab) dispatch(scope *apiclient.Scope, prepared *apiclient.Prepared) {
+func (t *apiTab) dispatch(req *apiclient.Request, scope *apiclient.Scope, prepared *apiclient.Prepared) {
 	a := t.a
 	sender, err := a.store.NewSender()
 	if err != nil {
@@ -580,6 +588,13 @@ func (t *apiTab) dispatch(scope *apiclient.Scope, prepared *apiclient.Prepared) 
 				t.res.showError("No response", prepared.Redact(scope, err))
 			default:
 				t.res.show(res)
+				values, problems := apiclient.Extracted(req, res)
+				var set []string
+				for _, name := range sortedNames(values) {
+					a.runtime[name] = values[name]
+					set = append(set, name)
+				}
+				t.res.showTests(a.store.Check(req, res, scope), set, problems)
 			}
 		})
 	}()

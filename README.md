@@ -74,7 +74,7 @@ breakpoint through the IDE, under permissions you set per project.
   `modules`, `project inspect`. Run `pudim` with no arguments for the list
 
 Not there yet: multiple cursors, merge and conflict handling, installers,
-and tests, a runner and imports for the [API client](#api-client). See
+and Go route discovery, MCP tools and imports for the [API client](#api-client). See
 [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Building (macOS)
@@ -134,6 +134,20 @@ headers have a tab of their own. The environment is chosen at the top,
 and the button next to it edits environments, variables and secrets.
 ⌘Enter sends, ⌘S saves the request, ⌘F searches the response.
 
+A request's **Tests** section says what its response has to satisfy —
+the status, a header, the time, the size, the body's text, a value in
+its JSON found by a path such as `data.items[0].name`, or the whole of
+it against a JSON Schema kept in the project — and which values to keep
+as variables for the requests that follow: a login's token, a new
+record's id. The checks are data, not scripts, so a request file can be
+read at a glance. A request with no check on the status is expected to
+answer below 400. The response's Tests tab shows how each went.
+
+The play button of the sidebar **runs** a collection, a folder or one
+request: every request in tree order (folders first, then by name — so
+`1 login` comes before `2 users`), each response checked, the values
+kept from one used by the next. `pudim api run` does the same for CI.
+
 **From the command line:**
 
 ```bash
@@ -163,17 +177,29 @@ pudim api send shop/users/list -e local
 - **History:** what was sent from this machine, without headers or
   bodies and with secrets replaced by their names.
 
-`pudim api send` writes the body to standard output and the status to
-standard error, and exits with 1 for a response from 400 up, so it fits
-in a script. Project-wide TLS options (extra certificate authorities, a
+`pudim api send` writes the body to standard output and the status and
+the checks to standard error, and exits with 1 when a check fails — for
+a request with none, a response from 400 up — so it fits in a script. Project-wide TLS options (extra certificate authorities, a
 client certificate, skipping verification) and following redirects are
 set in `.pudim/api/settings.json`.
 
-Known limitations: no cookie jar between requests; a file to upload has
+```bash
+pudim api run shop -e local                       # exit status 1 if anything fails
+pudim api run shop/users -e ci --stop --junit report.xml
+pudim api run shop -e ci --json > report.json
+```
+
+Values kept from a response live in memory only: for the run, or
+in the window until the environment changes or the window closes.
+
+Known limitations: no cookie jar between requests; a run takes the
+requests in tree order and one at a time, with no data file, repeat
+count or delay; a path into JSON has no wildcards or filters; there is no
+check on XML other than on its text; a file to upload has
 to be inside the project; cookies, the timeout and a request's notes are
 edited in its file, not in the window; the history has no page in the
-window yet (`pudim api history`); no OAuth 2.0, GraphQL, WebSocket,
-tests, runner or import from other tools yet; and the MCP server has no
+window yet (`pudim api history`); no OAuth 2.0, GraphQL, WebSocket
+or import from other tools yet; and the MCP server has no
 tools for it yet.
 
 ## Name

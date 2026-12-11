@@ -708,5 +708,23 @@ before sending anything but a read to a protected environment. A text
 body over 2 MB is shown in part, since a text view with more stops the
 window; Save still writes all of it.
 
+A request carries its checks and extractions (`checks.go`). They are
+data, never code: a request file from somebody else can only compare.
+`Store.Check` evaluates them and adds one the request did not write —
+status below 400 — unless it has a check on the status, so "expects a
+404" is sayable. JSON is decoded with `UseNumber`, so a long id or 1.50
+compares as written. JSON Schema validation uses
+`github.com/google/jsonschema-go`, already in the module for the MCP
+SDK.
+
+`Store.Run` (`runner.go`) sends a collection, folder or request in tree
+order with one `Sender`, and is what the window's run tab and
+`pudim api run` both call. Extracted values go into the scope of the
+following requests through `Scope.SetRuntime`, which also marks them
+secret: what a login answers is usually a token, and it must not reach
+the history or a report. They are never written to disk. A protected
+environment refuses the whole run before the first request unless
+writes were allowed, since half a run is worse than none.
+
 Not done: the MCP tools (with a network permission class of their own),
-tests and the runner, Go route discovery, import and export.
+Go route discovery, import and export.

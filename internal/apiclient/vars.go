@@ -87,6 +87,16 @@ func (s *Store) Scope(id, envName string, overrides map[string]string) (*Scope, 
 	return sc, nil
 }
 
+// SetRuntime adds values read out of earlier responses. They win over
+// everything else and are treated as secrets when text is redacted:
+// what a login answers is usually a token.
+func (sc *Scope) SetRuntime(values map[string]string) {
+	for k, v := range values {
+		sc.values[k] = v
+		sc.secret[k] = true
+	}
+}
+
 // Names lists the variables in scope, sorted.
 func (sc *Scope) Names() []string {
 	out := make([]string, 0, len(sc.values))
