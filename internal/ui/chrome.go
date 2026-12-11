@@ -269,6 +269,7 @@ func (w *window) showCursor() {
 func (w *window) openFileDialog() {
 	dialog := gtk.NewFileDialog()
 	dialog.SetTitle("Open file")
+	w.dialog = dialog // kept until it answers: a collected dialog never calls back
 	dialog.SetInitialFolder(gio.NewFileForPath(w.root))
 	dialog.Open(context.Background(), &w.win.Window, func(res gio.AsyncResulter) {
 		file, err := dialog.OpenFinish(res)
@@ -286,6 +287,7 @@ func (w *window) openFileDialog() {
 func (w *window) openProjectDialog() {
 	dialog := gtk.NewFileDialog()
 	dialog.SetTitle("Open project")
+	w.dialog = dialog
 	dialog.SelectFolder(context.Background(), &w.win.Window, func(res gio.AsyncResulter) {
 		file, err := dialog.SelectFolderFinish(res)
 		if err != nil || file == nil {

@@ -55,7 +55,7 @@ func newEnvPanel(w *window) *envPanel {
 
 	p.grid = gtk.NewGrid()
 	p.grid.SetColumnSpacing(22)
-	p.grid.SetRowSpacing(6)
+	p.grid.SetRowSpacing(8)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetVExpand(true)
 	scroll.SetChild(p.grid)
@@ -129,10 +129,12 @@ func (p *envPanel) show(env toolchain.Env, err error, tools []toolchain.Status) 
 	switch {
 	case err != nil:
 		p.status.SetText("Go itself is needed before tools can be installed")
+	case missing == 1:
+		p.status.SetText("1 tool not installed")
 	case missing == 0:
 		p.status.SetText("All tools are installed")
 	default:
-		p.status.SetText(fmt.Sprintf("%d tool(s) not installed", missing))
+		p.status.SetText(fmt.Sprintf("%d tools not installed", missing))
 	}
 	p.status.SetTooltipText("")
 }
@@ -171,7 +173,9 @@ func (p *envPanel) row(n int, st toolchain.Status, action, canInstall bool) {
 	p.grid.Attach(purpose, 3, n, 1, 1)
 	if action {
 		btn := gtk.NewButtonWithLabel(label)
-		btn.SetSizeRequest(92, -1)
+		btn.SetSizeRequest(84, -1)
+		btn.SetVAlign(gtk.AlignCenter)
+		btn.AddCSSClass("goforge-compact")
 		btn.SetSensitive(canInstall)
 		btn.SetTooltipText("go install " + st.Package + "@latest")
 		btn.ConnectClicked(func() { p.request(st.Tool) })

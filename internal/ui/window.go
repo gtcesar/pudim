@@ -140,6 +140,7 @@ type window struct {
 	// centre shows the welcome page or the editor tabs.
 	centre *gtk.Stack
 	term   *termPanel
+	dialog *gtk.FileDialog
 	// The status line's facts about where the user is.
 	statusBranch, statusCursor, statusGo *gtk.Label
 	tools                                *toolPanel

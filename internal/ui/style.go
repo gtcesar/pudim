@@ -30,7 +30,7 @@ paned > separator {
 paned > separator:hover { background-color: alpha(@theme_selected_bg_color, 0.7); }
 
 notebook > header { padding: 0; border-width: 0 0 1px 0; }
-notebook > header tab { padding: 5px 10px; min-height: 0; }
+notebook > header tab { padding: 3px 10px; min-height: 22px; }
 notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 
 /* Lists of many short rows: changed files, commits, dependencies. */
@@ -55,10 +55,12 @@ notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 
 .goforge-th { font-size: 0.85em; font-weight: 700; opacity: 0.6; padding-bottom: 2px; }
 .goforge-td-name { font-weight: 700; }
+button.goforge-compact { min-height: 22px; padding: 1px 12px; font-size: 0.92em; }
+.goforge-hint { opacity: 0.5; }
 
 .goforge-splash { background-color: #000A66; }
 progressbar.goforge-splash-bar > trough { min-height: 3px; border: none; border-radius: 2px; background-color: alpha(white, 0.16); }
-progressbar.goforge-splash-bar > trough > progress { min-height: 3px; border: none; border-radius: 2px; background-color: #FFCC00; background-image: none; }
+progressbar.goforge-splash-bar > trough > progress { min-height: 3px; min-width: 24px; border: none; border-radius: 2px; background-color: #FFCC00; background-image: none; }
 
 .goforge-tools { padding: 10px; }
 .goforge-section { font-weight: 700; margin-top: 8px; }
