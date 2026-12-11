@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Go snippets of Pudim. This file is written again every time the IDE
+     starts: put your own in another .snippets file of this folder. -->
+<snippets _group="Go">
+  <snippet _name="if err != nil" trigger="iferr" _description="Return the error">
+    <text languages="go"><![CDATA[if err != nil {
+	return ${1:err}
+}$0]]></text>
+  </snippet>
+  <snippet _name="if" trigger="ifn" _description="An if statement">
+    <text languages="go"><![CDATA[if ${1:condition} {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="if else" trigger="ife" _description="An if with an else">
+    <text languages="go"><![CDATA[if ${1:condition} {
+	$2
+} else {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="for range" trigger="forr" _description="Go over a slice, a map or a channel">
+    <text languages="go"><![CDATA[for ${1:i}, ${2:v} := range ${3:values} {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="for i" trigger="fori" _description="Count from zero">
+    <text languages="go"><![CDATA[for ${1:i} := 0; $1 < ${2:n}; $1++ {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="for range n" trigger="forn" _description="Repeat n times">
+    <text languages="go"><![CDATA[for ${1:i} := range ${2:n} {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="func" trigger="func" _description="A function">
+    <text languages="go"><![CDATA[func ${1:name}(${2}) ${3:error} {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="method" trigger="meth" _description="A method">
+    <text languages="go"><![CDATA[func (${1:r} ${2:*Type}) ${3:name}(${4}) ${5:error} {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="func main" trigger="main" _description="The main function">
+    <text languages="go"><![CDATA[func main() {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="test" trigger="test" _description="A test function">
+    <text languages="go"><![CDATA[func Test${1:Name}(t *testing.T) {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="table test" trigger="tbl" _description="A test over a table of cases">
+    <text languages="go"><![CDATA[func Test${1:Name}(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		${2:in, want string}
+	}{
+		{$3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			$0
+		})
+	}
+}]]></text>
+  </snippet>
+  <snippet _name="benchmark" trigger="bench" _description="A benchmark">
+    <text languages="go"><![CDATA[func Benchmark${1:Name}(b *testing.B) {
+	for b.Loop() {
+		$0
+	}
+}]]></text>
+  </snippet>
+  <snippet _name="struct" trigger="struct" _description="A struct type">
+    <text languages="go"><![CDATA[type ${1:Name} struct {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="interface" trigger="iface" _description="An interface type">
+    <text languages="go"><![CDATA[type ${1:Name} interface {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="switch" trigger="switch" _description="A switch statement">
+    <text languages="go"><![CDATA[switch ${1:value} {
+case ${2:first}:
+	$0
+default:
+}]]></text>
+  </snippet>
+  <snippet _name="select" trigger="select" _description="Wait on several channels">
+    <text languages="go"><![CDATA[select {
+case ${1:v := <-ch}:
+	$0
+case <-ctx.Done():
+	return ctx.Err()
+}]]></text>
+  </snippet>
+  <snippet _name="go func" trigger="gof" _description="Start a goroutine">
+    <text languages="go"><![CDATA[go func() {
+	$0
+}()]]></text>
+  </snippet>
+  <snippet _name="defer func" trigger="deferf" _description="Run a function on the way out">
+    <text languages="go"><![CDATA[defer func() {
+	$0
+}()]]></text>
+  </snippet>
+  <snippet _name="fmt.Errorf" trigger="errf" _description="Wrap an error">
+    <text languages="go"><![CDATA[fmt.Errorf("${1:doing something}: %w", ${2:err})$0]]></text>
+  </snippet>
+  <snippet _name="fmt.Println" trigger="pl" _description="Print a line">
+    <text languages="go"><![CDATA[fmt.Println($1)$0]]></text>
+  </snippet>
+  <snippet _name="fmt.Printf" trigger="pf" _description="Print with a format">
+    <text languages="go"><![CDATA[fmt.Printf("${1:%v}\n", $2)$0]]></text>
+  </snippet>
+  <snippet _name="http handler" trigger="handler" _description="An HTTP handler function">
+    <text languages="go"><![CDATA[func ${1:handle}(w http.ResponseWriter, r *http.Request) {
+	$0
+}]]></text>
+  </snippet>
+  <snippet _name="context parameter" trigger="ctx" _description="The context parameter">
+    <text languages="go"><![CDATA[ctx context.Context]]></text>
+  </snippet>
+</snippets>

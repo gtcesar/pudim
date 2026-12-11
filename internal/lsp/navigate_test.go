@@ -113,3 +113,26 @@ func TestLineHintsOrder(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestPlainSnippet(t *testing.T) {
+	for in, want := range map[string]string{
+		"Println(${1:})":                        "Println()",
+		"Printf(${1:format string}, ${2:a})$0":  "Printf(format string, a)",
+		"plain":                                 "plain",
+		"cost \\$5 {a}":                         "cost $5 {a}",
+		"for ${1:i} := range ${2:n} {\n\t$0\n}": "for i := range n {\n\t\n}",
+		"${1:outer ${2:inner}} $3 ${4}":         "outer inner  ",
+		"a $ b ${x} }":                          "a $ b ${x} }",
+	} {
+		if got := PlainSnippet(in); got != want {
+			t.Errorf("PlainSnippet(%q) = %q, want %q", in, got, want)
+		}
+	}
+	item := CompletionItem{Label: "Println", InsertText: "Println(${1:})", InsertTextFormat: 2}
+	if !item.IsSnippet() || item.Plain() != "Println()" || item.Text() != "Println(${1:})" {
+		t.Errorf("snippet item: %q %q", item.Plain(), item.Text())
+	}
+	if plain := (CompletionItem{Label: "x", InsertText: "a$1"}); plain.IsSnippet() || plain.Plain() != "a$1" {
+		t.Error("an item that is not a snippet was read as one")
+	}
+}

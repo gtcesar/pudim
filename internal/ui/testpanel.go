@@ -67,15 +67,20 @@ func newTestPanel(p *runPanel) *testPanel {
 	return t
 }
 
-// enableContextMenu adds, to the menu a right-click opens in a Go file,
-// what the IDE knows about the name under the cursor and, in a test
-// file, running and debugging the test the cursor is in. A right-click
+// enableContextMenu adds to the menu a right-click opens the work on
+// lines and, in a Go file, what the IDE knows about the name under the
+// cursor and, in a test file, running and debugging the test the
+// cursor is in. A right-click
 // does not move the cursor: the items are about where it already is.
 func (d *document) enableContextMenu() {
+	menu := gio.NewMenu()
+	if !d.readOnly {
+		menu.AppendSubmenu("Lines and text", linesMenu())
+	}
 	if !d.isGo() {
+		d.view.SetExtraMenu(menu)
 		return
 	}
-	menu := gio.NewMenu()
 	menu.Append("Go to definition  (F12)", "win.goto-definition")
 	menu.Append("Go to implementation  (⌘F12)", "win.goto-implementation")
 	menu.Append("Find references  (⇧F12)", "win.find-references")

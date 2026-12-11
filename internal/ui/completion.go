@@ -141,6 +141,16 @@ func (p *provider) activate(sctx *gtksource.CompletionContext, cp gtksource.Comp
 	buf := sctx.Buffer()
 	buf.BeginUserAction()
 	buf.Delete(begin, end)
-	buf.Insert(begin, item.Text())
+	// A snippet goes in through the view, which then takes Tab from one
+	// place to fill in to the next; without a view, or when the text
+	// is not a snippet GtkSourceView can read, its plain form goes in.
+	if view := sctx.View(); view != nil && item.IsSnippet() {
+		if snippet, err := gtksource.NewSnippetParsed(item.Text()); err == nil {
+			buf.EndUserAction()
+			view.PushSnippet(snippet, begin)
+			return
+		}
+	}
+	buf.Insert(begin, item.Plain())
 	buf.EndUserAction()
 }

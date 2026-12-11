@@ -68,8 +68,10 @@ func TestCompletion(t *testing.T) {
 	for _, it := range items {
 		if it.Label == "Contains" {
 			found = true
-			if it.Text() != "Contains" {
-				t.Errorf("Text() = %q, want Contains", it.Text())
+			// A function comes as a snippet that leaves the cursor
+			// between its brackets.
+			if !it.IsSnippet() || it.Text() != "Contains(${1:})" || it.Plain() != "Contains()" {
+				t.Errorf("Text() = %q, Plain() = %q", it.Text(), it.Plain())
 			}
 		}
 	}

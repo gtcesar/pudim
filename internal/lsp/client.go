@@ -120,7 +120,9 @@ func Start(ctx context.Context, dir string, opts Options) (*Client, error) {
 		"capabilities": map[string]any{
 			"textDocument": map[string]any{
 				"completion": map[string]any{
-					"completionItem": map[string]any{"snippetSupport": false},
+					// Snippets: accepting a function leaves the cursor between
+					// its brackets, and Tab goes on from there.
+					"completionItem": map[string]any{"snippetSupport": true},
 				},
 				// Without literal support the server answers code action
 				// requests with commands instead of edits.

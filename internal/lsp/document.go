@@ -22,9 +22,63 @@ type CompletionItem struct {
 	InsertText string `json:"insertText"`
 	SortText   string `json:"sortText"`
 	FilterText string `json:"filterText"`
-	TextEdit   *struct {
+	// InsertTextFormat is 2 when the text is a snippet: text with
+	// places to fill in, written $1 or ${1:default}, and $0 for where
+	// the cursor ends.
+	InsertTextFormat int `json:"insertTextFormat"`
+	TextEdit         *struct {
 		NewText string `json:"newText"`
 	} `json:"textEdit"`
+}
+
+// IsSnippet says whether Text is a snippet rather than plain text.
+func (it CompletionItem) IsSnippet() bool { return it.InsertTextFormat == 2 }
+
+// Plain is Text for an editor that has no snippets: the places to fill
+// in are replaced by their defaults.
+func (it CompletionItem) Plain() string {
+	if it.IsSnippet() {
+		return PlainSnippet(it.Text())
+	}
+	return it.Text()
+}
+
+// PlainSnippet turns a snippet into the text it inserts when nothing
+// is filled in: "${1:name}" becomes "name", "$1" and "$0" nothing, and
+// an escaped "\$" a dollar sign.
+func PlainSnippet(s string) string {
+	var b strings.Builder
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s) && strings.IndexByte("$}\\", s[i+1]) >= 0:
+			i++
+			b.WriteByte(s[i])
+		case c == '$' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
+			for i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' {
+				i++
+			}
+		case c == '$' && i+1 < len(s) && s[i+1] == '{':
+			j := i + 2
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			if j == i+2 || j >= len(s) || s[j] != ':' && s[j] != '}' {
+				b.WriteByte(c)
+				continue
+			}
+			if s[j] == ':' {
+				depth++
+			}
+			i = j
+		case c == '}' && depth > 0:
+			depth--
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // Text returns what should be inserted when the item is accepted.

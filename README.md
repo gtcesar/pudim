@@ -739,6 +739,42 @@ on disk are noticed when the window becomes active, not while it is in
 front; files created or deleted outside appear in the project tree only
 after Reload.
 
+### What the editor does while you type
+
+The editor is GtkSourceView, and Pudim turns on what it offers:
+
+- **Snippets.** Type a short name and press Tab: `iferr`, `forr`, `fori`,
+  `forn`, `func`, `meth`, `main`, `test`, `tbl` (table test), `bench`,
+  `struct`, `iface`, `switch`, `select`, `gof`, `deferf`, `errf`, `pl`,
+  `pf`, `handler`. Tab then goes from one place to fill in to the next.
+  They are offered with the completions too. Your own go in any
+  `.snippets` file of the `snippets` folder of Pudim's configuration
+  (GtkSourceView's format; `pudim-go.snippets` there is an example, and
+  is written again at every start).
+- **Completions that leave the cursor in place.** Accepting a function
+  from gopls writes its brackets and puts the cursor between them.
+- **Indentation as the file has it.** A file is continued the way it is
+  written, tabs or spaces and how many, found in its own text. A new
+  file takes its language's usual way: tabs for Go and Makefiles, two
+  spaces for YAML, JSON, HTML, CSS and JavaScript, four elsewhere. Go
+  files are always tabs, as gofmt wants.
+- **Keys that know about indentation.** Tab and Shift+Tab move the
+  selected lines a level in or out; Backspace in the indentation takes
+  a whole level; Home goes to the first character of the line, then to
+  column one.
+- **Lines.** ⌥↑ and ⌥↓ move the selected lines, ⌘D duplicates, ⌘J joins,
+  ⌘/ comments; sorting the selected lines and changing case are in the
+  menu a right-click opens, under *Lines and text*.
+- **Words of the file** are offered as you type in files that are not Go.
+- **Spaces left at the end of a line** are drawn, and so are no-break
+  spaces. *Show tabs and spaces* in the settings (the gear) draws all
+  of them.
+- **Minimap**, in the settings: a small picture of the whole file beside
+  the text; click or drag in it to move.
+
+Not there: several cursors at once. GtkSourceView has one cursor, and
+that is not something to build on top of it.
+
 ## Git remotes
 
 The Git page has **Fetch**, **Pull** and **Push** under the branch name.

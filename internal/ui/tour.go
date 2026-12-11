@@ -142,6 +142,17 @@ func tour(w *window) {
 			step{fmt.Sprintf("15-%d-closed", i), 300, closeDialogs},
 		)
 	}
+	steps = append(steps,
+		step{"16-minimap-and-spaces", 2500, func() {
+			w.openFileAt(file("shapes/shapes.go"), 22, 1, false)
+			w.setMinimap(true)
+			w.setWhitespace(true)
+		}},
+		step{"16-view-closed", 300, func() {
+			w.setMinimap(false)
+			w.setWhitespace(false)
+		}},
+	)
 	var run func(i int)
 	run = func(i int) {
 		if i == len(steps) {

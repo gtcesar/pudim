@@ -2,13 +2,16 @@ package ui
 
 /*
 #cgo pkg-config: gtk4
+#include <stdint.h>
 #include <stdlib.h>
 #include <gtk/gtk.h>
 
 // pudim_shoot draws a window into a PNG file the way GTK would draw it
 // on the screen. It returns 0 when the file was written.
-static int pudim_shoot(void *window, const char *file) {
-	GtkWidget *widget = GTK_WIDGET(window);
+// The window comes as a number: that is how the binding gives out the
+// address of an object.
+static int pudim_shoot(uintptr_t window, const char *file) {
+	GtkWidget *widget = GTK_WIDGET((void *)window);
 	int width = gtk_widget_get_width(widget), height = gtk_widget_get_height(widget);
 	GskRenderer *renderer = gtk_native_get_renderer(GTK_NATIVE(widget));
 	if (renderer == NULL || width <= 0 || height <= 0) return 1;
@@ -41,7 +44,7 @@ import (
 func shootWindow(win *gtk.Window, file string) error {
 	name := C.CString(file)
 	defer C.free(unsafe.Pointer(name))
-	if code := C.pudim_shoot(unsafe.Pointer(win.Widget.InitiallyUnowned.Object.Native()), name); code != 0 {
+	if code := C.pudim_shoot(C.uintptr_t(win.Widget.InitiallyUnowned.Object.Native()), name); code != 0 {
 		return fmt.Errorf("picture not taken (step %d)", int(code))
 	}
 	return nil

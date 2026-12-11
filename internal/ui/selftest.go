@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
@@ -832,7 +833,9 @@ func selfTestEnv(w *window, say, fail func(string, ...any), then func()) {
 			selfTestNavigate(w, say, fail, func() {
 				selfTestRefinements(w, say, fail, func() {
 					selfTestRemote(w, say, fail, func() {
-						selfTestMerge(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+						selfTestMerge(w, say, fail, func() {
+							selfTestEditor(w, say, fail, func() { selfTestDebug(w, say, fail, func() { selfTestEnv(w, say, fail, then) }) })
+						})
 					})
 				})
 			})
@@ -2988,4 +2991,125 @@ func selfTestDBEdit(w *window, say, fail func(string, ...any), then func()) {
 		}},
 	}
 	run(0)
+}
+
+// selfTestEditor checks what GtkSourceView was asked to do in the
+// editor: how each file indents, snippets, the work on lines, the
+// minimap and the drawing of white space.
+func selfTestEditor(w *window, say, fail func(string, ...any), then func()) {
+	write := func(name, text string) string {
+		path := filepath.Join(w.root, name)
+		os.WriteFile(path, []byte(text), 0o644)
+		return path
+	}
+	indent := func(d *document) string {
+		if !d.view.InsertSpacesInsteadOfTabs() {
+			return "tabs"
+		}
+		return fmt.Sprintf("%d spaces", d.view.IndentWidth())
+	}
+	open := func(name, text string) *document {
+		path := write(name, text)
+		w.openFile(path)
+		return w.find(path)
+	}
+	yaml := open("editor.yaml", "a:\n  b:\n    c: 1\n  d: 2\n")
+	py := open("editor.py", "def f():\n    if x:\n        return 1\n")
+	tabbed := open("editor.txt", "zeta\n\tone\n\ttwo\nalpha\nMid\n")
+	fresh := open("fresh.json", "")
+	goDoc := w.find(filepath.Join(w.root, "main.go"))
+	if yaml == nil || py == nil || tabbed == nil || fresh == nil || goDoc == nil {
+		fail("editor: the files did not open")
+		then()
+		return
+	}
+	say("editor indent: yaml=%s py=%s txt=%s new json=%s go=%s smart home=%v snippets=%v",
+		indent(yaml), indent(py), indent(tabbed), indent(fresh), indent(goDoc),
+		goDoc.view.SmartHomeEnd() == gtksource.SourceSmartHomeEndBefore, goDoc.view.EnableSnippets())
+	if indent(yaml) != "2 spaces" || indent(py) != "4 spaces" || indent(tabbed) != "tabs" || indent(fresh) != "2 spaces" || indent(goDoc) != "tabs" {
+		fail("editor: a file is not indented the way it is written")
+	}
+
+	// Lines: sort, join, case.
+	d := tabbed
+	start, end := d.buf.Bounds()
+	d.buf.SelectRange(start, end)
+	d.sortLines()
+	sorted := d.text()
+	first, _ := d.buf.IterAtLine(0)
+	d.buf.PlaceCursor(first)
+	d.joinLines()
+	joined := d.lineText(0)
+	d.changeCase(gtksource.SourceChangeCaseUpper)
+	upper := d.lineText(0)
+	say("editor lines: sorted=%q joined=%q upper=%q", sorted, joined, upper)
+	if sorted != "\tone\n\ttwo\nMid\nalpha\nzeta\n" || joined != "\tone two" || upper != "\tONE two" {
+		fail("editor: sorting, joining or changing case went wrong")
+	}
+	d.buf.SetModified(false)
+
+	// Snippets: the IDE's own are found by their short names, and one
+	// in the server's notation goes in with its first place selected.
+	manager := gtksource.SnippetManagerGetDefault()
+	own := manager.Snippet("", "go", "iferr")
+	other := manager.Snippet("", "yaml", "iferr")
+	_, statErr := os.Stat(filepath.Join(snippetsDir(), "pudim-go.snippets"))
+	say("editor snippets: iferr for go=%v for yaml=%v file written=%v", own != nil, other != nil, statErr == nil)
+	if own == nil || other != nil {
+		fail("editor: the Go snippets are not where GtkSourceView looks")
+	}
+	w.openFile(goDoc.path)
+	_, tail := goDoc.buf.Bounds()
+	goDoc.buf.Insert(tail, "\n// ")
+	_, tail = goDoc.buf.Bounds()
+	snippet, err := gtksource.NewSnippetParsed("grow(${1:by}, ${2:label})$0")
+	if err != nil {
+		fail("editor: snippet not read: %v", err)
+		then()
+		return
+	}
+	goDoc.view.GrabFocus()
+	goDoc.view.PushSnippet(snippet, tail)
+	selStart, selEnd, has := goDoc.buf.SelectionBounds()
+	selected := ""
+	if has {
+		selected = goDoc.buf.Text(selStart, selEnd, true)
+	}
+	last := goDoc.lineText(goDoc.buf.LineCount() - 1)
+	say("editor snippet pushed: line=%q selected=%q", last, selected)
+	if last != "// grow(by, label)" || selected != "by" {
+		fail("editor: the snippet did not go in with its first place selected")
+	}
+	// Leave main.go as it was: the tests after this one build it.
+	lineStart, _ := goDoc.buf.IterAtLine(goDoc.buf.LineCount() - 1)
+	lineStart.BackwardChar()
+	_, tail = goDoc.buf.Bounds()
+	goDoc.buf.Delete(lineStart, tail)
+	w.save(goDoc)
+
+	// Minimap and white space, for every open document and remembered.
+	w.setMinimap(true)
+	w.setWhitespace(true)
+	drawer := yaml.view.SpaceDrawer()
+	leading := drawer.TypesForLocations(gtksource.SourceSpaceLocationLeading)
+	mapsOn := yaml.minimap != nil && yaml.minimap.IsVisible() && goDoc.minimap != nil
+	stored := settings.Load(w.settingsPath)
+	w.setMinimap(false)
+	w.setWhitespace(false)
+	after := drawer.TypesForLocations(gtksource.SourceSpaceLocationLeading)
+	trailing := drawer.TypesForLocations(gtksource.SourceSpaceLocationTrailing)
+	back := settings.Load(w.settingsPath)
+	say("editor view: minimap on=%v stored=%v then hidden=%v; spaces drawn on=%v stored=%v off=%v trailing always=%v",
+		mapsOn, stored.Minimap, !yaml.minimap.IsVisible() && !back.Minimap,
+		leading&gtksource.SourceSpaceTypeSpace != 0, stored.Whitespace,
+		after&gtksource.SourceSpaceTypeSpace == 0 && !back.Whitespace, trailing&gtksource.SourceSpaceTypeSpace != 0)
+	if !mapsOn || !stored.Minimap || yaml.minimap.IsVisible() || leading&gtksource.SourceSpaceTypeSpace == 0 || after&gtksource.SourceSpaceTypeSpace != 0 || trailing&gtksource.SourceSpaceTypeSpace == 0 {
+		fail("editor: the minimap or the drawing of spaces did not follow the setting")
+	}
+	for _, doc := range []*document{yaml, py, tabbed, fresh} {
+		doc.buf.SetModified(false)
+		w.closeDoc(doc)
+		os.Remove(doc.path)
+	}
+	then()
 }

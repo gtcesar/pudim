@@ -107,6 +107,18 @@ project needs a branch called `feature` that conflicts with the current
 one. Popovers and menus are not in the pictures, and nothing is clicked:
 what a click does is the self-test's to check, and a person's.
 
+What GtkSourceView does by itself is turned on in
+`internal/ui/sourceview.go`: indentation keys, the drawing of white
+space, the minimap, snippets (the IDE's own are embedded and written to
+the `snippets` folder of the user's configuration, which is on the
+snippet manager's search path), the words of the file as completions
+outside Go, and joining, sorting and changing the case of lines. How a
+file indents is found by `textedit.DetectIndent`. gopls is told the
+editor takes snippets, so a completed function arrives with places to
+fill in (`lsp.CompletionItem.IsSnippet`); `Plain` is the same text for
+whoever has no snippets. GtkSourceView has one cursor: several at once
+are not offered.
+
 gopls drives four editor features. Diagnostics arrive as notifications,
 are underlined in open documents and listed in the Problems tab, merged with
 the compiler's problems from the last build (`problemSet`: gopls is fresher,

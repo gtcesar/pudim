@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/gtcesar/pudim/internal/textedit"
 	"path/filepath"
 	"strings"
 
@@ -16,9 +17,14 @@ type document struct {
 	path string
 	buf  *gtksource.Buffer
 	view *gtksource.View
-	page *gtk.ScrolledWindow // the notebook page
-	tab  *gtk.Box            // the tab label widget
-	name *gtk.Label
+	page *gtk.Box // the notebook page: the text and, beside it, the minimap
+	// minimap is nil until it is first shown.
+	minimap *gtksource.Map
+	// indent is how the file indents: found in its text, or its
+	// language's usual way.
+	indent textedit.Indent
+	tab    *gtk.Box // the tab label widget
+	name   *gtk.Label
 
 	// readOnly is set for files outside the project, such as the standard
 	// library reached through go-to-definition: they can be read, not edited.
@@ -65,9 +71,8 @@ func newDocument(w *window, path, text string) *document {
 	d.view.SetMonospace(true)
 	d.view.SetShowLineNumbers(true)
 	d.view.SetHighlightCurrentLine(true)
-	d.view.SetAutoIndent(true)
-	d.view.SetTabWidth(4)
 	d.view.SetEditable(!d.readOnly)
+	d.setUpEditing(w, text)
 	d.createDiagnosticTags()
 	d.enableHover(w)
 	d.enableSignature()
@@ -77,8 +82,12 @@ func newDocument(w *window, path, text string) *document {
 	d.enableContextMenu()
 	d.paintCoverage(w)
 
-	d.page = gtk.NewScrolledWindow()
-	d.page.SetChild(d.view)
+	scroll := gtk.NewScrolledWindow()
+	scroll.SetChild(d.view)
+	scroll.SetHExpand(true)
+	d.page = gtk.NewBox(gtk.OrientationHorizontal, 0)
+	d.page.Append(scroll)
+	d.showMinimap(w.minimap)
 
 	d.name = gtk.NewLabel("")
 	d.name.SetEllipsize(pango.EllipsizeMiddle)

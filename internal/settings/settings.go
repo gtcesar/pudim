@@ -17,6 +17,10 @@ type Settings struct {
 	// NoHints turns off the types and parameter names the editor writes
 	// beside lines of Go.
 	NoHints bool `json:"noHints,omitempty"`
+	// Minimap shows a small picture of the whole file beside the editor.
+	Minimap bool `json:"minimap,omitempty"`
+	// Whitespace draws the tabs and the spaces of the files.
+	Whitespace bool `json:"whitespace,omitempty"`
 }
 
 // DefaultTheme is used until the user picks one.

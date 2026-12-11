@@ -185,6 +185,9 @@ type window struct {
 	// noHints is the user's choice not to see types and parameter names
 	// beside the lines.
 	noHints bool
+	// minimap and whitespace are the editor preferences of the same
+	// names, for every document.
+	minimap, whitespace bool
 
 	client      *lsp.Client
 	lspStarting bool
@@ -208,6 +211,8 @@ func newWindow(app *gtk.Application, root string) *window {
 		stored, chosen := settings.Stored(path)
 		w.theme = stored.EditorTheme
 		w.noHints = stored.NoHints
+		w.minimap = stored.Minimap
+		w.whitespace = stored.Whitespace
 		// Until the user picks a theme, follow the system's appearance.
 		// The self-test needs the same theme every time.
 		if !chosen && !selfTesting && !systemPrefersDark() {
@@ -421,6 +426,7 @@ func newWindow(app *gtk.Application, root string) *window {
 			d.duplicateLines()
 		}
 	}, "<Meta>d", "<Control>d")
+	w.addLineActions()
 	// Coming back to the window is when another program may have
 	// changed the files.
 	w.win.NotifyProperty("is-active", func() {
