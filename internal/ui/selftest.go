@@ -2182,6 +2182,149 @@ func selfTestDB(w *window, say, fail func(string, ...any), then func()) {
 	})
 }
 
+// selfTestDBConsole drives a SQL console against the SQLite file
+// selfTestDBEdit made and connected: running, a transaction, the
+// questions before a risky statement, stopping, history, completion.
+func selfTestDBConsole(w *window, say, fail func(string, ...any), then func()) {
+	p := w.db
+	se := p.sessions["selftest-edit"]
+	if se == nil {
+		fail("db console: the connection is not open")
+		then()
+		return
+	}
+	bad := func(f string, a ...any) { fail(f, a...); then() }
+	c := p.newConsole(se, "selftest-edit", "main", "")
+	p.store.ForgetHistory(&se.Conn)
+	ran := func() bool { return c.stop == nil && c.last != nil }
+	// type writes a script and leaves the cursor after the text given.
+	typed := func(text, cursorAfter string) {
+		c.last = nil
+		c.buf.SetText(text)
+		at := len([]rune(text))
+		if cursorAfter != "" {
+			at = len([]rune(text[:strings.Index(text, cursorAfter)+len(cursorAfter)]))
+		}
+		c.buf.PlaceCursor(c.buf.IterAtOffset(at))
+	}
+	cell := func(row, col int) string {
+		if row < len(c.grid.rows) && col < len(c.grid.rows[row]) {
+			return c.grid.rows[row][col].text
+		}
+		return "?"
+	}
+	messages := func() string {
+		start, end := c.messages.Bounds()
+		return strings.ReplaceAll(c.messages.Text(start, end, false), "\n", " | ")
+	}
+	type step struct {
+		what string
+		wait func() bool
+		do   func()
+	}
+	var steps []step
+	var run func(i int)
+	run = func(i int) {
+		if i == len(steps) {
+			then()
+			return
+		}
+		waitFor("db console "+steps[i].what, 15000, steps[i].wait, bad, func() {
+			steps[i].do()
+			run(i + 1)
+		})
+	}
+	before := ""
+	steps = []step{
+		{"open", func() bool { return p.currentConsole() == c }, func() {
+			say("db console: opened tabs=%d title visible=%v commit enabled=%v", len(p.consoles), c.tab.IsVisible(), c.commitBtn.Sensitive())
+			// The cursor is in the second of three statements.
+			typed("select 1;\nselect id, name, note from people where id <= 3 order by id;\nselect 3", "where id")
+			c.run(false)
+		}},
+		{"statement at the cursor", ran, func() {
+			say("db console: ran the statement at the cursor answers=%d columns=%d rows=%d first=%s/%s status=%q page=%d",
+				len(c.last), len(c.grid.cols), len(c.grid.rows), cell(0, 0), cell(0, 1), c.status.Text(), c.results.CurrentPage())
+			typed("select 1 as one;\nselect nope from people;\nselect 3", "")
+			c.run(true)
+		}},
+		{"run all", ran, func() {
+			say("db console: run all stopped at the failure answers=%d page=%d messages=%q", len(c.last), c.results.CurrentPage(), messages())
+			typed("select count(*) from people", "")
+			c.run(false)
+		}},
+		{"count", ran, func() {
+			before = cell(0, 0)
+			c.auto.SetActive(false)
+			typed("delete from people where id <= 3", "")
+			c.run(false)
+		}},
+		{"delete in a transaction", ran, func() {
+			say("db console: with auto-commit off the delete is in a transaction=%v mark=%q commit enabled=%v status=%q", c.inTx, c.mark.Text(), c.commitBtn.Sensitive(), c.status.Text())
+			c.auto.SetActive(true)
+			say("db console: auto-commit cannot be put back with a transaction open=%v", !c.auto.Active())
+			typed("select count(*) from people", "")
+			c.run(false)
+		}},
+		{"count inside", ran, func() {
+			say("db console: inside the transaction rows=%s (were %s)", cell(0, 0), before)
+			// Closing asks first, and closes nothing by itself.
+			p.closeConsole(c)
+			say("db console: closing with a transaction open asked=%d still open=%v", closeModals(), len(p.consoles) == 1)
+			c.endTx(false)
+		}},
+		{"rollback", func() bool { return !c.inTx && c.status.Text() == "Rolled back" }, func() {
+			c.auto.SetActive(true)
+			typed("select count(*) from people", "")
+			c.run(false)
+		}},
+		{"count after", ran, func() {
+			say("db console: after rollback rows=%s mark=%q auto-commit=%v", cell(0, 0), c.mark.Text(), c.auto.Active())
+			// No WHERE: asked first, and nothing runs meanwhile.
+			typed("delete from nokey", "")
+			c.run(false)
+			running := c.stop != nil
+			say("db console: a delete with no WHERE asked first=%d ran meanwhile=%v", closeModals(), running)
+			typed("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000000000) SELECT COUNT(*) FROM n", "")
+			c.run(false)
+		}},
+		{"running", func() bool { return c.stop != nil && c.stopBtn.Sensitive() }, func() {
+			say("db console: a long statement is running, run disabled=%v", !c.runBtn.Sensitive())
+			c.stop()
+		}},
+		{"stopped", func() bool { return c.stop == nil }, func() {
+			say("db console: stopped status=%q run enabled=%v", c.status.Text(), c.runBtn.Sensitive())
+			typed("select count(*) from nokey", "")
+			c.run(false)
+		}},
+		{"after the stop", ran, func() {
+			say("db console: works after a stop, nokey rows=%s", cell(0, 0))
+			h := p.store.History(&se.Conn)
+			failed := 0
+			for _, e := range h {
+				if e.Error != "" {
+					failed++
+				}
+			}
+			say("db console: history entries=%d failed=%d newest=%q", len(h), failed, h[0].SQL)
+			typed("select p.na from people p", "p.na")
+			start, list := c.suggest()
+			var names []string
+			for _, s := range list {
+				names = append(names, s.Kind+":"+s.Text)
+			}
+			model, err := newSQLProvider(c).populate(nil)
+			say("db console: completion after an alias from=%d %v provider items=%d err=%v", start, names, model.NItems(), err)
+			typed("select * from gr", "")
+			_, list = c.suggest()
+			say("db console: completion of a name=%d first=%s:%s", len(list), list[0].Kind, list[0].Text)
+			p.closeConsole(c)
+			say("db console: closed consoles=%d tables still open=%d", len(p.consoles), len(p.tabs))
+		}},
+	}
+	run(0)
+}
+
 // selfTestDBEdit drives what a table's tab does to rows, against a real
 // SQLite file: ordering and filtering asked of the server, counting,
 // and changes kept until they are applied in one transaction.
@@ -2220,10 +2363,14 @@ func selfTestDBEdit(w *window, say, fail func(string, ...any), then func()) {
 		fail("db edit: %v", err)
 	}
 	p.reload()
-	done := func() {
+	finish := func() {
 		closeModals()
 		for len(p.tabs) > 0 {
 			p.closeTab(p.tabs[0])
+		}
+		for len(p.consoles) > 0 {
+			p.consoles[0].inTx = false
+			p.closeConsole(p.consoles[0])
 		}
 		p.shutdown()
 		p.store.Delete("selftest-edit")
@@ -2231,7 +2378,12 @@ func selfTestDBEdit(w *window, say, fail func(string, ...any), then func()) {
 		os.RemoveAll(dir)
 		then()
 	}
-	bad := func(f string, a ...any) { fail(f, a...); done() }
+	// The console is driven on the same file, once the rows are done.
+	done := func() {
+		closeModals()
+		selfTestDBConsole(w, say, fail, finish)
+	}
+	bad := func(f string, a ...any) { fail(f, a...); finish() }
 	open := func(name string, view bool) *dbTab {
 		p.openTable(&dbNode{kind: dbTable, conn: "selftest-edit", database: "main", name: name, view: view})
 		return p.current()

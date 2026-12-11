@@ -63,6 +63,9 @@ func iconColour(tint string) string {
 // rasterised at three times the largest size used, so it stays sharp on
 // dense displays.
 func iconTexture(name, tint string) *gdk.Texture {
+	if name == "" {
+		return nil // a row with no icon is not a missing file
+	}
 	colour := iconColour(tint)
 	key := name + "|" + colour
 	if t, ok := iconState.cache[key]; ok {

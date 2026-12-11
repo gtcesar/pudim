@@ -113,6 +113,10 @@ Usage:
   {cmd} db rows <id> <table> [--limit n] [--offset n] [--order column[:desc]]... [--where column op [value]]...
                                  a page of its rows; op is = != < <= > >= contains starts ends null notnull
   {cmd} db count <id> <table> [--where column op [value]]...   how many rows (reads the table)
+  {cmd} db query <id> [-e sql] [-d database] [--max rows] [--yes] [--production]
+                                 run SQL (from -e or standard input; several statements run in order on one
+                                 connection); --yes for a DROP, a TRUNCATE, an ALTER or a change with no WHERE
+  {cmd} db history <id> [--clear]   what was run on a connection, newest first (kept in your own directory)
   {cmd} db apply <id> <table> [--yes] [--production]   changes read from standard input as JSON:
                                  [{"kind":"update|insert|delete","key":{"id":{"text":"3"}},"set":{"name":{"null":true}}}]
                                  shows the SQL; --yes runs it, all or nothing; production wants --production too

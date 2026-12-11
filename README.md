@@ -462,6 +462,9 @@ pudim db rows shop orders --where total '>=' 100 --where note null --order total
 pudim db count shop orders --where customer_id = 7
 pudim db apply shop orders < changes.json          # shows the SQL, changes nothing
 pudim db apply shop orders --yes < changes.json    # runs it, all or nothing
+pudim db query shop -e 'select id, total from orders where total > 100' --max 50
+pudim db query shop --yes < migration.sql          # several statements, in order, on one connection
+pudim db history shop                              # what was run, newest first
 ```
 
 `changes.json` is a list such as
@@ -502,6 +505,33 @@ production also wants `--production`.
 - **Long values are cut.** A cell carries at most 2000 characters and
   says when it was cut; bytes that are not text are shown as a few of
   them in hexadecimal and their count.
+
+- **The SQL console.** The terminal button above the connections (or
+  *SQL console* in a connection's menu) opens a tab to type SQL in,
+  with the editor's colours and completion of tables, views, schemas,
+  columns of the tables the statement names (after an alias too) and
+  SQL's words. ⌘↵ (Ctrl+Enter) runs the selection, or the statement
+  the cursor is in; ⇧⌘↵ runs them all, stopping at the first that
+  fails. *Stop* cancels what is running, on the server too. Rows come
+  back in the same grid as a table's, at most 1000 of them: a console
+  is for looking, and a table's own tab pages through all of it.
+  *Messages* has a line for every statement.
+- **Transactions.** With *Auto-commit* on, every statement is kept as
+  it runs. With it off, statements run in a transaction that stays open
+  until *Commit* or *Rollback*; the tab shows a dot meanwhile, and
+  closing the tab undoes what was not committed, after asking. A
+  console keeps one connection of its own, so `SET`, `USE` and
+  temporary tables last from one statement to the next.
+- **Before a statement that deserves it**, the console asks: a `DROP`,
+  a `TRUNCATE`, an `ALTER`, a `DELETE` or `UPDATE` with no `WHERE`. On
+  a production connection it asks before anything that changes, and for
+  the risky ones wants the connection's name typed. `pudim db query`
+  wants `--yes` and `--production` for the same. These questions read
+  the first words of a statement and are a courtesy, not a safeguard:
+  what keeps a read-only connection read-only is the server.
+- **History** is what was run on each connection, the last 200, kept in
+  your own configuration directory and never with the project. A
+  statement that sets a password is not written there.
 
 Not verified: SQL Server and MariaDB. Their code is written and
 compiles, and no such server was at hand to run it against.

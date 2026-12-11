@@ -50,6 +50,7 @@ type dbPanel struct {
 	sessions map[string]*database.Session
 
 	tabs     []*dbTab
+	consoles []*dbConsole
 	notebook *gtk.Notebook
 	pages    *gtk.Stack // "empty" or "tabs"
 }
@@ -130,6 +131,7 @@ func (p *dbPanel) build() {
 	tool("copy", "Duplicate the selected connection", p.duplicateSelected)
 	tool("trash-2", "Delete the selected connection", p.deleteSelected)
 	tool("plug", "Connect, or disconnect, the selected connection", p.toggleSelected)
+	tool("terminal", "Open a SQL console on the selected connection", p.openConsole)
 	tool("refresh-cw", "Read again what the selected row holds (F5)", p.refreshSelected)
 	tool("download", "Connections the project's .env describes…", p.importEnv)
 
@@ -274,7 +276,7 @@ func (p *dbPanel) build() {
 	// An empty notebook measures its row of tabs as less than nothing,
 	// and GTK says so on every layout: it is hidden until it has a tab.
 	p.notebook.SetVisible(false)
-	hint := gtk.NewLabel("Add a connection in the sidebar and open it.\nA double click on a table shows its rows and its structure here.")
+	hint := gtk.NewLabel("Add a connection in the sidebar and open it.\nA double click on a table shows its rows and its structure here;\nthe terminal button opens a console to type SQL in.")
 	hint.SetJustify(gtk.JustifyCenter)
 	hint.AddCSSClass("dim-label")
 	empty := gtk.NewBox(gtk.OrientationVertical, 10)
@@ -920,6 +922,13 @@ func (p *dbPanel) disconnect(n *dbNode) {
 			p.closeTab(t)
 		}
 	}
+	for _, c := range append([]*dbConsole(nil), p.consoles...) {
+		if c.conn == n.conn {
+			// Disconnecting was asked for: what was open goes with it.
+			c.inTx = false
+			p.closeConsole(c)
+		}
+	}
 	if se := p.sessions[n.conn]; se != nil {
 		delete(p.sessions, n.conn)
 		// Closing waits for what is running; not on this thread.
@@ -1052,6 +1061,7 @@ func (p *dbPanel) menu(parent gtk.Widgetter, x, y float64) {
 		} else {
 			item("Connect", p.toggleSelected)
 		}
+		item("SQL console", p.openConsole)
 		item("Edit…", p.editSelected)
 		item("Duplicate…", p.duplicateSelected)
 		item("Delete…", p.deleteSelected)
@@ -1084,12 +1094,25 @@ func (p *dbPanel) retheme(scheme *gtksource.StyleScheme) {
 	for _, t := range p.tabs {
 		t.sql.SetStyleScheme(scheme)
 	}
+	for _, c := range p.consoles {
+		c.buf.SetStyleScheme(scheme)
+	}
 }
 
 // shutdown closes every connection.
 func (p *dbPanel) shutdown() {
 	for _, t := range p.tabs {
 		t.cancel()
+	}
+	for _, c := range p.consoles {
+		if c.stop != nil {
+			c.stop()
+		}
+		if c.console != nil {
+			// An open transaction is undone, not kept.
+			c.console.Close()
+			c.console = nil
+		}
 	}
 	for id, se := range p.sessions {
 		se.Close()

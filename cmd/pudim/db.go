@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -300,7 +301,127 @@ func runDB(ctx context.Context, args []string) (code int, ok bool) {
 			return se.Table(ctx, q.Ref)
 		})
 	}
+	switch {
+	case len(args) >= 2 && args[0] == "history":
+		c, err := store.Get(args[1])
+		if err != nil {
+			return fail(err), true
+		}
+		if len(args) == 3 && args[2] == "--clear" {
+			if err := store.ForgetHistory(c); err != nil {
+				return fail(err), true
+			}
+			return printJSON(map[string]bool{"cleared": true}), true
+		}
+		if len(args) != 2 {
+			return 0, false
+		}
+		list := store.History(c)
+		if list == nil {
+			list = []database.HistoryEntry{}
+		}
+		return printJSON(list), true
+
+	case len(args) >= 2 && args[0] == "query":
+		// The SQL comes from -e or from standard input, and may be
+		// several statements; they run in order on one connection and
+		// stop at the first that fails.
+		var script string
+		var given, yes, production bool
+		max := 200
+		var rest []string
+		for i := 2; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "-e" && i+1 < len(args):
+				script, given = args[i+1], true
+				i++
+			case a == "--max" && i+1 < len(args):
+				n, err := strconv.Atoi(args[i+1])
+				if err != nil || n < 1 {
+					return fail(fmt.Errorf("--max wants a number, not %q", args[i+1])), true
+				}
+				max = n
+				i++
+			case a == "--yes":
+				yes = true
+			case a == "--production":
+				production = true
+			default:
+				rest = append(rest, a)
+			}
+		}
+		db, _, ok := flags(rest)
+		if !ok {
+			return 0, false
+		}
+		if !given {
+			data, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return fail(err), true
+			}
+			script = string(data)
+		}
+		return with(args[1], func(se *database.Session) (any, error) {
+			stmts := database.Split(script, se.Conn.Driver)
+			if len(stmts) == 0 {
+				return nil, errors.New("there is no statement to run: give one with -e or on standard input")
+			}
+			// Asked before anything runs, so that a script is not left
+			// half done for want of a flag. These are courtesies; what
+			// may run is the server's to say.
+			for _, st := range stmts {
+				if why := database.Risky(st.Text, se.Conn.Driver); why != "" && !yes {
+					return nil, fmt.Errorf("%q: %s; add --yes to run it", firstLine(st.Text), why)
+				}
+				if se.Conn.Environment == database.Production && database.Changes(st.Text, se.Conn.Driver) && !production {
+					return nil, fmt.Errorf("%q changes something and this connection is production: add --production", firstLine(st.Text))
+				}
+			}
+			console, err := se.Console(ctx, db)
+			if err != nil {
+				return nil, err
+			}
+			defer console.Close()
+			type answer struct {
+				*database.Result
+				Error string `json:"error,omitempty"`
+			}
+			var out []answer
+			var failed error
+			for _, st := range stmts {
+				res, err := console.Run(ctx, st.Text, max)
+				entry := database.HistoryEntry{SQL: st.Text}
+				if err != nil {
+					entry.Error = err.Error()
+					out = append(out, answer{Result: &database.Result{SQL: st.Text, Affected: -1}, Error: err.Error()})
+					failed = err
+				} else {
+					entry.ElapsedMS = res.ElapsedMS
+					out = append(out, answer{Result: res})
+				}
+				store.Remember(&se.Conn, entry)
+				if failed != nil {
+					break
+				}
+			}
+			if failed != nil {
+				// What ran is printed; the exit status says it stopped.
+				printJSON(out)
+				return nil, fmt.Errorf("statement %d of %d failed: %w", len(out), len(stmts), failed)
+			}
+			return out, nil
+		})
+	}
 	return 0, false
+}
+
+// firstLine is the beginning of a statement, for a message.
+func firstLine(stmt string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(stmt), "\n")
+	if len(line) > 60 {
+		line = line[:60] + "…"
+	}
+	return line
 }
 
 // warnSecrets says so when a password just given will not be there the

@@ -174,7 +174,8 @@ func (s *Store) Delete(id string) error {
 			return err
 		}
 	}
-	return nil
+	// What was typed against it goes with it.
+	return s.ForgetHistory(c)
 }
 
 // Duplicate saves a copy under another id, in the same place, with the

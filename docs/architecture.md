@@ -735,6 +735,27 @@ same statements with the values in place, for a person to read; that
 text is never run. A connection marked read-only is refused in `Apply`
 itself, besides what the server was asked.
 
+**A console** (`Session.Console`, `console.go`) is one connection taken
+out of the pool for somebody typing SQL, so that a transaction, the
+database in use or a variable outlives the statement that set it. It is
+never given back: it is closed for good, because what was typed may
+have left it in a state nobody else expects. `Run` sends one statement,
+as a query or as an exec by its first word (`returnsRows`), and keeps
+at most `MaxResult` rows. `Begin` opens a transaction with a context of
+its own, since `database/sql` undoes a transaction when the context it
+was opened with ends. Stopping a statement can cost the connection;
+the next `Run` then opens another and says so (`Result.Reconnected`).
+
+`script.go` reads SQL only as far as an editor needs: `Split` cuts a
+script at the semicolons outside strings, names, comments, PostgreSQL's
+dollar quotes and `BEGIN … END` bodies (and at `GO` and `DELIMITER`
+where those exist); `Changes` and `Risky` guess from a statement's
+words whether to ask first. None of it is a safeguard, and nothing may
+treat it as one: permission is the server's. `Suggest` (`suggest.go`)
+answers completion from the catalogue the session already caches.
+History (`history.go`) is a file in the user's configuration directory,
+keyed like a connection's secrets and removed with the connection.
+
 **In the window** the explorer is `dbPanel` (`dbpanel.go`), the
 connection form `dbForm` and a table's tab `dbTab`. The tree is a
 `GtkTreeListModel` whose rows are read when they are expanded: GTK asks
@@ -743,8 +764,8 @@ arrow, so that question answers with an empty list and the reading
 hangs on `notify::expanded`. Every question to a server runs in a
 goroutine and comes back with `glib.IdleAdd`. `dataGrid`
 (`datagrid.go`) is the grid: a `GtkColumnView` over rows of text, which
-knows nothing of databases and is what the SQL editor's results will
-use too. It offers ordering and editing without doing either: a click
+knows nothing of databases and is what the SQL console's results
+(`dbConsole`, `dbconsole.go`) use too. It offers ordering and editing without doing either: a click
 on a heading and a value typed in a cell are handed to its owner
 (`onSort`, `canEdit`, `onEdit`), and cells carry a mark (changed, new,
 gone) the owner sets. A table's pending changes live in `dbedit.go`,

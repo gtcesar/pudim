@@ -508,6 +508,8 @@ func (p *dbPanel) current() *dbTab {
 func (p *dbPanel) closeCurrent() {
 	if t := p.current(); t != nil {
 		p.closeTab(t)
+	} else if c := p.currentConsole(); c != nil {
+		p.closeConsole(c)
 	}
 }
 
@@ -522,8 +524,5 @@ func (p *dbPanel) closeTab(t *dbTab) {
 			break
 		}
 	}
-	if len(p.tabs) == 0 {
-		p.notebook.SetVisible(false)
-		p.pages.SetVisibleChildName("empty")
-	}
+	p.emptied()
 }
