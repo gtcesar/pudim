@@ -130,6 +130,15 @@ func (s *Server) registerTools() {
 	}, s.goSymbols)
 
 	register(s, &sdk.Tool{
+		Name: "git_log",
+		Description: "List recent commits reachable from HEAD, newest first: id, author, date and subject " +
+			"line. With path, only commits that changed that file.",
+		Annotations: readOnly("Git history"),
+	}, permissions.Read, func(in gitLogInput) request {
+		return request{Summary: "read the Git history", Params: map[string]any{"path": in.Path, "limit": in.Limit}}
+	}, s.gitLog)
+
+	register(s, &sdk.Tool{
 		Name: "build_execute",
 		Description: "Compile a package of the project to check that it builds, without keeping the binary. " +
 			"Returns the compiler's diagnostics as structured problems. Needs the 'build' permission.",
@@ -403,6 +412,48 @@ func (s *Server) goReferences(ctx context.Context, in placeInput) (outcome[*refe
 		out.References = append(out.References, r)
 	}
 	return outcome[*referencesOutput]{Result: out}, nil
+}
+
+type gitLogInput struct {
+	Path  string `json:"path,omitempty" jsonschema:"only commits that changed this file, absolute or relative to the workspace root"`
+	Limit int    `json:"limit,omitempty" jsonschema:"how many commits, 30 by default and at most 200"`
+}
+
+type gitLogOutput struct {
+	Commits []git.CommitInfo `json:"commits"`
+}
+
+func (s *Server) gitLog(ctx context.Context, in gitLogInput) (outcome[*gitLogOutput], error) {
+	var none outcome[*gitLogOutput]
+	limit := 30
+	switch {
+	case in.Limit < 0:
+		return none, errors.New("limit must not be negative")
+	case in.Limit > 0:
+		limit = min(in.Limit, 200)
+	}
+	path := ""
+	if in.Path != "" {
+		// The file may no longer exist; its directory must be in the
+		// workspace, as for git_diff.
+		p := in.Path
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(s.root, p)
+		}
+		dir, err := s.resolve(filepath.Dir(p))
+		if err != nil {
+			return none, err
+		}
+		path = filepath.Join(dir, filepath.Base(p))
+	}
+	commits, err := git.Log(ctx, s.root, limit, path)
+	if err != nil {
+		return none, err
+	}
+	if commits == nil {
+		commits = []git.CommitInfo{}
+	}
+	return outcome[*gitLogOutput]{Result: &gitLogOutput{Commits: commits}}, nil
 }
 
 type gitDiffInput struct {

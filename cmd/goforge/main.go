@@ -52,6 +52,11 @@ Usage:
   goforge rename <file>:<line>:<col> <new> [-n]   rename it everywhere; -n only lists the files
   goforge git status             branch and changed files (JSON)
   goforge git diff [--staged] <file>
+  goforge git branches           local branches (JSON)
+  goforge git switch <branch>    check out a branch; never forces
+  goforge git branch <name>      create a branch here and switch to it
+  goforge git log [-n N] [file]  recent commits (JSON)
+  goforge git show <commit>      a commit's message and diff
   goforge modules list [-u]      list dependencies (JSON); -u also checks for updates
   goforge modules get <mod[@v]>  add a dependency or change its version (@none removes)
   goforge modules tidy           add missing and drop unused requirements
@@ -313,6 +318,60 @@ func run(args []string) int {
 			}
 			fmt.Printf("%s\t%d\n", r.Path, r.Edits)
 		}
+		return 0
+
+	case len(args) == 2 && args[0] == "git" && args[1] == "branches":
+		branches, err := git.Branches(ctx, ".")
+		if err != nil {
+			return fail(err)
+		}
+		return printJSON(branches)
+
+	case len(args) == 3 && args[0] == "git" && (args[1] == "switch" || args[1] == "branch"):
+		op := git.Switch
+		if args[1] == "branch" {
+			op = git.CreateBranch
+		}
+		if err := op(ctx, ".", args[2]); err != nil {
+			return fail(err)
+		}
+		return 0
+
+	case len(args) >= 2 && args[0] == "git" && args[1] == "log":
+		rest, n := args[2:], 0
+		if len(rest) >= 2 && rest[0] == "-n" {
+			v, err := strconv.Atoi(rest[1])
+			if err != nil || v <= 0 {
+				break
+			}
+			n, rest = v, rest[2:]
+		}
+		path := ""
+		switch len(rest) {
+		case 0:
+		case 1:
+			if abs, err := filepath.Abs(rest[0]); err == nil {
+				path = abs
+			}
+		default:
+			fmt.Fprint(os.Stderr, usage)
+			return 2
+		}
+		commits, err := git.Log(ctx, ".", n, path)
+		if err != nil {
+			return fail(err)
+		}
+		if commits == nil {
+			commits = []git.CommitInfo{}
+		}
+		return printJSON(commits)
+
+	case len(args) == 3 && args[0] == "git" && args[1] == "show":
+		out, err := git.Show(ctx, ".", args[2])
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Print(out)
 		return 0
 
 	case len(args) == 2 && args[0] == "git" && args[1] == "status":

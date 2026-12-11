@@ -341,6 +341,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"go_references":   true,
 		"go_tools":        true,
 		"go_symbols":      true, "find_files": true,
+		"git_log":       true,
 		"build_execute": false, "app_run": false, "module_get": false, "module_tidy": false,
 		"test_run": false,
 	}
@@ -672,6 +673,20 @@ func TestGitToolsReadOnlyAndConfined(t *testing.T) {
 		res := h.call(t, "git_diff", map[string]any{"path": p}, nil)
 		if !res.IsError || strings.Contains(resultText(res), "new-secret") {
 			t.Errorf("git_diff %q: isError=%v text=%s", p, res.IsError, resultText(res))
+		}
+	}
+	var log struct {
+		Commits []struct{ Hash, Subject, Author string }
+	}
+	if res := h.call(t, "git_log", nil, &log); res.IsError || len(log.Commits) != 1 || log.Commits[0].Subject != "first" || len(log.Commits[0].Hash) < 40 {
+		t.Errorf("git_log: %s %+v", resultText(res), log)
+	}
+	if res := h.call(t, "git_log", map[string]any{"path": "main.go", "limit": 5}, &log); res.IsError || len(log.Commits) != 1 {
+		t.Errorf("git_log of a file: %s %+v", resultText(res), log)
+	}
+	for _, bad := range []map[string]any{{"path": "../outside.txt"}, {"path": filepath.Join(base, "outside.txt")}, {"limit": -1}} {
+		if res := h.call(t, "git_log", bad, nil); !res.IsError {
+			t.Errorf("git_log %v was accepted", bad)
 		}
 	}
 	// The tools must not have changed anything.

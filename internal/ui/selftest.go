@@ -623,9 +623,11 @@ func selfTestGit(w *window, say, fail func(string, ...any), then func()) {
 					_, b := row("gitnote.txt", false)
 					say("git: after commit: status=%q message cleared=%v file still listed=%v",
 						g.status.Text(), g.messageText() == "", a || b)
-					w.sidebar.SetVisibleChildName("files")
-					w.run.bottom.SetCurrentPage(0)
-					then()
+					selfTestGitMore(w, say, fail, func() {
+						w.sidebar.SetVisibleChildName("files")
+						w.run.bottom.SetCurrentPage(0)
+						then()
+					})
 				})
 			})
 		})
@@ -996,6 +998,59 @@ func selfTestActions(w *window, say, fail func(string, ...any), then func()) {
 					d.buf.SetModified(wasModified)
 					d.view.GrabFocus()
 					then()
+				})
+			})
+		})
+	})
+}
+
+// selfTestGitMore covers history, branches and discarding, in the scratch
+// repository the Git self-test has just committed to.
+func selfTestGitMore(w *window, say, fail func(string, ...any), then func()) {
+	g := w.git
+	idle := func() bool { return !g.busy }
+	note := filepath.Join(w.root, "gitnote.txt")
+	subject := ""
+	if len(g.commits) > 0 {
+		subject = g.commits[0].Subject
+	}
+	say("git history: %d commits, newest=%q, branches=%d", len(g.commits), subject, len(g.branches))
+	g.diffBuf.SetText("")
+	g.history.RowAtIndex(0).Activate()
+	waitFor("commit in the diff tab", 20000, func() bool { return g.diffText() != "" }, fail, func() {
+		say("git history: opening a commit shows its message=%v and its change=%v",
+			strings.Contains(g.diffText(), subject), strings.Contains(g.diffText(), "+hello from the self-test"))
+
+		g.createBranch("selftest/branch")
+		waitFor("new branch", 20000, idle, fail, func() {
+			say("git branch: created, now on %q with %d branches", g.state.Branch, len(g.branches))
+			g.switchTo("main")
+			waitFor("switch", 20000, idle, fail, func() {
+				say("git branch: switched back to %q; dialogs=%d", g.state.Branch, closeModals())
+
+				// Discard: an open, unmodified tab must follow the file.
+				w.openFile(note)
+				d := w.find(note)
+				os.WriteFile(note, []byte("scribble over the note\n"), 0o644)
+				w.reloadIfUnmodified(note)
+				g.load()
+				waitFor("status with the edit", 20000, idle, fail, func() {
+					listed := false
+					for _, r := range g.rows {
+						listed = listed || (!r.header && r.file.Path == "gitnote.txt" && !r.staged)
+					}
+					g.discard("gitnote.txt")
+					onDisk, _ := os.ReadFile(note)
+					say("git discard: edit listed=%v; asking first: file still edited=%v dialogs dismissed=%d",
+						listed, strings.Contains(string(onDisk), "scribble"), closeModals())
+					g.doDiscard("gitnote.txt")
+					waitFor("discard", 20000, idle, fail, func() {
+						onDisk, _ := os.ReadFile(note)
+						say("git discard: file restored=%v tab follows=%v status=%q",
+							string(onDisk) == "hello from the self-test\n", strings.Contains(d.text(), "hello from"), g.status.Text())
+						w.removeDoc(d)
+						then()
+					})
 				})
 			})
 		})

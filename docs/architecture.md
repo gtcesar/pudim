@@ -355,9 +355,28 @@ confirmations when they are built.
 Over MCP only reading is exposed. `git_diff` takes one file and refuses
 hidden files and symbolic links, for the same reason search skips them.
 
-Not built yet: push, pull, fetch, branches, history, discarding changes,
-staging individual hunks, conflict resolution, and change markers in the
-editor gutter and the file tree.
+Branches, history and discard came next:
+
+- `Switch` checks out an existing local branch and `CreateBranch` starts
+  one at the current commit. Neither forces: when uncommitted changes
+  would be overwritten Git refuses and the refusal is shown. Names are
+  validated by Git and may not start with `-`.
+- `Log` lists commits and `Show` returns one commit's message and diff;
+  `Show` accepts only a commit id, never a name.
+- `Discard` is the one destructive operation. It restores the unstaged
+  change of tracked files from the index and leaves staged changes alone.
+  Untracked files are refused: Git has no copy, and deleting belongs to
+  the file tree, which has the trash. The window always asks first, and
+  it exists only in the window: not on the command line, not over MCP.
+- After a switch or a discard the file tree is re-read and every tab
+  without unsaved edits is reloaded; tabs with unsaved edits keep them.
+
+Over MCP, `git_log` joins the read-only tools. Commit diffs (`Show`) are
+not exposed there, because a commit may contain a hidden file's contents.
+
+Not built yet: push, pull, fetch, remote branches, deleting or merging
+branches, staging individual hunks, conflict resolution, and change
+markers in the editor gutter and the file tree.
 
 ## File operations
 
@@ -458,7 +477,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools`, `go_symbols`, `find_files` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_tools`, `go_symbols`, `find_files`, `git_log` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run` | ask |
 | dependencies | `module_get`, `module_tidy` | ask |

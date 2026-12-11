@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -31,6 +32,12 @@ type gitPanel struct {
 	list    *gtk.ListBox
 	rows    []gitRow
 	state   git.Status
+	// branches and commits are what the branch menu and the History
+	// list show; both are read together with the status.
+	branches  []git.Branch
+	commits   []git.CommitInfo
+	history   *gtk.ListBox
+	branchBtn *gtk.Button
 	// loaded is set once the page has been shown; busy while a git command
 	// started here is running.
 	loaded bool
@@ -59,6 +66,8 @@ func newGitPanel(w *window) *gitPanel {
 	g.branch.AddCSSClass("heading")
 	top := gtk.NewBox(gtk.OrientationHorizontal, 4)
 	top.Append(g.branch)
+	g.branchBtn = iconButton("pan-down-symbolic", "Switch branch or create one", g.showBranches)
+	top.Append(g.branchBtn)
 	top.Append(iconButton("view-refresh-symbolic", "Reload", g.load))
 
 	g.message = gtk.NewTextView()
@@ -99,10 +108,25 @@ func newGitPanel(w *window) *gitPanel {
 			g.showDiff(g.rows[i])
 		}
 	})
+	g.history = gtk.NewListBox()
+	g.history.SetSelectionMode(gtk.SelectionSingle)
+	g.history.ConnectRowActivated(func(row *gtk.ListBoxRow) {
+		if i := row.Index(); i >= 0 && i < len(g.commits) {
+			g.showCommit(g.commits[i].Hash)
+		}
+	})
+	historyHead := gtk.NewLabel("History")
+	historyHead.SetXAlign(0)
+	historyHead.SetMarginTop(10)
+	historyHead.AddCSSClass("caption-heading")
+	lists := gtk.NewBox(gtk.OrientationVertical, 0)
+	lists.Append(g.list)
+	lists.Append(historyHead)
+	lists.Append(g.history)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	scroll.SetVExpand(true)
-	scroll.SetChild(g.list)
+	scroll.SetChild(lists)
 
 	g.widget = gtk.NewBox(gtk.OrientationVertical, 6)
 	g.widget.SetMarginTop(6)
@@ -148,9 +172,16 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 		err := op(ctx)
 		var statusErr error
 		st, statusErr = git.GetStatus(ctx, g.w.root)
+		var branches []git.Branch
+		var commits []git.CommitInfo
+		if statusErr == nil {
+			branches, _ = git.Branches(ctx, g.w.root)
+			commits, _ = git.Log(ctx, g.w.root, historyRows, "")
+		}
 		glib.IdleAdd(func() {
 			g.busy = false
 			g.show(st, statusErr)
+			g.showHistory(branches, commits)
 			if after != nil {
 				after(err)
 			} else if err != nil {
@@ -250,6 +281,12 @@ func (g *gitPanel) fileRow(r gitRow) gtk.Widgetter {
 	row := gtk.NewBox(gtk.OrientationHorizontal, 4)
 	row.Append(mark)
 	row.Append(name)
+	// Only what Git can put back: a tracked file's unstaged change.
+	if !r.staged && !r.file.Untracked && !r.file.Conflict {
+		undo := iconButton("edit-undo-symbolic", "Discard this change…", func() { g.discard(r.file.Path) })
+		undo.SetHasFrame(false)
+		row.Append(undo)
+	}
 	var btn *gtk.Button
 	if r.staged {
 		btn = iconButton("list-remove-symbolic", "Unstage", func() { g.unstage(r.file.Path) })
@@ -345,4 +382,150 @@ func (g *gitPanel) showDiff(r gitRow) {
 
 func (g *gitPanel) diffText() string {
 	return g.diffBuf.Text(g.diffBuf.StartIter(), g.diffBuf.EndIter(), false)
+}
+
+// historyRows is how many commits the History list shows.
+const historyRows = 60
+
+func (g *gitPanel) showHistory(branches []git.Branch, commits []git.CommitInfo) {
+	g.branches, g.commits = branches, commits
+	g.branchBtn.SetSensitive(len(branches) > 0)
+	g.history.RemoveAll()
+	for _, c := range commits {
+		short := gtk.NewLabel(c.Short)
+		short.AddCSSClass("monospace")
+		short.AddCSSClass("dim-label")
+		subject := gtk.NewLabel(c.Subject)
+		subject.SetXAlign(0)
+		subject.SetHExpand(true)
+		subject.SetEllipsize(pango.EllipsizeEnd)
+		row := gtk.NewBox(gtk.OrientationHorizontal, 6)
+		row.Append(short)
+		row.Append(subject)
+		date := c.Date
+		if len(date) >= 16 {
+			date = date[:10] + " " + date[11:16]
+		}
+		row.SetTooltipText(c.Subject + "\n" + c.Author + ", " + date)
+		g.history.Append(row)
+	}
+}
+
+// showCommit puts a commit's message and changes in the Diff tab.
+func (g *gitPanel) showCommit(hash string) {
+	root := g.state.Root
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		text, err := git.Show(ctx, root, hash)
+		glib.IdleAdd(func() {
+			if err != nil {
+				text = err.Error()
+			}
+			if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(g.w.theme); scheme != nil {
+				g.diffBuf.SetStyleScheme(scheme)
+			}
+			g.diffBuf.SetText(text)
+			g.w.run.bottom.SetCurrentPage(diffPage)
+		})
+	}()
+}
+
+// filesChanged brings the rest of the window in line after Git rewrote
+// files in the working tree: the tree and every tab without unsaved edits.
+// Tabs with unsaved edits keep the user's text.
+func (g *gitPanel) filesChanged() {
+	g.w.tree.refreshAll()
+	for _, d := range g.w.docs {
+		if !d.readOnly {
+			g.w.reloadIfUnmodified(d.path)
+		}
+	}
+}
+
+// switchTo checks out a branch. Git refuses if uncommitted changes would
+// be overwritten; that refusal is shown as is.
+func (g *gitPanel) switchTo(name string) {
+	g.call("Switching to "+name, func(ctx context.Context) error { return git.Switch(ctx, g.state.Root, name) },
+		func(err error) {
+			if err != nil {
+				showError(&g.w.win.Window, "Could not switch to "+name, err)
+				return
+			}
+			g.filesChanged()
+		})
+}
+
+func (g *gitPanel) createBranch(name string) {
+	g.call("Creating "+name, func(ctx context.Context) error { return git.CreateBranch(ctx, g.state.Root, name) },
+		func(err error) {
+			if err != nil {
+				showError(&g.w.win.Window, "Could not create the branch", err)
+			}
+		})
+}
+
+// showBranches opens the branch menu: the local branches, and a way to
+// start a new one from where the work is now.
+func (g *gitPanel) showBranches() {
+	pop := gtk.NewPopover()
+	pop.SetParent(g.branchBtn)
+	pop.ConnectClosed(func() { glib.IdleAdd(pop.Unparent) })
+	list := gtk.NewListBox()
+	list.SetSelectionMode(gtk.SelectionNone)
+	for _, b := range g.branches {
+		text := "    " + b.Name
+		if b.Current {
+			text = "●  " + b.Name
+		}
+		label := gtk.NewLabel(text)
+		label.SetXAlign(0)
+		label.SetMarginTop(3)
+		label.SetMarginBottom(3)
+		list.Append(label)
+	}
+	list.ConnectRowActivated(func(row *gtk.ListBoxRow) {
+		i := row.Index()
+		pop.Popdown()
+		if i >= 0 && i < len(g.branches) && !g.branches[i].Current {
+			g.switchTo(g.branches[i].Name)
+		}
+	})
+	create := gtk.NewButtonWithLabel("New branch…")
+	create.ConnectClicked(func() {
+		pop.Popdown()
+		prompt(&g.w.win.Window, "New branch from "+g.state.Branch, "", "Create", g.createBranch)
+	})
+	box := gtk.NewBox(gtk.OrientationVertical, 6)
+	box.Append(list)
+	box.Append(create)
+	pop.SetChild(box)
+	pop.Popup()
+}
+
+// discard asks before throwing away a file's unstaged change: nothing
+// keeps a copy of it.
+func (g *gitPanel) discard(path string) {
+	detail := "The unstaged changes to this file will be lost for good: Git has no copy of them and Undo cannot bring them back."
+	if d := g.w.find(filepath.Join(g.state.Root, filepath.FromSlash(path))); d != nil && d.buf.Modified() {
+		detail += "\n\nThe file is open with unsaved edits. Those stay in the tab; only what is on disk is restored."
+	}
+	choose(&g.w.win.Window, "Discard changes to "+path+"?", detail, []string{"Cancel", "Discard"}, func(choice int) {
+		if choice == 1 {
+			g.doDiscard(path)
+		}
+	})
+}
+
+// doDiscard restores a file from the index. Only discard and the
+// self-test call it.
+func (g *gitPanel) doDiscard(path string) {
+	g.call("Discarding", func(ctx context.Context) error { return git.Discard(ctx, g.state.Root, path) },
+		func(err error) {
+			if err != nil {
+				showError(&g.w.win.Window, "Could not discard the change", err)
+				return
+			}
+			g.filesChanged()
+		})
 }
