@@ -139,6 +139,14 @@ func (w *window) setMinimap(on bool) {
 	w.remember(func(s *settings.Settings) { s.Minimap = on })
 }
 
+func (w *window) setNumbers(on bool) {
+	w.noNumbers = !on
+	for _, d := range w.docs {
+		d.showNumbers(on)
+	}
+	w.remember(func(s *settings.Settings) { s.NoLineNumbers = !on })
+}
+
 func (w *window) setWhitespace(on bool) {
 	w.whitespace = on
 	for _, d := range w.docs {

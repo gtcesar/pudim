@@ -62,6 +62,13 @@ func (w *window) newRail() *gtk.Box {
 				w.sidebar.SetVisibleChildName(name)
 			}
 		})
+		// A click on the rail is a wish to see that page, also the
+		// page already chosen while the sidebar is put away.
+		b.ConnectClicked(func() {
+			if w.sideToggle != nil && !w.sideToggle.Active() {
+				w.sideToggle.SetActive(true)
+			}
+		})
 		w.rail[name] = b
 		rail.Append(b)
 	}
@@ -153,6 +160,10 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	hints.SetActive(!w.noHints)
 	hints.ConnectToggled(func() { w.setHints(hints.Active()) })
 	form.Append(hints)
+	numbers := gtk.NewCheckButtonWithLabel("Line numbers")
+	numbers.SetActive(!w.noNumbers)
+	numbers.ConnectToggled(func() { w.setNumbers(numbers.Active()) })
+	form.Append(numbers)
 	minimap := gtk.NewCheckButtonWithLabel("Minimap")
 	minimap.SetTooltipText("A small picture of the whole file beside the editor; click or drag in it to move")
 	minimap.SetActive(w.minimap)
@@ -176,6 +187,19 @@ func (w *window) newHeader() *gtk.HeaderBar {
 		w.saveSession()
 	})
 	w.toolsToggle = panel
+
+	// The same for the other side: the tree, the search and the rest
+	// give their width to the editor. The rail stays, to bring them back.
+	side := gtk.NewToggleButton()
+	side.SetChild(newIcon("panel-left", 16, ""))
+	side.SetTooltipText("Show or hide the sidebar")
+	side.SetActive(true)
+	side.ConnectToggled(func() {
+		gtk.BaseWidget(w.sidePane.StartChild()).SetVisible(side.Active())
+		w.saveSession()
+	})
+	w.sideToggle = side
+	left.Append(side)
 
 	header := gtk.NewHeaderBar()
 	if goruntime.GOOS == "darwin" {

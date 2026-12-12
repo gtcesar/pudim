@@ -16,12 +16,13 @@ var sidebarPages = map[string]bool{"files": true, "search": true, "git": true, "
 // sessionState describes the window as it is now, for internal/session.
 func (w *window) sessionState() session.State {
 	st := session.State{
-		Sidebar:      w.sidebar.VisibleChildName(),
-		Width:        w.win.Width(),
-		Height:       w.win.Height(),
-		SidebarWidth: w.sidePane.Position(),
-		EditorHeight: w.split.Position(),
-		ToolsHidden:  !w.tools.widget.Visible(),
+		Sidebar:       w.sidebar.VisibleChildName(),
+		Width:         w.win.Width(),
+		Height:        w.win.Height(),
+		SidebarWidth:  w.sidePane.Position(),
+		EditorHeight:  w.split.Position(),
+		ToolsHidden:   !w.tools.widget.Visible(),
+		SidebarHidden: !w.sideToggle.Active(),
 	}
 	// While the API client has the bottom panel folded, what to
 	// remember is where the user had it.
@@ -103,6 +104,9 @@ func (w *window) restoreLayout(st session.State) {
 	w.placeTools(width, tools)
 	if st.ToolsHidden {
 		w.toolsToggle.SetActive(false)
+	}
+	if st.SidebarHidden {
+		w.sideToggle.SetActive(false)
 	}
 	if sidebarPages[st.Sidebar] {
 		w.sidebar.SetVisibleChildName(st.Sidebar)

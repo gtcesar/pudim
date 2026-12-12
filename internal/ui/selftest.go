@@ -63,6 +63,12 @@ func selfTest(w *window) {
 		say("FAIL the window does not fit a small screen")
 	}
 
+	// The sidebar goes away and comes back, by its button and by the rail.
+	w.sideToggle.SetActive(false)
+	away := !gtk.BaseWidget(w.sidePane.StartChild()).Visible()
+	w.rail["files"].Emit("clicked")
+	say("layout: sidebar put away=%v, back by the rail=%v", away, gtk.BaseWidget(w.sidePane.StartChild()).Visible())
+
 	// Tree: lazy expansion must add rows.
 	before := w.tree.model.NItems()
 	expanded := false
@@ -480,6 +486,18 @@ func selfTestFolding(w *window, say, fail func(string, ...any), then func()) {
 		cursor := d.buf.IterAtMark(d.buf.GetInsert())
 		say("folding collapsed: folded=%v visible=%q text unchanged=%v modified=%v cursor on line %d",
 			d.folded(fn), d.visibleText(), d.text() == full, d.buf.Modified(), cursor.Line()+1)
+
+		// The lines of the block are out of the margin too, and the line
+		// after the block is not.
+		say("folding margin: body hidden=%v, line after it hidden=%v, block start hidden=%v",
+			d.hidden(fn+1), d.hidden(r.EndLine+1), d.hidden(fn))
+		d.toggleFold(fn)
+		d.hoverFold(fn)
+		first, _ := d.buf.IterAtLine(fn)
+		say("folding hover: the open block stands out=%v", first.HasTag(d.fold.hover))
+		d.hoverFold(-1)
+		say("folding hover: and stops when the pointer leaves=%v", !first.HasTag(d.fold.hover))
+		d.toggleFold(fn)
 
 		// Jumping into the hidden body must bring it back.
 		w.openFileAt(main, fn+2, 1, false)

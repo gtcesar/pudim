@@ -43,6 +43,8 @@ type State struct {
 	// set when the user has closed it.
 	ToolsWidth  int  `json:"toolsWidth,omitempty"`
 	ToolsHidden bool `json:"toolsHidden,omitempty"`
+	// SidebarHidden is whether the sidebar was put away.
+	SidebarHidden bool `json:"sidebarHidden,omitempty"`
 }
 
 // MaxFiles bounds how many tabs are remembered.

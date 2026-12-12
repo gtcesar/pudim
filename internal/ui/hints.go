@@ -91,6 +91,9 @@ func (d *document) showHints(lines map[int]string) {
 	d.hint.provider.RemoveAll()
 	d.hint.lines = lines
 	for line, text := range lines {
+		if d.hidden(line - 1) {
+			continue
+		}
 		d.hint.provider.AddAnnotation(gtksource.NewAnnotation(text, nil, line-1, gtksource.SourceAnnotationStyleNone))
 	}
 }

@@ -184,7 +184,15 @@ entry in `pudim/settings.json` in the user's configuration directory
 
 GtkSourceView 5 has no folding, so `internal/ui/folding.go` builds it from
 what the toolkit does have: a text tag with `invisible` set hides the lines
-of a collapsed block, and source marks draw the arrows in the gutter. The
+of a collapsed block, and a column of the gutter shows `[-]` where a block
+can be collapsed and `[+]` where one is. With the pointer on a `[-]` the
+block's lines stand out. What is hidden is whole lines, each with its
+line break; a line whose break alone is visible would be an empty row.
+
+The line numbers are a gutter column of the project's too, which the
+settings can hide. GtkSourceView's own numbers every line of the buffer,
+hidden or not, and wrote the numbers of a collapsed block on top of each
+other. The
 blocks come from gopls (`textDocument/foldingRange`, whole lines only),
 refreshed 400 ms after typing stops. Folding changes no text and does not
 mark the file modified.

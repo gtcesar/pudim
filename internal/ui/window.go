@@ -268,6 +268,10 @@ type window struct {
 	// minimap and whitespace are the editor preferences of the same
 	// names, for every document.
 	minimap, whitespace bool
+	// noNumbers hides the line numbers.
+	noNumbers bool
+	// sideToggle is the header button that shows or hides the sidebar.
+	sideToggle *gtk.ToggleButton
 
 	client      *lsp.Client
 	lspStarting bool
@@ -295,6 +299,7 @@ func newWindow(app *gtk.Application, root string) *window {
 		w.noHints = stored.NoHints
 		w.minimap = stored.Minimap
 		w.whitespace = stored.Whitespace
+		w.noNumbers = stored.NoLineNumbers
 		// Until the user picks a theme, follow the system's appearance.
 		// The self-test needs the same theme every time.
 		if !chosen && !selfTesting && !systemPrefersDark() {

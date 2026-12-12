@@ -25,6 +25,8 @@ type Settings struct {
 	Minimap bool `json:"minimap,omitempty"`
 	// Whitespace draws the tabs and the spaces of the files.
 	Whitespace bool `json:"whitespace,omitempty"`
+	// NoLineNumbers hides the line numbers beside the text.
+	NoLineNumbers bool `json:"noLineNumbers,omitempty"`
 }
 
 // DefaultTheme is used until the user picks one.
