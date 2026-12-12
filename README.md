@@ -1011,10 +1011,15 @@ all, the window follows files as agents and git change them, saving no
 longer waits for gopls, and there is a package for Ubuntu 26.04.
 `v0.5.2` is that package made to work on a real Ubuntu desktop: the
 window keeps the system's theme, gets as narrow as 853 pixels, and
-names shortcuts by the keys of the keyboard in front of it. `0.x` means the IDE is still changing shape;
+names shortcuts by the keys of the keyboard in front of it. `v0.5.3`
+is the editor: folded blocks marked `[-]` and `[+]` with line numbers
+that stay right, a sidebar that can be put away, formatting of Go, JSON
+and (with the project's Prettier) the web's files, colours for Vue,
+Svelte and `.env`, folders told apart by what they hold, and the
+comment of a declaration in the Outline. `0.x` means the IDE is still changing shape;
 `1.0.0` is for when the daily editing flow is complete and stable on the
 three systems. A build made from a tag is given its number at build time
-(`-ldflags "-X main.version=0.5.2"`); any other build reports the
+(`-ldflags "-X main.version=0.5.3"`); any other build reports the
 version it is heading to with `-dev+<commit>`, and `.dirty` when the tree
 had uncommitted changes. The commit comes from what the go command
 records in the binary, not from a number typed by hand. `pudim version`
