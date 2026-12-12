@@ -19,7 +19,11 @@ permissions:
 jobs:
   deb:
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container:
+      image: ubuntu:26.04
+      # An init process, as a real system has: without one nothing
+      # collects the processes a test kills, and they look alive.
+      options: --init
     permissions:
       contents: write # to attach the package to a release, on tags only
     steps:

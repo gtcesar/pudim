@@ -60,8 +60,13 @@ type Watcher struct {
 	fs       *fsnotify.Watcher
 	onChange func([]Change)
 
-	mu      sync.Mutex
-	dirs    map[string]bool
+	mu   sync.Mutex
+	dirs map[string]bool
+	// files is every file in the watched directories. The systems tell
+	// a save through a rename in different ways (Linux says the file
+	// was created, macOS that it was removed and created): whether a
+	// file was there before is what tells a write from a creation.
+	files   map[string]bool
 	partial bool
 
 	done chan struct{}
@@ -91,8 +96,12 @@ func Start(root string, onChange func([]Change)) (*Watcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Watcher{root: root, fs: fw, onChange: onChange, dirs: map[string]bool{}, done: make(chan struct{})}
-	w.add(root, nil)
+	w := &Watcher{root: root, fs: fw, onChange: onChange, dirs: map[string]bool{}, files: map[string]bool{}, done: make(chan struct{})}
+	w.add(root, func(path string, isDir bool) {
+		if !isDir {
+			w.files[path] = true
+		}
+	})
 	if !w.dirs[root] {
 		fw.Close()
 		return nil, errors.New("watch: " + root + " cannot be watched")
@@ -178,8 +187,8 @@ func (w *Watcher) add(dir string, found func(path string, isDir bool)) {
 
 // seen is what a batch knows about one path.
 type seen struct {
-	created bool // the first thing that happened to it was being created
-	dir     bool
+	newDir bool // a directory that started being watched in this batch
+	dir    bool
 }
 
 func (w *Watcher) loop() {
@@ -191,13 +200,14 @@ func (w *Watcher) loop() {
 	timer.Stop()
 	gitDir := filepath.Join(w.root, ".git")
 
-	note := func(path string, created, dir bool) {
+	note := func(path string, newDir, dir bool) {
 		s := batch[path]
 		if s == nil {
-			s = &seen{created: created}
+			s = &seen{}
 			batch[path] = s
 		}
 		s.dir = s.dir || dir
+		s.newDir = s.newDir || newDir
 	}
 	for {
 		select {
@@ -211,14 +221,13 @@ func (w *Watcher) loop() {
 			if ev.Name == gitDir || strings.HasPrefix(ev.Name, gitDir+string(filepath.Separator)) {
 				repo = true
 			} else {
-				created := ev.Op.Has(fsnotify.Create)
-				dir := created && isDir(ev.Name)
 				w.mu.Lock()
-				dir = dir || w.dirs[ev.Name]
+				watched := w.dirs[ev.Name]
 				w.mu.Unlock()
-				note(ev.Name, created, dir)
-				if created && dir {
-					w.add(ev.Name, func(path string, isDir bool) { note(path, true, isDir) })
+				fresh := !watched && ev.Op.Has(fsnotify.Create) && isDir(ev.Name)
+				note(ev.Name, fresh, fresh || watched)
+				if fresh {
+					w.add(ev.Name, func(path string, isDir bool) { note(path, isDir, isDir) })
 				}
 			}
 			if first.IsZero() {
@@ -250,29 +259,42 @@ func (w *Watcher) loop() {
 // something happened to a path, the disk says what.
 func (w *Watcher) settle(batch map[string]*seen, repo bool) []Change {
 	changes := make([]Change, 0, len(batch)+1)
+	w.mu.Lock()
 	for path, s := range batch {
 		info, err := os.Lstat(path)
+		known := w.files[path] || (w.dirs[path] && !s.newDir)
 		switch {
-		case err != nil && s.created:
-			// Came and went: a temporary file.
+		case err != nil && !known:
+			// Came and went: a temporary file. A new folder that is
+			// gone again is no longer watched either.
+			delete(w.dirs, path)
 		case err != nil:
-			w.mu.Lock()
+			under := path + string(filepath.Separator)
 			for dir := range w.dirs {
-				if dir == path || strings.HasPrefix(dir, path+string(filepath.Separator)) {
+				if dir == path || strings.HasPrefix(dir, under) {
 					delete(w.dirs, dir)
 				}
 			}
-			w.mu.Unlock()
+			for file := range w.files {
+				if file == path || strings.HasPrefix(file, under) {
+					delete(w.files, file)
+				}
+			}
 			changes = append(changes, Change{Path: path, Kind: Removed, Dir: s.dir})
-		case s.created:
-			changes = append(changes, Change{Path: path, Kind: Created, Dir: info.IsDir()})
 		case info.IsDir():
 			// A directory's own event is its entries changing, and
-			// those come by themselves.
+			// those come by themselves: only a new one is news.
+			if s.newDir {
+				changes = append(changes, Change{Path: path, Kind: Created, Dir: true})
+			}
+		case !known:
+			w.files[path] = true
+			changes = append(changes, Change{Path: path, Kind: Created})
 		default:
 			changes = append(changes, Change{Path: path, Kind: Written})
 		}
 	}
+	w.mu.Unlock()
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
 	if repo {
 		changes = append(changes, Change{Path: w.root, Kind: Repository, Dir: true})
