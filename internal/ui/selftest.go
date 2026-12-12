@@ -1616,7 +1616,31 @@ func selfTestRefinements(w *window, say, fail func(string, ...any), then func())
 		disk, _ := os.ReadFile(main)
 		say("editing: overwritten on purpose=%v in step again=%v", string(disk) == d.text(), !d.diskChanged())
 		w.run.setNotice("")
-		then()
+
+		// Nobody tells the window this time: the watcher does, as when
+		// an agent writes while the window stays in front.
+		inTree := func(path string) bool { _, row := w.tree.rowOf(path); return row != nil }
+		fresh := filepath.Join(filepath.Dir(main), "from_agent.go")
+		os.WriteFile(main, []byte(original+"// seen by the watcher\n"), 0o644)
+		os.WriteFile(fresh, []byte("package main\n"), 0o644)
+		waitFor("the watcher to see a write and a new file", 5000, func() bool {
+			return strings.HasSuffix(d.text(), "// seen by the watcher\n") && inTree(fresh)
+		}, fail, func() {
+			say("watcher: watching=%v tab follows a file written outside=true still unmodified=%v new file in the tree=true notice=%q",
+				w.watcher != nil, !d.buf.Modified(), w.run.notice.Text())
+			os.Remove(fresh)
+			os.Remove(main)
+			waitFor("the watcher to see files removed", 5000, func() bool { return !inTree(fresh) && strings.Contains(w.run.notice.Text(), "removed") }, fail, func() {
+				say("watcher: removed file left the tree=true; open tab of a removed file kept its text=%v not marked unsaved=%v notice=%q",
+					strings.HasSuffix(d.text(), "// seen by the watcher\n"), !d.buf.Modified(), w.run.notice.Text())
+				d.replaceText(original)
+				w.write(d, true)
+				disk, _ := os.ReadFile(main)
+				say("watcher: saving puts the file back=%v", string(disk) == original)
+				w.run.setNotice("")
+				then()
+			})
+		})
 	})
 }
 

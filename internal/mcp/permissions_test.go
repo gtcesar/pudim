@@ -353,6 +353,7 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"db_connections": true, "db_schema": true, "db_rows": true, "db_query": true, "db_go_structs": true,
 		"db_execute":    false,
 		"go_definition": true, "go_hover": true, "go_actions": true, "git_branches": true, "git_show": true,
+		"files_changed":  true,
 		"module_updates": true, "db_ddl": true, "db_count": true,
 		"go_action_apply": false, "go_rename": false, "text_replace": false,
 		"git_stage": false, "git_commit": false, "git_switch": false, "git_merge": false, "git_resolve": false,
@@ -1177,5 +1178,34 @@ func TestEditingOverMCP(t *testing.T) {
 	}
 	if res := h.call(t, "go_tool_install", map[string]any{"name": "rm"}, nil); !res.IsError {
 		t.Error("go_tool_install took a tool the IDE does not know")
+	}
+}
+
+func TestFilesChangedTellsWhatSomebodyElseWrote(t *testing.T) {
+	h := connect(t, t.TempDir())
+	ask := func(cursor int) changedOutput {
+		t.Helper()
+		var out changedOutput
+		if res := h.call(t, "files_changed", map[string]any{"cursor": cursor}, &out); res.IsError {
+			t.Fatal(resultText(res))
+		}
+		return out
+	}
+	first := ask(0)
+	if len(first.Changes) != 0 || first.Missed {
+		t.Fatalf("before anything changed: %+v", first)
+	}
+	// The user saves a file in the editor, and writes a secret beside it.
+	os.WriteFile(filepath.Join(h.root, "notes.txt"), []byte("the user's\n"), 0o644)
+	os.WriteFile(filepath.Join(h.root, ".env"), []byte("TOKEN=1\n"), 0o600)
+	var got changedOutput
+	for deadline := time.Now().Add(5 * time.Second); len(got.Changes) == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		got = ask(first.Cursor)
+	}
+	if len(got.Changes) != 1 || got.Changes[0] != (changedFile{File: "notes.txt", Kind: "created"}) {
+		t.Fatalf("changes = %+v", got.Changes)
+	}
+	if again := ask(got.Cursor); len(again.Changes) != 0 || again.Cursor != got.Cursor {
+		t.Errorf("asked again: %+v", again)
 	}
 }

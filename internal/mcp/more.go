@@ -17,6 +17,7 @@ import (
 	"github.com/gtcesar/pudim/internal/permissions"
 	"github.com/gtcesar/pudim/internal/search"
 	"github.com/gtcesar/pudim/internal/toolchain"
+	"github.com/gtcesar/pudim/internal/watch"
 )
 
 // registerMore adds the tools that make every module of the IDE
@@ -100,6 +101,19 @@ func (s *Server) registerMore(readOnly func(string) *sdk.ToolAnnotations) {
 		return request{Summary: fmt.Sprintf("%s a text across the project's files", what),
 			Params: map[string]any{"regexp": in.Regexp, "caseSensitive": in.CaseSensitive, "dryRun": in.DryRun}}
 	}, s.textReplace)
+
+	register(s, &sdk.Tool{
+		Name: "files_changed",
+		Description: "The files of the project that somebody else created, wrote or removed since you last asked: " +
+			"the user in the editor, git, another agent. Pass the cursor the previous call returned; the first " +
+			"call, without one, returns what changed since this server started. Call it before writing a file " +
+			"you read a while ago. A change you made yourself is listed too. kind is created, written, removed, " +
+			"or repository for a commit, a stage or a checkout. Hidden files and the folders vendor and " +
+			"node_modules are not watched.",
+		Annotations: readOnly("List files changed on disk"),
+	}, permissions.Read, func(changedInput) request {
+		return request{Summary: "list the files that changed on disk"}
+	}, s.filesChanged)
 
 	register(s, &sdk.Tool{
 		Name:        "git_branches",
@@ -457,6 +471,45 @@ type replaceInput struct {
 	Regexp        bool   `json:"regexp,omitempty"`
 	CaseSensitive bool   `json:"caseSensitive,omitempty"`
 	DryRun        bool   `json:"dryRun,omitempty" jsonschema:"count what would change and change nothing"`
+}
+
+type changedInput struct {
+	Cursor int `json:"cursor,omitempty" jsonschema:"the cursor the previous call returned"`
+}
+
+type changedFile struct {
+	File string `json:"file" jsonschema:"relative to the project; empty for kind repository"`
+	Kind string `json:"kind"`
+	Dir  bool   `json:"dir,omitempty"`
+}
+
+type changedOutput struct {
+	Changes []changedFile `json:"changes" jsonschema:"oldest first"`
+	Cursor  int           `json:"cursor" jsonschema:"pass it to the next call"`
+	Missed  bool          `json:"missed,omitempty" jsonschema:"more changed than is listed: read again any file you rely on"`
+	Partial bool          `json:"partial,omitempty" jsonschema:"the project is too large to watch whole: a file not listed may have changed all the same"`
+}
+
+func (s *Server) filesChanged(_ context.Context, in changedInput) (outcome[*changedOutput], error) {
+	if s.watcher == nil {
+		return outcome[*changedOutput]{}, errors.New("the project's files could not be watched on this system")
+	}
+	changes, next, missed := s.changes.Since(in.Cursor)
+	out := &changedOutput{Changes: []changedFile{}, Cursor: next, Missed: missed, Partial: s.watcher.Partial()}
+	for _, c := range changes {
+		if c.Kind == watch.Repository {
+			out.Changes = append(out.Changes, changedFile{Kind: string(c.Kind)})
+			continue
+		}
+		rel, err := filepath.Rel(s.root, c.Path)
+		// Hidden files are left out, as a search leaves them out: an
+		// .env is not a client's business, by name either.
+		if err != nil || strings.HasPrefix(filepath.Base(rel), ".") {
+			continue
+		}
+		out.Changes = append(out.Changes, changedFile{File: filepath.ToSlash(rel), Kind: string(c.Kind), Dir: c.Dir})
+	}
+	return outcome[*changedOutput]{Result: out}, nil
 }
 
 type replaceOutput struct {

@@ -20,6 +20,7 @@ internal/gotest    run go test -json and build a report of the results
 internal/modules   dependencies through go list -m, go get and go mod tidy
 internal/permissions  what MCP clients may do per workspace; audit log
 internal/workspace questions about a Go project, answered by the go command
+internal/watch     the project's files as other programs change them
 internal/process   external commands: streaming output, cancellation, tree kill
 ```
 
@@ -132,8 +133,7 @@ both bytes and characters. All conversion goes through `lsp.UTF16ToByte` and
 `lsp.ByteToUTF16`; edits from gopls are applied by `lsp.ApplyEdits` to the
 text and then written into the buffer as the smallest differing span.
 
-Not built yet: refreshing the tree when files change on disk, noticing that
-an open file changed on disk, split views, hover, find references, rename,
+Not built yet: split views, hover, find references, rename,
 navigation history, and incremental document sync (every edit sends the whole
 document to gopls). Completion and format-on-save wait for gopls on the main
 thread, bounded by short timeouts.
@@ -325,9 +325,8 @@ from the entry into the list beyond Tab, Enter opens the first result.
 (`ToggleLineComments`, `CommentMarker`); the editor applies their result.
 `lsp.Client.SignatureHelp` asks gopls for the call around a position;
 `internal/ui/signature.go` shows it in a popover that never takes focus.
-`internal/ui/diskwatch.go` compares each open file's time and size with
-what the document last agreed with, when the window becomes active:
-there is deliberately no file watcher yet.
+`internal/ui/diskwatch.go` keeps open tabs in step with their files; see
+"Changes made outside" below.
 
 ## Git remotes
 
@@ -564,9 +563,47 @@ included, and tells gopls. It does not update references in code.
 
 The tree re-reads the directories it has shown after each operation and
 whenever the window regains focus, changing only the rows that differ so
-expanded folders stay expanded. At the same moment tabs without unsaved
-edits reload if their file changed on disk. There is no continuous file
-watching.
+expanded folders stay expanded. Changes made by other programs arrive
+through the watcher, described next.
+
+## Changes made outside
+
+An agent, git in a terminal or a generator writes files while the window
+stays in front. `internal/watch` follows the project with fsnotify and
+delivers batches of `Change{Path, Kind, Dir}`: created, written, removed,
+and repository, which is Git's own files changing and comes once per
+batch. Events are held until the disk has been still for 150 ms, at most
+a second, and then checked against the disk: a save through a temporary
+file and a rename is one written, a file that came and went is nothing.
+Hidden directories, `vendor` and `node_modules` are not watched, the
+same rule as a search; `.git` itself is, without what is under it.
+
+Each front end listens:
+
+- The window (`diskwatch.go`): a tab without unsaved edits is reloaded,
+  comparing contents, not only time and size; a tab with unsaved edits
+  keeps them and the user is told once; a tab whose file was removed
+  keeps its text, the user is told, and it is not marked unsaved, since
+  running or testing saves what is unsaved and would put the file back.
+  The tree refreshes the folders touched, gopls is sent
+  `workspace/didChangeWatchedFiles`, the Git page reads again and the
+  change marks follow a commit made outside. Because the Git page now
+  reads by itself, an operation asked for while it reads waits its turn
+  instead of being dropped.
+- `pudim watch [dir]` prints one line per change until interrupted.
+- The MCP tool `files_changed` answers what changed since a cursor, from
+  a `watch.Journal` of the last 2000 changes kept since the server
+  started; `missed` says when more changed than was kept. Hidden files
+  are left out of its answer.
+
+The window still looks at every open file when it becomes the active
+one, which covers what the watcher cannot.
+
+Known limitations: symbolic links are not followed. On macOS and the
+BSDs every watched directory and file costs an open file, so at most
+4000 directories are watched and a larger project is watched in part
+(`Watcher.Partial`). A network disk may deliver nothing. If the system
+drops events, nothing is delivered for them.
 
 Limitations: no drag and drop or move between folders, no multi-selection,
 and a symbolic link that points outside the project cannot be renamed or
@@ -661,7 +698,7 @@ per workspace:
 
 | Class | Tools | Default |
 |---|---|---|
-| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_implementations`, `go_hints`, `go_tools`, `go_symbols`, `find_files`, `git_log`, `go_definition`, `go_hover`, `go_actions`, `git_branches`, `git_show`, `git_conflicts`, `module_updates` | allow |
+| read | `project_inspect`, `module_list`, `search_text`, `git_status`, `git_diff`, `run_config_list`, `go_references`, `go_implementations`, `go_hints`, `go_tools`, `go_symbols`, `find_files`, `git_log`, `go_definition`, `go_hover`, `go_actions`, `files_changed`, `git_branches`, `git_show`, `git_conflicts`, `module_updates` | allow |
 | build | `build_execute` | ask |
 | execute | `app_run`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` | ask |
 | edit | `go_rename`, `go_action_apply`, `text_replace` | ask |

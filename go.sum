@@ -21,6 +21,8 @@ github.com/diamondburned/gotk4-sourceview/pkg v0.0.0-20261108103011-991c0e50d980
 github.com/diamondburned/gotk4-sourceview/pkg v0.0.0-20261108103011-991c0e50d980/go.mod h1:m2DgYtAVlEHY+BP3eF2k89aNGTGOR3AYiL+kAbsrSAA=
 github.com/diamondburned/gotk4/pkg v0.4.2-0.20261031204942-a6ab0d7b121f h1:kbtw4h+/UaWl4QIktSpivvcaolCeJoUix95jKSPP71M=
 github.com/diamondburned/gotk4/pkg v0.4.2-0.20261031204942-a6ab0d7b121f/go.mod h1:BAEEDXtj5srQ1S2++5HX2K1s9c6CtuWSa60dAywrkRM=
+github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
+github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/go-sql-driver/mysql v1.11.0 h1:0dFnuu2mR7g+8Smo/rL18y1WnTLgVrHttzSahf20Gb4=
 github.com/go-sql-driver/mysql v1.11.0/go.mod h1:evJsoGjlO/9BFsnfXyjtluDYb3OSGzPNOnUaBl/2Dao=
 github.com/godbus/dbus/v5 v5.2.2 h1:TUR3TgtSVDmjiXOgAAyaZbYmIeP3DPkld3jgKGV8mXQ=

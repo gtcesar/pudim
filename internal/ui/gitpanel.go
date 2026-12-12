@@ -55,6 +55,11 @@ type gitPanel struct {
 	// started here is running.
 	loaded bool
 	busy   bool
+	// again is set when a reading was asked for while one was running.
+	again bool
+	// waiting is what was asked for while something was running, in
+	// the order it was asked.
+	waiting []func()
 
 	diffView *gtksource.View
 	diffBuf  *gtksource.Buffer
@@ -239,6 +244,10 @@ func (g *gitPanel) shown() {
 // status. One at a time: a second request while busy is dropped.
 func (g *gitPanel) call(what string, op func(context.Context) error, after func(error)) {
 	if g.busy {
+		// The page reads by itself when files change, so something may
+		// be running when the user asks for this: it waits its turn
+		// instead of being dropped.
+		g.waiting = append(g.waiting, func() { g.call(what, op, after) })
 		return
 	}
 	g.busy = true
@@ -276,11 +285,27 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 			} else if err != nil {
 				showError(&g.w.win.Window, what+" failed", err)
 			}
+			switch {
+			case len(g.waiting) > 0:
+				// It ends by reading, which is what again asked for.
+				next := g.waiting[0]
+				g.waiting, g.again = g.waiting[1:], false
+				next()
+			case g.again:
+				g.again = false
+				g.load()
+			}
 		})
 	}()
 }
 
 func (g *gitPanel) load() {
+	if g.busy {
+		// Read again when this is over: what is being read may already
+		// be out of date.
+		g.again = true
+		return
+	}
 	g.call("Reading", func(context.Context) error { return nil }, nil)
 }
 

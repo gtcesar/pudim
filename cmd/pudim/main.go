@@ -28,6 +28,7 @@ import (
 	"github.com/gtcesar/pudim/internal/search"
 	"github.com/gtcesar/pudim/internal/toolchain"
 	"github.com/gtcesar/pudim/internal/ui"
+	"github.com/gtcesar/pudim/internal/watch"
 	"github.com/gtcesar/pudim/internal/workspace"
 )
 
@@ -50,6 +51,7 @@ Usage:
   {cmd} search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
   {cmd} replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
   {cmd} files <name>           find files by name, best match first
+  {cmd} watch [dir]            print each file as somebody creates, writes or removes it
   {cmd} symbols <file.go>      the declarations in a file (JSON)
   {cmd} symbols -w <name>      find declarations by name in the project (JSON)
   {cmd} references <file>:<line>:<col>   where the symbol there is used (JSON)
@@ -302,6 +304,34 @@ func run(args []string) int {
 			return fail(err)
 		}
 		fmt.Printf("%s %s installed at %s\n", st.Name, st.Version, st.Path)
+		return 0
+
+	case (len(args) == 1 || len(args) == 2) && args[0] == "watch":
+		// One line per change, as it happens, until interrupted: for a
+		// script that rebuilds, or to see what an agent is touching.
+		dir := "."
+		if len(args) == 2 {
+			dir = args[1]
+		}
+		var root string
+		w, err := watch.Start(dir, func(changes []watch.Change) {
+			for _, c := range changes {
+				rel, err := filepath.Rel(root, c.Path)
+				if err != nil {
+					rel = c.Path
+				}
+				fmt.Printf("%s\t%s\n", c.Kind, filepath.ToSlash(rel))
+			}
+		})
+		if err != nil {
+			return fail(err)
+		}
+		root = w.Root()
+		if w.Partial() {
+			fmt.Fprintln(os.Stderr, "the project is too large to watch whole: some folders are not watched")
+		}
+		<-ctx.Done()
+		w.Close()
 		return 0
 
 	case len(args) >= 3 && args[0] == "replace":

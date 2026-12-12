@@ -22,6 +22,7 @@ import (
 	"github.com/gtcesar/pudim/internal/database"
 	"github.com/gtcesar/pudim/internal/permissions"
 	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/watch"
 )
 
 // Server is an MCP server confined to one workspace root.
@@ -55,6 +56,12 @@ type Server struct {
 	db         *database.Store
 	dbSecrets  database.Secrets
 	dbSessions map[string]*database.Session
+
+	// watcher follows the project's files from the moment the server
+	// starts, and changes is what it saw, for files_changed. watcher is
+	// nil if it could not start.
+	watcher *watch.Watcher
+	changes watch.Journal
 }
 
 // pendingCall ties a confirmation to the exact call the user was shown.
@@ -116,6 +123,10 @@ func NewServer(root, version string, opts Options) (*Server, error) {
 		dbSecrets:  opts.Secrets,
 		dbSessions: map[string]*database.Session{},
 	}
+	// Without a watcher everything else works; files_changed says so.
+	if w, err := watch.Start(root, s.changes.Add); err == nil {
+		s.watcher = w
+	}
 	s.registerTools()
 	return s, nil
 }
@@ -129,8 +140,12 @@ func (s *Server) Run(ctx context.Context) error {
 	return s.sdk.Run(ctx, &sdk.StdioTransport{})
 }
 
-// Close closes the database connections tools opened.
+// Close closes the database connections tools opened and stops watching
+// the project's files.
 func (s *Server) Close() {
+	if s.watcher != nil {
+		s.watcher.Close()
+	}
 	s.dbMu.Lock()
 	defer s.dbMu.Unlock()
 	for key, se := range s.dbSessions {

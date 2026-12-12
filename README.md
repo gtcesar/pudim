@@ -168,11 +168,11 @@ Point an MCP client at the server, for example in Claude Code:
 claude mcp add pudim -- /path/to/bin/pudim mcp serve /path/to/your/project
 ```
 
-Every module of the IDE has its tools there, 56 in all:
+Every module of the IDE has its tools there, 57 in all:
 
 | Module | Tools |
 |---|---|
-| Project and files | `project_inspect`, `find_files`, `search_text`, `text_replace` |
+| Project and files | `project_inspect`, `find_files`, `search_text`, `text_replace`, `files_changed` |
 | Go code (gopls) | `go_symbols`, `go_definition`, `go_references`, `go_implementations`, `go_hover`, `go_hints`, `go_actions`, `go_action_apply`, `go_rename` |
 | Build, run, test, debug | `build_execute`, `app_run`, `run_config_list`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` |
 | Modules and tools | `module_list`, `module_updates`, `module_get`, `module_tidy`, `go_tools`, `go_tool_install` |
@@ -762,20 +762,23 @@ Windows (`.ico`) and Linux (an icon-theme tree and a `.desktop` file in
   (`//`, `#`, `--`); not for HTML or Markdown.
 - **Duplicate line:** ⌘D copies the current line or the selected lines
   right below.
-- **Files changed by another program:** when you come back to the
-  window, tabs without unsaved edits are reloaded. A tab with unsaved
-  edits keeps them; you are told once, and saving asks before
-  overwriting the other version.
+- **Files changed by another program:** an agent, git in a terminal or
+  a generator writes while the window is in front, and the window
+  follows within a moment: tabs without unsaved edits are reloaded, new
+  and removed files show in the project tree, the Git page reads again.
+  A tab with unsaved edits keeps them; you are told once, and saving
+  asks before overwriting the other version. A tab whose file was
+  removed keeps its text. `pudim watch` prints the same changes in a
+  terminal, and agents ask for them with the MCP tool `files_changed`.
 
 Hovering a symbol shows its documentation, and saving a Go file
 organizes its imports and formats it; both were already there.
 
 Known limitations: no multiple cursors (GtkSourceView has none); hints
 are not asked for in files over 6000 lines, and while a file does not
-parse the last ones stay; changes
-on disk are noticed when the window becomes active, not while it is in
-front; files created or deleted outside appear in the project tree only
-after Reload.
+parse the last ones stay; hidden folders, `vendor` and `node_modules`
+are not watched, and of a project with more than 4000 folders only a
+part is, the rest being noticed when the window becomes active.
 
 ### What the editor does while you type
 

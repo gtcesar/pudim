@@ -21,6 +21,7 @@ import (
 	"github.com/gtcesar/pudim/internal/product"
 	"github.com/gtcesar/pudim/internal/session"
 	"github.com/gtcesar/pudim/internal/settings"
+	"github.com/gtcesar/pudim/internal/watch"
 	"github.com/gtcesar/pudim/internal/workspace"
 )
 
@@ -272,6 +273,8 @@ type window struct {
 	// closing is set once the user has settled unsaved changes, so the next
 	// close request goes through.
 	closing bool
+	// watcher follows the project's files; nil if it could not start.
+	watcher *watch.Watcher
 }
 
 func newWindow(app *gtk.Application, root string) *window {
@@ -506,6 +509,7 @@ func newWindow(app *gtk.Application, root string) *window {
 			w.checkDisk()
 		}
 	})
+	w.startWatching()
 	w.addAction("goto-definition", w.gotoDefinition, "F12")
 	w.addAction("find-references", w.findReferences, "<Shift>F12")
 	w.addAction("goto-implementation", w.gotoImplementation, "<Meta>F12", "<Control>F12")
