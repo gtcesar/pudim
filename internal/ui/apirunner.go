@@ -127,7 +127,7 @@ func newAPIRunPage(a *apiPanel) *apiRunPage {
 	closeBtn := gtk.NewButton()
 	closeBtn.SetChild(newIcon("x", 12, "dim"))
 	closeBtn.SetHasFrame(false)
-	closeBtn.SetTooltipText("Close (⌘W)")
+	closeBtn.SetTooltipText(shortcut("Close (⌘W)"))
 	closeBtn.ConnectClicked(a.closeRun)
 	p.tab = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	p.tab.Append(newIcon("play", 14, "green"))

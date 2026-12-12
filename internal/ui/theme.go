@@ -54,13 +54,10 @@ func (w *window) setTheme(id string, remember bool) {
 	}
 	// GtkSourceView 5 schemes declare their variant; older ones that say
 	// nothing are treated as light.
-	chrome := gtk.InterfaceColorSchemeLight
-	if scheme.Metadata("variant") == "dark" {
-		chrome = gtk.InterfaceColorSchemeDark
-	}
-	gtk.SettingsGetDefault().SetObjectProperty("gtk-interface-color-scheme", chrome)
-	setIconsDark(chrome == gtk.InterfaceColorSchemeDark)
-	w.dark = chrome == gtk.InterfaceColorSchemeDark
+	dark := scheme.Metadata("variant") == "dark"
+	setChromeDark(dark)
+	setIconsDark(dark)
+	w.dark = dark
 	if w.term != nil {
 		w.term.retheme(w.dark)
 	}
@@ -78,9 +75,43 @@ func (w *window) setTheme(id string, remember bool) {
 const lightTheme = "Adwaita"
 
 // systemPrefersDark reports the desktop's appearance as GTK sees it,
-// read before the window overrides it. Unknown counts as dark, which is
-// what the IDE used before it looked.
+// read before the window overrides it. A desktop that states no
+// preference, GNOME's default, is a light one. Where GTK cannot tell at
+// all it counts as dark, which is what the IDE used before it looked.
 func systemPrefersDark() bool {
 	scheme, ok := gtk.SettingsGetDefault().ObjectProperty("gtk-interface-color-scheme").(gtk.InterfaceColorScheme)
-	return !ok || scheme != gtk.InterfaceColorSchemeLight
+	if !ok || scheme == gtk.InterfaceColorSchemeUnsupported {
+		return true
+	}
+	return scheme == gtk.InterfaceColorSchemeDark
+}
+
+// builtInThemes are the themes GTK carries inside its own library.
+var builtInThemes = map[string]bool{"Default": true, "Adwaita": true, "HighContrast": true}
+
+// setChromeDark makes everything around the editor dark or light.
+//
+// GTK has two ways to ask. The current one, gtk-interface-color-scheme,
+// makes GTK 4.22 load the theme again, and a theme that keeps its style
+// in a resource file of its own, as Ubuntu's Yaru does, is then not
+// found: the window comes up with no theme at all, see-through. So it is
+// used only with the themes GTK carries itself, where it was seen to
+// work. Any other theme gets the older gtk-application-prefer-dark-theme,
+// which switches both ways without loading anything twice.
+//
+// Known limitation: the older one can ask for dark, not for light. With
+// such a theme, on a desktop set to dark, a light editor theme leaves the
+// rest of the window dark.
+func setChromeDark(dark bool) {
+	s := gtk.SettingsGetDefault()
+	name, _ := s.ObjectProperty("gtk-theme-name").(string)
+	if !builtInThemes[name] {
+		s.SetObjectProperty("gtk-application-prefer-dark-theme", dark)
+		return
+	}
+	scheme := gtk.InterfaceColorSchemeLight
+	if dark {
+		scheme = gtk.InterfaceColorSchemeDark
+	}
+	s.SetObjectProperty("gtk-interface-color-scheme", scheme)
 }

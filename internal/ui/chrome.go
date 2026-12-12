@@ -127,13 +127,13 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	text.SetXAlign(0)
 	text.SetHExpand(true)
 	hint.Append(text)
-	key := gtk.NewLabel("⌘P")
+	key := gtk.NewLabel(shortcut("⌘P"))
 	key.AddCSSClass("pudim-key")
 	hint.Append(key)
 	search := gtk.NewButton()
 	search.SetChild(hint)
 	search.AddCSSClass("pudim-search")
-	search.SetTooltipText("Go to a file or a declaration by name (⌘P)")
+	search.SetTooltipText(shortcut("Go to a file or a declaration by name (⌘P)"))
 	search.ConnectClicked(w.showGoto)
 
 	settings := gtk.NewMenuButton()
@@ -200,12 +200,12 @@ func (w *window) newWelcome() gtk.Widgetter {
 	sub.SetMarginBottom(6)
 	box.Append(sub)
 	for _, line := range [][2]string{
-		{"⌘P", "Go to a file or symbol"},
-		{"⌘⇧F", "Search in the project"},
-		{"⌘R", "Run the program"},
-		{"⌘T", "Run the tests"},
-		{"⌘⇧T", "Run the test at the cursor"},
-		{"⌥↩", "Fix or rewrite at the cursor"},
+		{shortcut("⌘P"), "Go to a file or symbol"},
+		{shortcut("⌘⇧F"), "Search in the project"},
+		{shortcut("⌘R"), "Run the program"},
+		{shortcut("⌘T"), "Run the tests"},
+		{shortcut("⌘⇧T"), "Run the test at the cursor"},
+		{shortcut("⌥↩"), "Fix or rewrite at the cursor"},
 	} {
 		key := gtk.NewLabel(line[0])
 		key.AddCSSClass("pudim-key")
@@ -221,8 +221,8 @@ func (w *window) newWelcome() gtk.Widgetter {
 	open := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	open.SetHAlign(gtk.AlignCenter)
 	open.SetMarginTop(14)
-	open.Append(textButton("file-text", "", "Open file…", "Open a file (⌘O)", w.openFileDialog))
-	open.Append(textButton("folder-open", "", "Open project…", "Open another project in its own window (⌘⇧O)", w.openProjectDialog))
+	open.Append(textButton("file-text", "", "Open file…", shortcut("Open a file (⌘O)"), w.openFileDialog))
+	open.Append(textButton("folder-open", "", "Open project…", shortcut("Open another project in its own window (⌘⇧O)"), w.openProjectDialog))
 	box.Append(open)
 	return box
 }

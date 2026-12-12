@@ -150,7 +150,7 @@ func newVTermPanel(w *window) (*vtermPanel, error) {
 			}
 			t.grab()
 		}),
-		iconButton("copy", "Copy the selection (⌘C, or Ctrl+Shift+C)", func() { term.Copy(); t.grab() }),
+		iconButton("copy", copyHint(), func() { term.Copy(); t.grab() }),
 	} {
 		b.SetHasFrame(false)
 		bar.Append(b)
@@ -227,4 +227,13 @@ func (t *vtermPanel) shutdown() {
 	t.closed = true
 	t.w.setTerminalKeys(false)
 	t.term.Kill()
+}
+
+// copyHint names the keys that copy from the terminal. Off a Mac there
+// is one: Ctrl+C is the shell's, to interrupt.
+func copyHint() string {
+	if runtime.GOOS == "darwin" {
+		return "Copy the selection (⌘C, or Ctrl+Shift+C)"
+	}
+	return "Copy the selection (Ctrl+Shift+C)"
 }

@@ -96,7 +96,7 @@ func newDebugPanel(w *window) *debugPanel {
 	bar.Append(step("debug-continue", "Continue to the next breakpoint (F5)", g.resume))
 	bar.Append(step("debug-over", "Step over: run this line (F10)", func() { g.step((*debug.Session).Next) }))
 	bar.Append(step("debug-into", "Step into the call on this line (F11)", func() { g.step((*debug.Session).StepIn) }))
-	bar.Append(step("debug-out", "Step out of this function (⇧F11)", func() { g.step((*debug.Session).StepOut) }))
+	bar.Append(step("debug-out", shortcut("Step out of this function (⇧F11)"), func() { g.step((*debug.Session).StepOut) }))
 	g.pauseBtn = iconButton("debug-pause", "Pause the running program", g.pause)
 	g.pauseBtn.SetSensitive(false)
 	bar.Append(g.pauseBtn)
@@ -196,7 +196,7 @@ func (d *document) enableBreakpoints(w *window) {
 	}
 	d.breakColumn = r
 	r.SetSizeRequest(16, -1)
-	r.SetTooltipText("Click to set or remove a breakpoint. Right-click, or ⌥-click, to stop only when a condition is true")
+	r.SetTooltipText(shortcut("Click to set or remove a breakpoint. Right-click, or ⌥-click, to stop only when a condition is true"))
 	r.ConnectQueryData(func(_ *coreglib.Object, line uint) {
 		g := w.dbg
 		n := int(line) + 1

@@ -254,12 +254,12 @@ func (w *window) addLineActions() {
 // linesMenu is the part of the editor's menu about lines.
 func linesMenu() *gio.Menu {
 	menu := gio.NewMenu()
-	menu.Append("Move up  (⌥↑)", "win.move-lines-up")
-	menu.Append("Move down  (⌥↓)", "win.move-lines-down")
-	menu.Append("Duplicate  (⌘D)", "win.duplicate-line")
-	menu.Append("Join  (⌘J)", "win.join-lines")
+	menu.Append(shortcut("Move up  (⌥↑)"), "win.move-lines-up")
+	menu.Append(shortcut("Move down  (⌥↓)"), "win.move-lines-down")
+	menu.Append(shortcut("Duplicate  (⌘D)"), "win.duplicate-line")
+	menu.Append(shortcut("Join  (⌘J)"), "win.join-lines")
 	menu.Append("Sort the selected lines", "win.sort-lines")
-	menu.Append("Comment or uncomment  (⌘/)", "win.toggle-comment")
+	menu.Append(shortcut("Comment or uncomment  (⌘/)"), "win.toggle-comment")
 	text := gio.NewMenu()
 	text.Append("UPPER CASE", "win.upper-case")
 	text.Append("lower case", "win.lower-case")

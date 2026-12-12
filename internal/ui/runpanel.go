@@ -68,9 +68,9 @@ func newRunPanel(w *window) *runPanel {
 
 	p.pkgDrop = gtk.NewDropDownFromStrings(nil)
 	p.pkgDrop.SetTooltipText("What to run: a saved configuration or a main package")
-	p.runBtn = textButton("play", "green", "Run", "Run the program (⌘R)", func() { p.start(true) })
+	p.runBtn = textButton("play", "green", "Run", shortcut("Run the program (⌘R)"), func() { p.start(true) })
 	p.stopBtn = iconButton("square", "Stop the running program", p.stop)
-	p.buildBtn = textButton("hammer", "", "Build", "Build without running (⌘B)", func() { p.start(false) })
+	p.buildBtn = textButton("hammer", "", "Build", shortcut("Build without running (⌘B)"), func() { p.start(false) })
 	p.status = gtk.NewLabel("Looking for main packages…")
 	p.status.SetXAlign(0)
 	p.status.SetHExpand(true)

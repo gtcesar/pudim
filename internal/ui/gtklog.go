@@ -24,7 +24,15 @@ var gdkNoise = []string{
 }
 
 func isGdkNoise(goos, domain, message string) bool {
-	if goos != "darwin" || domain != "Gdk" {
+	if domain != "Gdk" {
+		return false
+	}
+	// On Linux the Vulkan loader tells, through GDK, every driver it
+	// looked at: dozens of lines at each start, none of them a problem.
+	if strings.HasPrefix(message, "Vulkan: Loader Message:") {
+		return true
+	}
+	if goos != "darwin" {
 		return false
 	}
 	for _, prefix := range gdkNoise {

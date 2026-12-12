@@ -231,7 +231,7 @@ func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, v
 	closeBtn := gtk.NewButton()
 	closeBtn.SetChild(newIcon("x", 12, "dim"))
 	closeBtn.SetHasFrame(false)
-	closeBtn.SetTooltipText("Close (⌘W)")
+	closeBtn.SetTooltipText(shortcut("Close (⌘W)"))
 	closeBtn.ConnectClicked(func() { p.closeTab(t) })
 	t.tab = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	t.tab.Append(newIcon(icon, 14, envTint(se.Conn.Environment)))

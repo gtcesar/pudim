@@ -26,3 +26,15 @@ func TestIsGdkNoise(t *testing.T) {
 		}
 	}
 }
+
+func TestTheVulkanLoadersReportIsNoiseEverywhere(t *testing.T) {
+	const line = "Vulkan: Loader Message: linux_read_sorted_physical_devices:"
+	for _, goos := range []string{"linux", "darwin"} {
+		if !isGdkNoise(goos, "Gdk", line) {
+			t.Errorf("on %s the loader's report was not dropped", goos)
+		}
+	}
+	if isGdkNoise("linux", "Gtk", line) {
+		t.Error("a line from another domain was dropped")
+	}
+}

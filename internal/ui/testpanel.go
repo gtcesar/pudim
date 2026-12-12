@@ -49,13 +49,13 @@ func newTestPanel(p *runPanel) *testPanel {
 	t.widget = gtk.NewScrolledWindow()
 	t.widget.SetChild(t.list)
 	t.tab = gtk.NewLabel("Tests")
-	t.button = textButton("flask-conical", "", "Test", "Run all tests (⌘T)", t.start)
+	t.button = textButton("flask-conical", "", "Test", shortcut("Run all tests (⌘T)"), t.start)
 	// A menu of window actions: see the project menu in chrome.go for
 	// why not buttons in a popover.
 	menu := gio.NewMenu()
-	menu.Append("Run all tests  (⌘T)", "win.test")
-	menu.Append("Run the test at the cursor  (⌘⇧T)", "win.test-here")
-	menu.Append("Debug the test at the cursor  (⌘⇧D)", "win.debug-test-here")
+	menu.Append(shortcut("Run all tests  (⌘T)"), "win.test")
+	menu.Append(shortcut("Run the test at the cursor  (⌘⇧T)"), "win.test-here")
+	menu.Append(shortcut("Debug the test at the cursor  (⌘⇧D)"), "win.debug-test-here")
 	cover := gio.NewMenu()
 	cover.Append("Run all tests with coverage", "win.test-cover")
 	cover.Append("Clear coverage", "win.clear-coverage")
@@ -82,14 +82,14 @@ func (d *document) enableContextMenu() {
 		return
 	}
 	menu.Append("Go to definition  (F12)", "win.goto-definition")
-	menu.Append("Go to implementation  (⌘F12)", "win.goto-implementation")
-	menu.Append("Find references  (⇧F12)", "win.find-references")
+	menu.Append(shortcut("Go to implementation  (⌘F12)"), "win.goto-implementation")
+	menu.Append(shortcut("Find references  (⇧F12)"), "win.find-references")
 	menu.Append("Rename…  (F2)", "win.rename-symbol")
-	menu.Append("Fix or rewrite…  (⌥↩)", "win.code-actions")
+	menu.Append(shortcut("Fix or rewrite…  (⌥↩)"), "win.code-actions")
 	if strings.HasSuffix(d.path, "_test.go") {
 		tests := gio.NewMenu()
-		tests.Append("Run this test  (⌘⇧T)", "win.test-here")
-		tests.Append("Debug this test  (⌘⇧D)", "win.debug-test-here")
+		tests.Append(shortcut("Run this test  (⌘⇧T)"), "win.test-here")
+		tests.Append(shortcut("Debug this test  (⌘⇧D)"), "win.debug-test-here")
 		menu.AppendSection("", tests)
 	}
 	d.view.SetExtraMenu(menu)

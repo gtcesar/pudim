@@ -115,7 +115,7 @@ func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
 	t.url.ConnectActivate(t.send)
 	t.sendBtn = gtk.NewButtonWithLabel("Send")
 	t.sendBtn.AddCSSClass("suggested-action")
-	t.sendBtn.SetTooltipText("Send the request (⌘Enter)")
+	t.sendBtn.SetTooltipText(shortcut("Send the request (⌘Enter)"))
 	t.sendBtn.ConnectClicked(func() {
 		if t.stop != nil {
 			t.cancel()
@@ -124,7 +124,7 @@ func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
 		t.send()
 	})
 	saveBtn := gtk.NewButtonWithLabel("Save")
-	saveBtn.SetTooltipText("Save the request to its file (⌘S)")
+	saveBtn.SetTooltipText(shortcut("Save the request to its file (⌘S)"))
 	saveBtn.ConnectClicked(func() { t.save() })
 	bar := gtk.NewBox(gtk.OrientationHorizontal, 6)
 	bar.AddCSSClass("pudim-api-bar")
@@ -185,7 +185,7 @@ func newAPITab(a *apiPanel, id string, req *apiclient.Request) *apiTab {
 	closeBtn := gtk.NewButton()
 	closeBtn.SetChild(newIcon("x", 12, "dim"))
 	closeBtn.SetHasFrame(false)
-	closeBtn.SetTooltipText("Close (⌘W)")
+	closeBtn.SetTooltipText(shortcut("Close (⌘W)"))
 	closeBtn.ConnectClicked(func() { a.close(t) })
 	t.tab = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	t.tab.Append(newIcon("api", 14, "blue"))

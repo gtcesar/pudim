@@ -87,7 +87,7 @@ func newFileTree(w *window) *fileTree {
 	bar.SetMarginStart(8)
 	bar.SetMarginBottom(2)
 	for _, b := range []*gtk.Button{
-		iconButton("folder-open", "Open another project… (⌘⇧O)", w.openProjectDialog),
+		iconButton("folder-open", shortcut("Open another project… (⌘⇧O)"), w.openProjectDialog),
 		iconButton("file-plus", "New file", w.newFile),
 		iconButton("folder-plus", "New folder", w.newFolder),
 		iconButton("pencil", "Rename", w.renameSelected),

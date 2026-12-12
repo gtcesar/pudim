@@ -98,7 +98,7 @@ func newDocument(w *window, path, text string) *document {
 	closeBtn := gtk.NewButton()
 	closeBtn.SetChild(newIcon("x", 12, "dim"))
 	closeBtn.SetHasFrame(false)
-	closeBtn.SetTooltipText("Close (⌘W)")
+	closeBtn.SetTooltipText(shortcut("Close (⌘W)"))
 	closeBtn.ConnectClicked(func() { w.closeDoc(d) })
 	d.tab = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	d.tab.Append(newIcon(fileIcon(filepath.Base(path)), 14, "blue"))

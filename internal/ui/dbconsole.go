@@ -176,8 +176,8 @@ func (c *dbConsole) build() {
 		}
 	})
 	bar.Append(c.dbPick)
-	c.runBtn = textButton("play", "green", "Run", "Run the selection, or the statement the cursor is in (⌘↵)", func() { c.run(false) })
-	c.allBtn = textButton("skip-forward", "", "Run all", "Run every statement, in order, stopping at the first that fails (⇧⌘↵)", func() { c.run(true) })
+	c.runBtn = textButton("play", "green", "Run", shortcut("Run the selection, or the statement the cursor is in (⌘↵)"), func() { c.run(false) })
+	c.allBtn = textButton("skip-forward", "", "Run all", shortcut("Run every statement, in order, stopping at the first that fails (⇧⌘↵)"), func() { c.run(true) })
 	c.stopBtn = textButton("square", "red", "Stop", "Stop what is running", func() {
 		if c.stop != nil {
 			c.stop()
@@ -245,7 +245,7 @@ func (c *dbConsole) build() {
 	c.results.SetVExpand(true)
 	c.results.AppendPage(c.grid.widget, gtk.NewLabel("Result"))
 	c.results.AppendPage(scroll, gtk.NewLabel("Messages"))
-	c.status = gtk.NewLabel("⌘↵ runs the statement the cursor is in. Ctrl+Space completes.")
+	c.status = gtk.NewLabel(shortcut("⌘↵ runs the statement the cursor is in. Ctrl+Space completes."))
 	c.status.AddCSSClass("dim-label")
 	c.status.SetXAlign(0)
 	c.status.SetEllipsize(pango.EllipsizeEnd)
@@ -280,7 +280,7 @@ func (c *dbConsole) build() {
 	closeBtn := gtk.NewButton()
 	closeBtn.SetChild(newIcon("x", 12, "dim"))
 	closeBtn.SetHasFrame(false)
-	closeBtn.SetTooltipText("Close (⌘W)")
+	closeBtn.SetTooltipText(shortcut("Close (⌘W)"))
 	closeBtn.ConnectClicked(func() { p.closeConsole(c) })
 	c.tab = gtk.NewBox(gtk.OrientationHorizontal, 6)
 	c.tab.Append(newIcon("terminal", 14, envTint(se.Conn.Environment)))
