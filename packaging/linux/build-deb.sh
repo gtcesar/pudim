@@ -35,13 +35,13 @@ missing=()
 for tool in go gcc pkg-config dpkg-deb; do
 	command -v "$tool" >/dev/null || missing+=("$tool")
 done
-if [ ${#missing[@]} -eq 0 ] && ! pkg-config --exists gtk4 gtksourceview-5 vte-2.91-gtk4; then
-	missing+=("the development files of GTK 4, GtkSourceView 5 or VTE")
+if [ ${#missing[@]} -eq 0 ] && ! pkg-config --exists gtk4 gtksourceview-5 vte-2.91-gtk4 gobject-introspection-1.0; then
+	missing+=("the development files of GTK 4, GtkSourceView 5, VTE or GObject introspection")
 fi
 if [ ${#missing[@]} -gt 0 ]; then
 	echo "Missing: ${missing[*]}" >&2
 	echo "Install what the build needs with:" >&2
-	echo "  sudo apt install golang-go gcc pkg-config dpkg-dev libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev" >&2
+	echo "  sudo apt install golang-go gcc pkg-config dpkg-dev libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev libgirepository1.0-dev" >&2
 	exit 1
 fi
 echo "GTK $(pkg-config --modversion gtk4), GtkSourceView $(pkg-config --modversion gtksourceview-5), VTE $(pkg-config --modversion vte-2.91-gtk4), $(go version | cut -d' ' -f3)"

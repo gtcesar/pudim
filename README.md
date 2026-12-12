@@ -141,7 +141,7 @@ folder, are not there.
 On the machine the package is for (written for Ubuntu 26.04):
 
 ```bash
-sudo apt install golang-go gcc pkg-config dpkg-dev libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev
+sudo apt install golang-go gcc pkg-config dpkg-dev libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev libgirepository1.0-dev
 ```
 
 ```bash

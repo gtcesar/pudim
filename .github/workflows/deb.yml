@@ -28,9 +28,13 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates git gcc libc6-dev pkg-config dpkg-dev \
-            libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev
+            libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev libgirepository1.0-dev
 
       - uses: actions/checkout@v4
+
+      # The checkout belongs to another user than the container's: git,
+      # which the go command asks for the commit, refuses it otherwise.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - uses: actions/setup-go@v5
         with:
