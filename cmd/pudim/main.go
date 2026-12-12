@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/gtcesar/pudim/internal/format"
 	"github.com/gtcesar/pudim/internal/git"
 	"github.com/gtcesar/pudim/internal/gotest"
 	"github.com/gtcesar/pudim/internal/lsp"
@@ -50,6 +51,7 @@ Usage:
   {cmd} test --at <file:line>  run only the test that line is in
   {cmd} search [-e] [-c] <text> find text in the project; -e regexp, -c case-sensitive
   {cmd} replace [-e] [-c] [-n] <text> <new>   replace in the project; -n only lists the files
+  {cmd} format <file>...       lay files out: Go as gofmt, JSON, and the web's with the project's Prettier
   {cmd} files <name>           find files by name, best match first
   {cmd} watch [dir]            print each file as somebody creates, writes or removes it
   {cmd} symbols <file.go>      the declarations in a file (JSON)
@@ -332,6 +334,41 @@ func run(args []string) int {
 		}
 		<-ctx.Done()
 		w.Close()
+		return 0
+
+	case len(args) >= 2 && args[0] == "format":
+		root, err := filepath.Abs(".")
+		if err != nil {
+			return fail(err)
+		}
+		failed := false
+		for _, name := range args[1:] {
+			path, err := filepath.Abs(name)
+			if err != nil {
+				return fail(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				return fail(err)
+			}
+			after, err := format.Source(ctx, root, path, before)
+			switch {
+			case err != nil:
+				fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
+				failed = true
+			case string(after) == string(before):
+				fmt.Printf("%s\tunchanged\n", name)
+			default:
+				// Whole or not at all, and not over somebody's newer text.
+				if err := workspace.Apply([]workspace.Change{{Path: path, Old: string(before), New: string(after)}}); err != nil {
+					return fail(err)
+				}
+				fmt.Printf("%s\tformatted\n", name)
+			}
+		}
+		if failed {
+			return 1
+		}
 		return 0
 
 	case len(args) >= 3 && args[0] == "replace":

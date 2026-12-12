@@ -175,11 +175,11 @@ Point an MCP client at the server, for example in Claude Code:
 claude mcp add pudim -- /path/to/bin/pudim mcp serve /path/to/your/project
 ```
 
-Every module of the IDE has its tools there, 57 in all:
+Every module of the IDE has its tools there, 58 in all:
 
 | Module | Tools |
 |---|---|
-| Project and files | `project_inspect`, `find_files`, `search_text`, `text_replace`, `files_changed` |
+| Project and files | `project_inspect`, `find_files`, `search_text`, `text_replace`, `file_format`, `files_changed` |
 | Go code (gopls) | `go_symbols`, `go_definition`, `go_references`, `go_implementations`, `go_hover`, `go_hints`, `go_actions`, `go_action_apply`, `go_rename` |
 | Build, run, test, debug | `build_execute`, `app_run`, `run_config_list`, `test_run`, `debug_breakpoints`, `debug_run_to_breakpoint` |
 | Modules and tools | `module_list`, `module_updates`, `module_get`, `module_tidy`, `go_tools`, `go_tool_install` |
@@ -745,6 +745,29 @@ Windows (`.ico`) and Linux (an icon-theme tree and a `.desktop` file in
 
 ## Editing aids
 
+- **Format the document** (⌘⌥L, or "Lines and text" in the editor's
+  menu): a Go file is laid out by gopls, imports included, as saving it
+  does; JSON is indented with two spaces, keys kept in their order; HTML,
+  CSS, JavaScript, TypeScript, Vue, Svelte, Markdown and YAML go through
+  the project's own Prettier (`node_modules/.bin/prettier`) when it has
+  one. The result stays in the buffer, unsaved, so it can be undone. A
+  file that does not parse is left alone and the reason shown.
+  `pudim format <file>...` does the same to files on disk, and the MCP
+  tool `file_format` does it for Go and JSON only: it runs no program of
+  the project. SQL and XML are not formatted.
+- **Other languages are coloured, not understood.** Beside what
+  GtkSourceView already colours (HTML, CSS, JavaScript, TypeScript, JSX,
+  JSON, XML, SQL and many more), Pudim carries grammars for Vue and
+  Svelte files, with TypeScript in `<script lang="ts">`, and for `.env`
+  files. Completion, navigation and the rest are for Go only.
+- **Folders that say what they hold:** in the project tree `database`,
+  `public`, `tests`, `config`, `routes`, `models`, `resources`,
+  `internal`, `docs`, `scripts`, `node_modules` and their usual
+  relatives each have their own sign and colour.
+- **What a declaration says, in the Outline:** resting the pointer on a
+  row shows the comment written above the declaration and, under it,
+  its signature. `pudim symbols` and `go_symbols` carry the same
+  comment as `doc`.
 - **Signature while typing a call:** after `(` or `,` a small box above
   the cursor shows the function's signature with the current parameter
   in bold. It follows the cursor between arguments and goes away when
@@ -928,7 +951,8 @@ benchmarks are not run; results appear when the run ends.
 Pudim debugs with Delve (`pudim tools install dlv`).
 
 - **Breakpoints:** click in the margin to the left of a line number in a
-  Go file; a red dot appears. Click again to remove it. They are kept in
+  Go file; a red arrow pointing at the line appears (orange when it has
+  a condition). Click again to remove it. They are kept in
   `.pudim/local/breakpoints.json`, which Git ignores.
 - **A condition:** right-click a line's margin (or ⌥-click) and type a
   Go expression in the words of that line, such as `i == 10` or

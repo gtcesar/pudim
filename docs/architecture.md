@@ -339,6 +339,34 @@ Known limitations: the outline has no filter and does not highlight the
 declaration the cursor is in; the go-to prompt has no keyboard movement
 from the entry into the list beyond Tab, Enter opens the first result.
 
+A document symbol also carries `Doc`, the comment above the declaration.
+gopls does not send it with the symbols, so `docAbove` reads it from the
+text: the run of `//` lines, or the `/* */` block, that ends on the line
+before, with `//go:` directives left out. The Outline shows it in the
+row's tooltip above the signature.
+
+## Formatting and other languages
+
+`internal/format` lays a file out with the tool of its language and
+reimplements none: `go/format` for Go, `encoding/json` for JSON, and the
+project's own Prettier, started through `internal/process` with the text
+on standard input, for the languages of the web. A project without
+Prettier gets `ErrNoPrettier`, never a global one. In the editor a Go
+file still goes through gopls, which also organizes the imports. The MCP
+tool `file_format` is in the `edit` class and takes Go and JSON only:
+starting Prettier is running a program of the project, which that class
+does not do.
+
+Grammars GtkSourceView lacks (Vue, Svelte, `.env`) are embedded from
+`internal/ui/languages`, written to the user's cache folder and added to
+the language manager's search path by `languages()`, which every caller
+uses instead of the default manager: the path can only grow before the
+manager's first use. They colour and do nothing else.
+
+Known limitations: expressions between braces in Vue and Svelte
+templates are not read as JavaScript; Svelte needs the project to have
+Prettier's plugin for it; JSON with comments is refused.
+
 ## Editing aids
 
 `internal/textedit` holds text operations that need no widget

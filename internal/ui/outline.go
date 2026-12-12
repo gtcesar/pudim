@@ -169,9 +169,39 @@ func symbolRow(s lsp.Symbol, where string) gtk.Widgetter {
 		extra.AddCSSClass("dim-label")
 		extra.AddCSSClass("caption")
 		row.Append(extra)
-		row.SetTooltipText(s.Name + "  " + detail)
+	}
+	if detail != "" || s.Doc != "" {
+		row.SetHasTooltip(true)
+		row.ConnectQueryTooltip(func(_, _ int, _ bool, tip *gtk.Tooltip) bool {
+			tip.SetCustom(symbolTip(s, detail))
+			return true
+		})
 	}
 	return row
+}
+
+// symbolTip is what a declaration says about itself when the pointer
+// rests on it: what its comment says, and under it the declaration as
+// the server writes it.
+func symbolTip(s lsp.Symbol, detail string) gtk.Widgetter {
+	box := gtk.NewBox(gtk.OrientationVertical, 6)
+	box.AddCSSClass("pudim-tip")
+	if s.Doc != "" {
+		doc := gtk.NewLabel(s.Doc)
+		doc.SetXAlign(0)
+		doc.SetWrap(true)
+		doc.SetMaxWidthChars(64)
+		box.Append(doc)
+		box.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+	}
+	sig := gtk.NewLabel(strings.TrimSpace(s.Name + "  " + strings.Join(strings.Fields(detail), " ")))
+	sig.SetXAlign(0)
+	sig.SetWrap(true)
+	sig.SetMaxWidthChars(64)
+	sig.AddCSSClass("monospace")
+	sig.AddCSSClass("pudim-tip-code")
+	box.Append(sig)
+	return box
 }
 
 // gotoDialog is the "go to anything" prompt: type part of a file name or

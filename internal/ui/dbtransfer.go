@@ -83,7 +83,7 @@ func writeRows(ctx context.Context, path string, export func(w io.Writer) (int64
 // goView is a read-only page of Go.
 func (p *dbPanel) goView() (*gtksource.Buffer, *gtk.ScrolledWindow) {
 	buf := gtksource.NewBuffer(nil)
-	buf.SetLanguage(gtksource.LanguageManagerGetDefault().Language("go"))
+	buf.SetLanguage(languages().Language("go"))
 	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(p.w.theme); scheme != nil {
 		buf.SetStyleScheme(scheme)
 	}

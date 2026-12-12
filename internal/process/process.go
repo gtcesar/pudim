@@ -37,6 +37,8 @@ type Spec struct {
 	Dir  string
 	// Env is the full environment. Nil means inherit the current one.
 	Env []string
+	// Stdin is what the command reads; nil means nothing to read.
+	Stdin io.Reader
 }
 
 // Result reports how a command ended.
@@ -71,6 +73,7 @@ func run(ctx context.Context, spec Spec, onLine func(Line), exact io.Writer) (Re
 	cmd := exec.Command(spec.Name, spec.Args...)
 	cmd.Dir = spec.Dir
 	cmd.Env = spec.Env
+	cmd.Stdin = spec.Stdin
 	setProcessGroup(cmd)
 
 	stdout, err := cmd.StdoutPipe()

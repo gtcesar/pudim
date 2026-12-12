@@ -365,7 +365,7 @@ func (r *apiResponse) showBody() {
 			}
 		}
 		lang := map[string]string{apiclient.KindJSON: "json", apiclient.KindXML: "xml", apiclient.KindHTML: "html"}[r.kind]
-		r.buf.SetLanguage(gtksource.LanguageManagerGetDefault().Language(lang))
+		r.buf.SetLanguage(languages().Language(lang))
 		r.buf.SetText(text)
 		r.buf.PlaceCursor(r.buf.StartIter())
 		r.bodies.SetVisibleChildName("text")

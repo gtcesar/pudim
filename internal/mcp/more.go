@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/gtcesar/pudim/internal/database"
+	"github.com/gtcesar/pudim/internal/format"
 	"github.com/gtcesar/pudim/internal/git"
 	"github.com/gtcesar/pudim/internal/lsp"
 	"github.com/gtcesar/pudim/internal/modules"
@@ -18,6 +20,7 @@ import (
 	"github.com/gtcesar/pudim/internal/search"
 	"github.com/gtcesar/pudim/internal/toolchain"
 	"github.com/gtcesar/pudim/internal/watch"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // registerMore adds the tools that make every module of the IDE
@@ -101,6 +104,17 @@ func (s *Server) registerMore(readOnly func(string) *sdk.ToolAnnotations) {
 		return request{Summary: fmt.Sprintf("%s a text across the project's files", what),
 			Params: map[string]any{"regexp": in.Regexp, "caseSensitive": in.CaseSensitive, "dryRun": in.DryRun}}
 	}, s.textReplace)
+
+	register(s, &sdk.Tool{
+		Name: "file_format",
+		Description: "Lay a file out the way its language's tool does and write it: a Go file as gofmt, a JSON " +
+			"file indented with two spaces. changed says whether anything was written. A file that does not " +
+			"parse is an error and is left as it is. Other kinds of file are refused here: the project's " +
+			"Prettier is a program of the project, and this tool runs none. Needs the 'edit' permission.",
+		Annotations: &sdk.ToolAnnotations{Title: "Format a file"},
+	}, permissions.Edit, func(in formatInput) request {
+		return request{Summary: "format " + in.Path, Params: map[string]any{"path": in.Path}}
+	}, s.fileFormat)
 
 	register(s, &sdk.Tool{
 		Name: "files_changed",
@@ -471,6 +485,46 @@ type replaceInput struct {
 	Regexp        bool   `json:"regexp,omitempty"`
 	CaseSensitive bool   `json:"caseSensitive,omitempty"`
 	DryRun        bool   `json:"dryRun,omitempty" jsonschema:"count what would change and change nothing"`
+}
+
+type formatInput struct {
+	Path string `json:"path" jsonschema:"the file, relative to the project"`
+}
+
+type formatOutput struct {
+	File    string `json:"file"`
+	Changed bool   `json:"changed"`
+}
+
+func (s *Server) fileFormat(ctx context.Context, in formatInput) (outcome[*formatOutput], error) {
+	var none outcome[*formatOutput]
+	path, err := s.resolve(in.Path)
+	if err != nil {
+		return none, err
+	}
+	// Go and JSON are formatted in this process. Anything else would
+	// start the project's Prettier, and no tool of the 'edit' class
+	// runs a program.
+	if kind := format.Kind(path); kind != "go" && kind != "json" {
+		return none, format.ErrUnsupported
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		return none, err
+	}
+	after, err := format.Source(ctx, s.root, path, before)
+	if err != nil {
+		return none, err
+	}
+	rel, _ := filepath.Rel(s.root, path)
+	out := &formatOutput{File: filepath.ToSlash(rel)}
+	if string(after) != string(before) {
+		if err := workspace.Apply([]workspace.Change{{Path: path, Old: string(before), New: string(after)}}); err != nil {
+			return none, err
+		}
+		out.Changed = true
+	}
+	return outcome[*formatOutput]{Result: out}, nil
 }
 
 type changedInput struct {

@@ -430,7 +430,7 @@ func (t *apiTab) newBodyPage() gtk.Widgetter {
 	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(t.a.w.theme); scheme != nil {
 		b.vars.SetStyleScheme(scheme)
 	}
-	b.vars.SetLanguage(gtksource.LanguageManagerGetDefault().Language("json"))
+	b.vars.SetLanguage(languages().Language("json"))
 	b.vars.ConnectChanged(t.changed)
 	varsView := gtksource.NewViewWithBuffer(b.vars)
 	varsView.SetMonospace(true)
@@ -523,7 +523,7 @@ func (t *apiTab) showBodyPage() {
 	}
 	t.body.pages.SetVisibleChildName(page)
 	lang := map[string]string{apiclient.BodyJSON: "json", apiclient.BodyXML: "xml", apiclient.BodyGraphQL: "graphql"}[kind]
-	t.body.buf.SetLanguage(gtksource.LanguageManagerGetDefault().Language(lang))
+	t.body.buf.SetLanguage(languages().Language(lang))
 	t.body.varsBox.SetVisible(kind == apiclient.BodyGraphQL)
 }
 

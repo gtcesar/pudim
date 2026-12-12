@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Part of Pudim, under its MIT license. Colours only, for the .env files
+  that keep a program's settings: NAME=value, one to a line.
+-->
+<language id="dotenv" name=".env" version="2.0" _section="Other">
+  <metadata>
+    <property name="globs">.env;.env.*;*.env</property>
+    <property name="line-comment-start">#</property>
+  </metadata>
+  <styles>
+    <style id="comment" name="Comment" map-to="def:comment"/>
+    <style id="name" name="Name" map-to="def:identifier"/>
+    <style id="keyword" name="Keyword" map-to="def:keyword"/>
+    <style id="string" name="String" map-to="def:string"/>
+    <style id="variable" name="Variable" map-to="def:preprocessor"/>
+    <style id="constant" name="Constant" map-to="def:special-constant"/>
+    <style id="number" name="Number" map-to="def:number"/>
+  </styles>
+  <definitions>
+    <!-- A # starts a comment at the start of a line or after a blank:
+         inside a value, as in a password, it is one more character. -->
+    <context id="comment" style-ref="comment" end-at-line-end="true" class="comment">
+      <start>(?:^|(?&lt;=\s))#</start>
+      <include>
+        <context ref="def:in-line-comment"/>
+      </include>
+    </context>
+
+    <context id="assignment">
+      <match>^\s*(export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=</match>
+      <include>
+        <context sub-pattern="1" style-ref="keyword"/>
+        <context sub-pattern="2" style-ref="name"/>
+      </include>
+    </context>
+
+    <context id="variable" style-ref="variable">
+      <match>\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*</match>
+    </context>
+
+    <context id="double-quoted" style-ref="string" class="string">
+      <start>"</start>
+      <end>"</end>
+      <include>
+        <context ref="variable"/>
+        <context style-ref="string">
+          <match>\\.</match>
+        </context>
+      </include>
+    </context>
+
+    <context id="single-quoted" style-ref="string" end-at-line-end="true" class="string">
+      <start>'</start>
+      <end>'</end>
+    </context>
+
+    <context id="constant" style-ref="constant">
+      <match>(?&lt;==)(?:true|false|null|on|off|yes|no)(?=\s*(?:#|$))</match>
+    </context>
+
+    <context id="number" style-ref="number">
+      <match>(?&lt;==)-?[0-9]+(?:\.[0-9]+)?(?=\s*(?:#|$))</match>
+    </context>
+
+    <context id="dotenv" class="no-spell-check">
+      <include>
+        <context ref="comment"/>
+        <context ref="assignment"/>
+        <context ref="double-quoted"/>
+        <context ref="single-quoted"/>
+        <context ref="variable"/>
+        <context ref="constant"/>
+        <context ref="number"/>
+      </include>
+    </context>
+  </definitions>
+</language>

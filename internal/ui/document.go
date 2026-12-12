@@ -190,7 +190,7 @@ var borrowed = map[string]string{
 
 // sourceLanguage picks the highlighting for a file, or nil.
 func sourceLanguage(path string) *gtksource.Language {
-	m := gtksource.LanguageManagerGetDefault()
+	m := languages()
 	name := filepath.Base(path)
 	if lang := m.GuessLanguage(name, ""); lang != nil {
 		return lang

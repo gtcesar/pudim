@@ -251,7 +251,7 @@ func (t *apiTab) showCode() *apiCodeDialog {
 		if err != nil {
 			code = "// " + strings.ReplaceAll(err.Error(), "\n", "\n// ") + "\n"
 		}
-		d.buf.SetLanguage(gtksource.LanguageManagerGetDefault().Language(apiLangSyntax[i]))
+		d.buf.SetLanguage(languages().Language(apiLangSyntax[i]))
 		d.buf.SetText(code)
 		note := "Secrets are not written in: the code reads them from the environment."
 		if t.dirty() {

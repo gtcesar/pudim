@@ -16,6 +16,9 @@ type Symbol struct {
 	Kind string `json:"kind"`
 	// Detail is the signature or type, when the server gives one.
 	Detail string `json:"detail,omitempty"`
+	// Doc is the comment written above the declaration, without its
+	// comment signs. Document symbols only.
+	Doc string `json:"doc,omitempty"`
 	// File is set for workspace symbols; document symbols belong to the
 	// file that was asked about.
 	File   string `json:"file,omitempty"`
@@ -67,12 +70,50 @@ func (c *Client) DocumentSymbols(ctx context.Context, path, text string) ([]Symb
 	add = func(list []documentSymbol, depth int) {
 		for _, s := range list {
 			line, col := place(lines, s.SelectionRange.Start)
-			out = append(out, Symbol{Name: s.Name, Kind: kindName(s.Kind), Detail: s.Detail, Line: line, Column: col, Depth: depth})
+			out = append(out, Symbol{Name: s.Name, Kind: kindName(s.Kind), Detail: s.Detail, Doc: docAbove(lines, line-1), Line: line, Column: col, Depth: depth})
 			add(s.Children, depth+1)
 		}
 	}
 	add(syms, 0)
 	return out, nil
+}
+
+// docAbove is the comment that ends on the line before a declaration:
+// the run of // lines, or a /* */ block. It is read from the text, as
+// the server's symbols do not carry it. A blank line between comment
+// and declaration means the comment is about something else.
+func docAbove(lines []string, line int) string {
+	if line <= 0 || line > len(lines) {
+		return ""
+	}
+	var doc []string
+	last := strings.TrimSpace(lines[line-1])
+	if strings.HasSuffix(last, "*/") {
+		for i := line - 1; i >= 0; i-- {
+			text := strings.TrimSpace(lines[i])
+			opens := strings.Contains(text, "/*")
+			if opens {
+				text = text[strings.Index(text, "/*")+2:]
+			}
+			text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimSuffix(text, "*/")), "*"))
+			doc = append([]string{text}, doc...)
+			if opens {
+				break
+			}
+		}
+	} else {
+		for i := line - 1; i >= 0; i-- {
+			text := strings.TrimSpace(lines[i])
+			if !strings.HasPrefix(text, "//") {
+				break
+			}
+			// A directive such as //go:embed is not prose.
+			if rest := strings.TrimPrefix(text, "//"); !strings.HasPrefix(rest, "go:") {
+				doc = append([]string{strings.TrimPrefix(rest, " ")}, doc...)
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(doc, "\n"))
 }
 
 // place converts a protocol position to a 1-based line and byte column.

@@ -46,6 +46,11 @@ var iconColours = map[string][2]string{
 	"amber": {"#9a6700", "#d4a72c"},
 	"blue":  {"#0969da", "#58a6ff"},
 	"white": {"#ffffff", "#ffffff"},
+	// For the folders that say what they hold.
+	"purple": {"#8250df", "#b392f0"},
+	"orange": {"#bc4c00", "#f0883e"},
+	"teal":   {"#0f766e", "#39c5bb"},
+	"pink":   {"#bf3989", "#f778ba"},
 }
 
 func iconColour(tint string) string {
@@ -163,4 +168,45 @@ func fileIcon(name string) string {
 		return "package"
 	}
 	return "file-text"
+}
+
+// folderKinds are the folders whose name says what is inside, by the
+// conventions of Go projects and of the web frameworks used beside
+// them: each has its own sign and colour in the tree, so the eye finds
+// "database" or "public" without reading. Names are compared in lower
+// case. Any other folder is the plain blue one.
+var folderKinds = map[string][2]string{}
+
+func init() {
+	for kind, names := range map[[2]string][]string{
+		{"folder-data", "amber"}:  {"database", "db", "migrations", "seeders", "seeds", "factories", "sql", "schema", "data"},
+		{"folder-web", "green"}:   {"public", "static", "assets", "www", "web", "dist", "build", "out"},
+		{"folder-check", "green"}: {"test", "tests", "testdata", "e2e", "spec", "specs", "__tests__"},
+		{"folder-cog", "purple"}:  {"config", "configs", "conf", "settings", "bootstrap", "deploy", "deployments", "packaging", ".github", ".vscode", ".idea"},
+		{"folder-code", "blue"}:   {"src", "app", "lib", "libs", "pkg", "cmd", "handlers", "controllers", "services", "providers", "jobs", "listeners", "middleware", "middlewares"},
+		{"folder-box", "orange"}:  {"models", "model", "entities", "domain", "types", "dto", "dtos"},
+		{"folder-route", "teal"}:  {"routes", "router", "routers", "api", "http", "grpc", "rpc", "graphql", "proto"},
+		{"folder-view", "pink"}:   {"resources", "views", "templates", "components", "pages", "layouts", "ui", "styles", "css", "lang", "locales", "i18n"},
+		{"folder-lock", "red"}:    {"internal", "private", "secrets", "certs", "auth", "security"},
+		{"folder-term", "teal"}:   {"scripts", "bin", "tools", "hack", "console", "commands"},
+		{"folder-doc", "blue"}:    {"docs", "doc", "documentation", "wiki", "examples", "mails", "mail"},
+		{"folder-git", "orange"}:  {".git", ".githooks"},
+		{"folder-dots", "dim"}:    {"node_modules", "vendor", "storage", "logs", "log", "tmp", "temp", "cache", ".cache", "coverage", "third_party"},
+	} {
+		for _, name := range names {
+			folderKinds[name] = kind
+		}
+	}
+}
+
+// folderIcon picks the icon and the tint of a folder by its name.
+func folderIcon(name string) (icon, tint string) {
+	if kind, ok := folderKinds[strings.ToLower(name)]; ok {
+		return kind[0], kind[1]
+	}
+	// The IDE's own folder is configuration, whatever it is called.
+	if name == "."+product.Command {
+		return "folder-cog", "purple"
+	}
+	return "folder", "blue"
 }

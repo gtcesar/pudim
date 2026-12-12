@@ -222,7 +222,7 @@ func newGitPanel(w *window) *gitPanel {
 	g.widget.Append(scroll)
 
 	g.diffBuf = gtksource.NewBuffer(nil)
-	if lang := gtksource.LanguageManagerGetDefault().Language("diff"); lang != nil {
+	if lang := languages().Language("diff"); lang != nil {
 		g.diffBuf.SetLanguage(lang)
 	}
 	g.diffBuf.SetText(diffHint)

@@ -135,7 +135,7 @@ func (p *dbPanel) newConsole(se *database.Session, conn, db, text string) *dbCon
 func (c *dbConsole) build() {
 	p, se := c.p, c.se
 	c.buf = gtksource.NewBuffer(nil)
-	c.buf.SetLanguage(gtksource.LanguageManagerGetDefault().Language("sql"))
+	c.buf.SetLanguage(languages().Language("sql"))
 	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(p.w.theme); scheme != nil {
 		c.buf.SetStyleScheme(scheme)
 	}

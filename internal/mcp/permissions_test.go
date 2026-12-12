@@ -356,7 +356,8 @@ func TestEveryToolIsListedWithItsPermissionNeeds(t *testing.T) {
 		"files_changed":  true,
 		"module_updates": true, "db_ddl": true, "db_count": true,
 		"go_action_apply": false, "go_rename": false, "text_replace": false,
-		"git_stage": false, "git_commit": false, "git_switch": false, "git_merge": false, "git_resolve": false,
+		"file_format": false,
+		"git_stage":   false, "git_commit": false, "git_switch": false, "git_merge": false, "git_resolve": false,
 		"go_tool_install": false,
 	}
 	for _, tool := range res.Tools {
@@ -1175,6 +1176,27 @@ func TestEditingOverMCP(t *testing.T) {
 	}
 	if res := h.call(t, "text_replace", map[string]any{"query": "(", "replacement": "x", "regexp": true}, nil); !res.IsError {
 		t.Error("a broken regular expression was accepted")
+	}
+	// Formatting writes what the language's tool would, and nothing when
+	// the text does not parse or the kind of file would need a program.
+	if err := os.WriteFile(filepath.Join(root, "data.json"), []byte(`{"b":1,"a":[true]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var formatted formatOutput
+	if res := h.call(t, "file_format", map[string]any{"path": "data.json"}, &formatted); res.IsError || !formatted.Changed {
+		t.Fatalf("format: %s %+v", resultText(res), formatted)
+	}
+	if got := read("data.json"); got != "{\n  \"b\": 1,\n  \"a\": [\n    true\n  ]\n}\n" {
+		t.Errorf("data.json = %q", got)
+	}
+	if res := h.call(t, "file_format", map[string]any{"path": "data.json"}, &formatted); res.IsError || formatted.Changed {
+		t.Errorf("formatting again: %s %+v", resultText(res), formatted)
+	}
+	if res := h.call(t, "file_format", map[string]any{"path": "notes.txt"}, nil); !res.IsError {
+		t.Error("file_format took a kind of file it has no formatter for")
+	}
+	if res := h.call(t, "file_format", map[string]any{"path": "../outside.json"}, nil); !res.IsError {
+		t.Error("file_format took a path outside the project")
 	}
 	if res := h.call(t, "go_tool_install", map[string]any{"name": "rm"}, nil); !res.IsError {
 		t.Error("go_tool_install took a tool the IDE does not know")

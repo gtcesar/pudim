@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,6 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
+	"github.com/gtcesar/pudim/internal/format"
 	"github.com/gtcesar/pudim/internal/lsp"
 	"github.com/gtcesar/pudim/internal/textedit"
 )
@@ -188,6 +190,39 @@ func (d *document) formatThen(then func()) {
 		}()
 	}
 	step(0)
+}
+
+// formatDocument lays the current file out as its language's tool does:
+// a Go file through gopls, imports included, as saving it does; any
+// other through internal/format, which knows JSON and, where the project
+// has Prettier, the languages of the web. The buffer is changed and not
+// saved, so the result can be looked at and undone. A file that does
+// not parse, or that nothing here formats, is said so and left alone.
+func (w *window) formatDocument() {
+	d := w.current()
+	if d == nil || d.readOnly {
+		return
+	}
+	if d.isGo() && d.client != nil {
+		d.formatThen(func() {})
+		return
+	}
+	path, base, version := d.path, d.text(), d.version
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		out, err := format.Source(ctx, w.root, path, []byte(base))
+		cancel()
+		glib.IdleAdd(func() {
+			switch {
+			case err != nil:
+				showError(&w.win.Window, "Cannot format "+filepath.Base(path), err)
+			case d.version != version:
+				// Typed in meanwhile: the result is of an older text.
+			default:
+				d.replaceText(string(out))
+			}
+		})
+	}()
 }
 
 // selectedLines returns the first and last line the selection touches,

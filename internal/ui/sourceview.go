@@ -2,7 +2,7 @@ package ui
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"os"
 	"path/filepath"
 	"sync"
@@ -24,6 +24,12 @@ import (
 
 //go:embed snippets/go.snippets
 var goSnippets []byte
+
+// The grammars GtkSourceView does not have, for files met beside Go in
+// a web project. They colour the text and do nothing else.
+//
+//go:embed languages/*.lang
+var languageFiles embed.FS
 
 // tabColumns is how wide a tab character is drawn.
 const tabColumns = 4
@@ -167,6 +173,40 @@ func snippetsDir() string {
 	return filepath.Join(dir, "snippets")
 }
 
+var languagesOnce sync.Once
+
+// languages is GtkSourceView's language manager, taught the grammars
+// the IDE carries. They are written to a folder of the user's cache,
+// because the manager reads grammars from folders; a grammar that
+// cannot be written is done without. It has to be asked for here and
+// nowhere else: the manager takes new folders only before its first use.
+func languages() *gtksource.LanguageManager {
+	manager := gtksource.LanguageManagerGetDefault()
+	languagesOnce.Do(func() {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return
+		}
+		dir := filepath.Join(cache, product.Command, "language-specs")
+		if os.MkdirAll(dir, 0o755) != nil {
+			return
+		}
+		entries, _ := languageFiles.ReadDir("languages")
+		for _, e := range entries {
+			data, err := languageFiles.ReadFile("languages/" + e.Name())
+			if err != nil {
+				continue
+			}
+			file := filepath.Join(dir, e.Name())
+			if have, err := os.ReadFile(file); err != nil || !bytes.Equal(have, data) {
+				_ = os.WriteFile(file, data, 0o644)
+			}
+		}
+		manager.SetSearchPath(append(manager.SearchPath(), dir))
+	})
+	return manager
+}
+
 // installSnippets puts the IDE's snippets where GtkSourceView reads
 // them: a folder of the user's configuration, which is also where
 // snippets of the user's own go, in any other .snippets file. Without
@@ -253,6 +293,7 @@ func (w *window) addLineActions() {
 	}
 	w.addAction("join-lines", edit((*document).joinLines), "<Meta>j", "<Control>j")
 	w.addAction("sort-lines", edit((*document).sortLines))
+	w.addAction("format-document", w.formatDocument, "<Meta><Alt>l", "<Control><Alt>l")
 	w.addAction("upper-case", edit(func(d *document) { d.changeCase(gtksource.SourceChangeCaseUpper) }))
 	w.addAction("lower-case", edit(func(d *document) { d.changeCase(gtksource.SourceChangeCaseLower) }))
 	w.addAction("move-lines-up", edit(func(d *document) { d.view.Emit("move-lines", false) }))
@@ -268,6 +309,7 @@ func linesMenu() *gio.Menu {
 	menu.Append(shortcut("Join  (⌘J)"), "win.join-lines")
 	menu.Append("Sort the selected lines", "win.sort-lines")
 	menu.Append(shortcut("Comment or uncomment  (⌘/)"), "win.toggle-comment")
+	menu.Append(shortcut("Format the document  (⌘⌥L)"), "win.format-document")
 	text := gio.NewMenu()
 	text.Append("UPPER CASE", "win.upper-case")
 	text.Append("lower case", "win.lower-case")

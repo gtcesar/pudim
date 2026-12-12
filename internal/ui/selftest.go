@@ -3187,12 +3187,55 @@ func selfTestEditor(w *window, say, fail func(string, ...any), then func()) {
 	if !mapsOn || !stored.Minimap || yaml.minimap.IsVisible() || leading&gtksource.SourceSpaceTypeSpace == 0 || after&gtksource.SourceSpaceTypeSpace != 0 || trailing&gtksource.SourceSpaceTypeSpace == 0 {
 		fail("editor: the minimap or the drawing of spaces did not follow the setting")
 	}
-	for _, doc := range []*document{yaml, py, tabbed, fresh} {
-		doc.buf.SetModified(false)
-		w.closeDoc(doc)
-		os.Remove(doc.path)
+
+	// The grammars the IDE carries, the folders told apart, and the
+	// breakpoint's sign.
+	vue, svelte, env := sourceLanguage("App.vue"), sourceLanguage("Page.svelte"), sourceLanguage(".env.local")
+	id := func(l *gtksource.Language) string {
+		if l == nil {
+			return "none"
+		}
+		return l.ID()
 	}
-	then()
+	say("editor languages: vue=%s svelte=%s env=%s", id(vue), id(svelte), id(env))
+	if id(vue) != "vue" || id(svelte) != "svelte" || id(env) != "dotenv" {
+		fail("editor: a grammar of the IDE's own was not found")
+	}
+	drawn := 0
+	for _, kind := range folderKinds {
+		if iconTexture(kind[0], kind[1]) != nil {
+			drawn++
+		}
+	}
+	dbIcon, dbTint := folderIcon("database")
+	say("tree folders: %d names, %d drawn, database=%s/%s, breakpoint=%q", len(folderKinds), drawn, dbIcon, dbTint, breakMarkup)
+	if drawn != len(folderKinds) {
+		fail("tree: a folder's icon cannot be drawn")
+	}
+
+	// Format the document: JSON is laid out in the buffer, not saved;
+	// text that does not parse is said so and left alone.
+	w.openFile(fresh.path)
+	fresh.replaceText(`{"b":1,"a":[true]}`)
+	w.formatDocument()
+	waitFor("the JSON to be formatted", 10000, func() bool { return strings.Contains(fresh.text(), "\n") }, fail, func() {
+		say("editor format: json=%q modified=%v", fresh.text(), fresh.buf.Modified())
+		if fresh.text() != "{\n  \"b\": 1,\n  \"a\": [\n    true\n  ]\n}\n" {
+			fail("editor: the JSON was not formatted")
+		}
+		fresh.replaceText(`{"b":`)
+		w.formatDocument()
+		waitFor("the refusal to format", 10000, func() bool { return modalsUp() > 0 }, fail, func() {
+			say("editor format: broken json left as %q, dialogs=%d", fresh.text(), modalsUp())
+			closeModals()
+			for _, doc := range []*document{yaml, py, tabbed, fresh} {
+				doc.buf.SetModified(false)
+				w.closeDoc(doc)
+				os.Remove(doc.path)
+			}
+			then()
+		})
+	})
 }
 
 // saveWait saves as the user does and waits here for it to be over,

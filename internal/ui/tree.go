@@ -67,7 +67,7 @@ func newFileTree(w *window) *fileTree {
 		row := expander.Child().(*gtk.Box)
 		icon, tint := fileIcon(filepath.Base(path)), "dim"
 		if t.isDir[path] {
-			icon, tint = "folder", "blue"
+			icon, tint = folderIcon(filepath.Base(path))
 		}
 		setIcon(row.FirstChild().(*gtk.Image), icon, tint)
 		row.LastChild().(*gtk.Label).SetText(filepath.Base(path))

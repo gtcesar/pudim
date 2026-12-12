@@ -59,6 +59,8 @@ notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 .pudim-td-name { font-weight: 700; }
 button.pudim-compact { min-height: 22px; padding: 1px 12px; font-size: 0.92em; }
 .pudim-hint { opacity: 0.5; }
+.pudim-tip { padding: 4px 2px; }
+.pudim-tip-code { font-size: 0.92em; opacity: 0.8; }
 
 .pudim-splash { background-color: #0B1426; }
 progressbar.pudim-splash-bar > trough { min-height: 3px; border: none; border-radius: 2px; background-color: alpha(white, 0.16); }

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Part of Pudim, under its MIT license. Colours only: the file is HTML
+  with the few things Vue adds. Known limitation: what is written
+  between braces is not read as JavaScript.
+-->
+<language id="vue" name="Vue" version="2.0" _section="Markup">
+  <metadata>
+    <property name="globs">*.vue</property>
+    <property name="block-comment-start">&lt;!--</property>
+    <property name="block-comment-end">--&gt;</property>
+  </metadata>
+  <styles>
+    <style id="tag" name="Tag" map-to="html:tag"/>
+    <style id="interpolation" name="Interpolation" map-to="def:preprocessor"/>
+  </styles>
+  <definitions>
+    <!-- <script lang="ts">: what is inside is TypeScript. Any other
+         script is left to HTML, which reads it as JavaScript. -->
+    <context id="script-ts" class="no-spell-check">
+      <start>&lt;script\b(?=[^&gt;]*\blang\s*=\s*["'](?:ts|tsx|typescript)["'])</start>
+      <include>
+        <context sub-pattern="0" where="start" style-ref="tag"/>
+        <context ref="html:generic-tag"/>
+        <context id="ts-code" end-parent="true">
+          <start>&gt;</start>
+          <end>&lt;/script\s*&gt;</end>
+          <include>
+            <context sub-pattern="0" where="start" style-ref="tag"/>
+            <context sub-pattern="0" where="end" style-ref="tag"/>
+            <context ref="typescript:typescript"/>
+          </include>
+        </context>
+      </include>
+    </context>
+
+    <!-- {{ and }} around an expression in the template. -->
+    <context id="interpolation" style-ref="interpolation">
+      <match>\{\{|\}\}</match>
+    </context>
+
+    <context id="vue">
+      <include>
+        <context ref="script-ts"/>
+        <context ref="interpolation"/>
+        <context ref="html:html"/>
+      </include>
+    </context>
+  </definitions>
+</language>

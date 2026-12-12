@@ -178,9 +178,9 @@ func newDebugPanel(w *window) *debugPanel {
 // ---- breakpoints in the margin
 
 const (
-	breakMarkup = `<span foreground="#e5484d">●</span>`
+	breakMarkup = `<span foreground="#e5484d">▶</span>`
 	// A breakpoint with a condition: it does not stop every time.
-	condMarkup = `<span foreground="#e5484d">◆</span>`
+	condMarkup = `<span foreground="#f08c00">▶</span>`
 	stopMarkup = `<span foreground="#FFCC00">➤</span>`
 )
 

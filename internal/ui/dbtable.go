@@ -191,7 +191,7 @@ func newDBTab(p *dbPanel, se *database.Session, conn string, ref database.Ref, v
 	t.constraints, t.triggers = newDataGrid(copyText), newDataGrid(copyText)
 
 	t.sql = gtksource.NewBuffer(nil)
-	t.sql.SetLanguage(gtksource.LanguageManagerGetDefault().Language("sql"))
+	t.sql.SetLanguage(languages().Language("sql"))
 	if scheme := gtksource.StyleSchemeManagerGetDefault().Scheme(p.w.theme); scheme != nil {
 		t.sql.SetStyleScheme(scheme)
 	}
