@@ -364,10 +364,8 @@ func (g *debugPanel) start() {
 	if p.running() || len(p.entries) == 0 {
 		return
 	}
-	for _, d := range g.w.docs {
-		if d.buf.Modified() && !g.w.save(d) {
-			return
-		}
+	if !g.w.savedOr(g.start) {
+		return
 	}
 	cfg := runner.Config{Dir: g.w.root, Package: p.selectedPackage()}
 	if e, ok := p.selectedEntry(); ok && e.config != nil {
@@ -387,10 +385,8 @@ func (g *debugPanel) startTest(dir, name string) {
 		g.w.run.setNotice("Stop what is running before debugging a test")
 		return
 	}
-	for _, d := range g.w.docs {
-		if d.buf.Modified() && !g.w.save(d) {
-			return
-		}
+	if !g.w.savedOr(func() { g.startTest(dir, name) }) {
+		return
 	}
 	g.startWith(runner.Config{Dir: dir, Package: ".", Args: []string{"-test.run", "^" + name + "$", "-test.v"}}, true)
 }

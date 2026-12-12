@@ -270,7 +270,12 @@ func (b *conflictBar) markResolved() {
 	if d == nil || len(git.Conflicts(d.text())) > 0 {
 		return
 	}
-	if d.buf.Modified() && !b.w.save(d) {
+	if d.buf.Modified() {
+		b.w.saveThen(d, false, func(ok bool) {
+			if ok {
+				b.markResolved()
+			}
+		})
 		return
 	}
 	g := b.w.git

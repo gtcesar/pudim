@@ -471,7 +471,7 @@ func newWindow(app *gtk.Application, root string) *window {
 				t.save()
 			}
 		} else if d := w.current(); d != nil {
-			w.save(d)
+			w.saveThen(d, false, nil)
 		}
 	}, "<Meta>s", "<Control>s")
 	w.addAction("close-tab", func() {
@@ -808,15 +808,24 @@ func (w *window) startLSP() {
 	}()
 }
 
-// save formats a Go document through gopls and writes it to disk. It
-// reports whether the write succeeded; a read-only document is left alone.
-func (w *window) save(d *document) bool { return w.write(d, false) }
-
-// write is save; with force it does not stop to ask when the file was
-// changed on disk by something else since it was read.
-func (w *window) write(d *document, force bool) bool {
+// saveThen formats a Go document through gopls and writes it to disk,
+// then calls then, if not nil, on the window's thread, saying whether the
+// file was written. The window is not held while gopls formats: the
+// user can go on typing, and what is written is the text as it is when
+// the answer comes. With nothing to wait for (not Go, no gopls) all of
+// it happens before this returns. A read-only document is left alone.
+//
+// With force it does not stop to ask when the file was changed on disk
+// by something else since it was read.
+func (w *window) saveThen(d *document, force bool, then func(ok bool)) {
+	done := func(ok bool) {
+		if then != nil {
+			then(ok)
+		}
+	}
 	if d.readOnly {
-		return true
+		done(true)
+		return
 	}
 	if !force && d.diskChanged() {
 		name := filepath.Base(d.path)
@@ -824,12 +833,45 @@ func (w *window) write(d *document, force bool) bool {
 			"The file was changed on disk by another program after you opened it. Saving replaces that version with yours.",
 			[]string{"Cancel", "Overwrite"}, func(choice int) {
 				if choice == 1 {
-					w.write(d, true)
+					w.saveThen(d, true, then)
+				} else {
+					done(false)
 				}
 			})
-		return false
+		return
 	}
-	d.format()
+	// A second save while the first waits for gopls joins it: two of
+	// them would format the same text twice and write it twice.
+	d.saveWaiters = append(d.saveWaiters, done)
+	if len(d.saveWaiters) > 1 {
+		return
+	}
+	d.formatThen(func() {
+		ok := w.writeNow(d)
+		waiters := d.saveWaiters
+		d.saveWaiters = nil
+		for _, tell := range waiters {
+			tell(ok)
+		}
+	})
+}
+
+// savedOr reports that no document has unsaved edits, which is when
+// something that reads the files may go ahead. Otherwise it saves them
+// and calls again, the caller itself as a rule, once they are all
+// written: it then finds its own conditions as they are by then.
+func (w *window) savedOr(again func()) bool {
+	for _, d := range w.docs {
+		if d.buf.Modified() && !d.readOnly {
+			w.saveAllThen(again)
+			return false
+		}
+	}
+	return true
+}
+
+// writeNow puts the document's text on disk as it is.
+func (w *window) writeNow(d *document) bool {
 	if err := workspace.WriteFile(d.path, []byte(d.text())); err != nil {
 		showError(&w.win.Window, "Cannot save "+filepath.Base(d.path), err)
 		return false
@@ -840,6 +882,39 @@ func (w *window) write(d *document, force bool) bool {
 		d.client.DidSave(d.path)
 	}
 	return true
+}
+
+// saveAllThen saves every document with unsaved edits and calls then if
+// all of them were written: what runs, is tested or is merged must be
+// what is on screen. If one could not be saved, its error is on screen
+// and then is not called. With nothing to save or to wait for, then is
+// called before this returns.
+//
+// The caller's own conditions (nothing else running, say) may no longer
+// hold when then is called, the window having been free meanwhile: then
+// looks at them again.
+func (w *window) saveAllThen(then func()) {
+	var modified []*document
+	for _, d := range w.docs {
+		if d.buf.Modified() && !d.readOnly {
+			modified = append(modified, d)
+		}
+	}
+	left, failed := len(modified), false
+	if left == 0 {
+		then()
+		return
+	}
+	// All at once: gopls formats them side by side, and the wait is the
+	// slowest one's, not the sum.
+	for _, d := range modified {
+		w.saveThen(d, false, func(ok bool) {
+			failed = failed || !ok
+			if left--; left == 0 && !failed {
+				then()
+			}
+		})
+	}
 }
 
 // reloadIfUnmodified re-reads an open document after a tool rewrote its file
@@ -878,9 +953,11 @@ func (w *window) closeDoc(d *document) {
 			case 1:
 				w.removeDoc(d)
 			case 2:
-				if w.save(d) {
-					w.removeDoc(d)
-				}
+				w.saveThen(d, false, func(ok bool) {
+					if ok {
+						w.removeDoc(d)
+					}
+				})
 			}
 		})
 }
@@ -942,18 +1019,17 @@ func (w *window) onCloseRequest() bool {
 				w.closing = true
 				w.win.Close()
 			case 2:
-				for _, d := range modified {
-					if !w.save(d) {
-						return // the error dialog is up; keep the window
+				// If a file cannot be saved its error dialog is up
+				// and the window stays.
+				w.saveAllThen(func() {
+					for _, t := range requests {
+						if !t.save() {
+							return
+						}
 					}
-				}
-				for _, t := range requests {
-					if !t.save() {
-						return
-					}
-				}
-				w.closing = true
-				w.win.Close()
+					w.closing = true
+					w.win.Close()
+				})
 			}
 		})
 	return true

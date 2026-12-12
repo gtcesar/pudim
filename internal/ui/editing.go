@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
@@ -137,39 +138,56 @@ func (d *document) replaceText(text string) {
 	d.buf.EndUserAction()
 }
 
-// formatTimeout bounds how long saving waits for gopls. Formatting is a
-// convenience; a slow or stuck server must not hold up a save.
-const formatTimeout = 1500 * time.Millisecond
+// formatTimeout bounds how long a save waits for gopls. Formatting is a
+// convenience; a slow or stuck server must not hold up a save for long.
+// The window is not held meanwhile, so this can be generous.
+const formatTimeout = 5 * time.Second
 
-// format organizes imports and gofmt's the buffer through gopls. It reports
-// whether the buffer ended up formatted; code that does not parse is left
-// exactly as it is.
+// formatThen organizes imports and gofmt's the buffer through gopls, and
+// calls then on the window's thread when that is over, whether it worked
+// or not; code that does not parse is left exactly as it is. gopls is
+// asked from another goroutine, so the window keeps answering while it
+// thinks. With nothing to ask, then is called before this returns.
 //
-// Known limitation: this waits for gopls on the main thread, bounded by
-// formatTimeout per request.
-func (d *document) format() bool {
+// An answer is about the text as it was when the question was asked. If
+// the user typed in between, the answer is dropped and formatting stops:
+// what they typed is not to be mangled, and it is formatted at the next
+// save.
+func (d *document) formatThen(then func()) {
 	if d.client == nil || !d.isGo() || d.readOnly {
-		return false
-	}
-	apply := func(request func(context.Context, string) ([]lsp.TextEdit, error)) bool {
-		ctx, cancel := context.WithTimeout(context.Background(), formatTimeout)
-		defer cancel()
-		edits, err := request(ctx, d.path)
-		if err != nil {
-			return false
-		}
-		text, err := lsp.ApplyEdits(d.text(), edits)
-		if err != nil {
-			return false
-		}
-		// Each change is sent to gopls as it is applied, so the next
-		// request sees the result of this one.
-		d.replaceText(text)
-		return true
+		then()
+		return
 	}
 	// Imports first: adding or removing one changes what gofmt lays out.
-	apply(d.client.OrganizeImports)
-	return apply(d.client.Formatting)
+	steps := []func(context.Context, string) ([]lsp.TextEdit, error){d.client.OrganizeImports, d.client.Formatting}
+	var step func(i int)
+	step = func(i int) {
+		if i == len(steps) {
+			then()
+			return
+		}
+		request, path, base, version := steps[i], d.path, d.text(), d.version
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), formatTimeout)
+			edits, err := request(ctx, path)
+			cancel()
+			glib.IdleAdd(func() {
+				if d.version != version {
+					then()
+					return
+				}
+				if err == nil {
+					if text, err := lsp.ApplyEdits(base, edits); err == nil {
+						// The change goes to gopls as it is applied, so
+						// the next request sees the result of this one.
+						d.replaceText(text)
+					}
+				}
+				step(i + 1)
+			})
+		}()
+	}
+	step(0)
 }
 
 // selectedLines returns the first and last line the selection touches,

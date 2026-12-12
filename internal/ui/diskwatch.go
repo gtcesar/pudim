@@ -128,7 +128,7 @@ func (w *window) afterReload(reloaded int) {
 	}
 	w.run.setNotice(fmt.Sprintf("Reloaded %d file(s) changed on disk", reloaded))
 	if w.git.loaded {
-		w.git.load()
+		w.git.quietLoad()
 	}
 }
 
@@ -219,7 +219,7 @@ func (w *window) diskChanges(changes []watch.Change) {
 	}
 	switch {
 	case w.git.loaded:
-		w.git.load()
+		w.git.quietLoad()
 	case repo:
 		// A commit or a checkout made outside moves what the marks
 		// beside the lines compare with.

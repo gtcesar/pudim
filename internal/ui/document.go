@@ -33,12 +33,15 @@ type document struct {
 	// client is set once the document has been opened in gopls.
 	client  *lsp.Client
 	version int
-	hover   hoverState
-	sig     signatureState
-	disk    diskStamp
-	fold    foldState
-	hint    hintState
-	marks   changeMarks
+	// saveWaiters is who is to be told how a save went, while one is
+	// waiting for gopls to format; empty otherwise.
+	saveWaiters []func(ok bool)
+	hover       hoverState
+	sig         signatureState
+	disk        diskStamp
+	fold        foldState
+	hint        hintState
+	marks       changeMarks
 	// scrollPending is set while a scroll to the cursor waits for the
 	// tab to be shown.
 	scrollPending bool

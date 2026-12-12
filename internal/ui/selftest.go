@@ -105,7 +105,7 @@ func selfTest(w *window) {
 			// Finish the line so the file stays valid Go, then save.
 			_, end := d.buf.Bounds()
 			d.buf.Insert(end, "Args\n")
-			ok := w.save(d)
+			ok := w.saveWait(d)
 			disk, _ := os.ReadFile(mainGo)
 			say("save ok=%v title=%q modified=%v on-disk has edit=%v",
 				ok, d.title(), d.buf.Modified(), strings.Contains(string(disk), "var _ = os.Args"))
@@ -268,20 +268,49 @@ func selfTestEditing(w *window, say, fail func(string, ...any), then func()) {
 				// 3. Saving adds the missing import, drops the unused one
 				// and gofmt's the file.
 				d.replaceText("package main\n\nimport \"os\"\n\nfunc main() {\nfmt.Println(  \"hi\"  )\n}\n")
-				w.save(d)
+				w.saveWait(d)
 				disk, _ := os.ReadFile(mainGo)
 				say("format on save: on-disk=%q", string(disk))
 
+				// The window is not held while gopls formats: saving
+				// comes back before the answer, and what is typed in
+				// between is kept, written, and not formatted over by
+				// an answer that is about the text as it was.
+				raw := "package main\n\nimport \"os\"\n\nfunc main() {\nfmt.Println(  \"hi\"  )\n}\n"
+				d.replaceText(raw)
+				answered, written := false, false
+				w.saveThen(d, false, func(ok bool) { answered, written = true, ok })
+				cameBack := !answered
+				d.buf.Insert(d.buf.EndIter(), "// typed while saving\n")
+				for !answered {
+					glib.MainContextDefault().Iteration(true)
+				}
+				disk, _ = os.ReadFile(mainGo)
+				say("save does not hold the window: came back before gopls answered=%v written=%v typed text on disk as typed=%v tab unmodified=%v",
+					cameBack, written, string(disk) == raw+"// typed while saving\n" && d.text() == string(disk), !d.buf.Modified())
+				// A second save while one waits joins it: one write.
+				d.replaceText(raw)
+				told := 0
+				w.saveThen(d, false, func(bool) { told++ })
+				w.saveThen(d, false, func(bool) { told++ })
+				waiting := len(d.saveWaiters)
+				for told < 2 {
+					glib.MainContextDefault().Iteration(true)
+				}
+				disk, _ = os.ReadFile(mainGo)
+				say("two saves at once: both waited on one=%v both told=%v formatted=%v", waiting == 2, told == 2,
+					strings.Contains(string(disk), "\tfmt.Println(\"hi\")") && strings.Contains(string(disk), "\"fmt\""))
+
 				// 4. Saving code that does not parse must still save it.
 				d.replaceText("package main\n\nfunc main() {\n")
-				ok := w.save(d)
+				ok := w.saveWait(d)
 				disk, _ = os.ReadFile(mainGo)
 				say("save of unparsable code ok=%v kept as typed=%v", ok, string(disk) == "package main\n\nfunc main() {\n")
 
 				// 5. Go to definition inside the project, then into the
 				// standard library, which must open read-only.
 				d.replaceText(clean)
-				w.save(d)
+				w.saveWait(d)
 				cursorOn(10, "helper")
 				w.gotoDefinition()
 				line := func() int { return d.buf.IterAtMark(d.buf.GetInsert()).Line() + 1 }
@@ -808,7 +837,7 @@ func selfTestRefactor(w *window, say, fail func(string, ...any), then func()) {
 							summary, err := w.applyRewrites(plan)
 							say("rename back with both open: %s err=%v; test tab restored=%v unsaved=%v",
 								summary, err, !strings.Contains(td.text(), "Twice") && strings.Contains(td.text(), "if Double(2)"), td.buf.Modified())
-							ok := w.save(d) && w.save(td)
+							ok := w.saveWait(d) && w.saveWait(td)
 							onDisk, _ := os.ReadFile(test)
 							say("rename: saved both=%v disk back to Double=%v", ok, !strings.Contains(string(onDisk), "Twice"))
 							w.removeDoc(td)
@@ -1012,7 +1041,7 @@ func selfTestSession(w *window, say func(string, ...any)) {
 	util := filepath.Join(w.root, "internal", "util", "util.go")
 	for _, d := range append([]*document{}, w.docs...) {
 		if d.buf.Modified() {
-			w.save(d)
+			w.saveWait(d)
 		}
 		w.removeDoc(d)
 	}
@@ -1564,7 +1593,7 @@ func selfTestRefinements(w *window, say, fail func(string, ...any), then func())
 		return
 	}
 	if d.buf.Modified() {
-		w.write(d, true)
+		w.writeWait(d)
 	}
 	original := d.text()
 	call := 0
@@ -1598,7 +1627,7 @@ func selfTestRefinements(w *window, say, fail func(string, ...any), then func())
 			d.sig.pop != nil && d.sig.pop.Visible(), d.view.HasFocus())
 		d.hideSignature()
 		say("editing: signature hidden=%v", !d.sig.pop.Visible())
-		w.write(d, true)
+		w.writeWait(d)
 
 		// Another program rewrites the file: an unmodified tab follows.
 		os.WriteFile(main, []byte(original+"// from outside\n"), 0o644)
@@ -1612,7 +1641,7 @@ func selfTestRefinements(w *window, say, fail func(string, ...any), then func())
 		say("editing: with unsaved edits reloaded=%d conflicts=%d edits kept=%v save would ask=%v notice=%q",
 			reloaded, conflicts, strings.HasSuffix(d.text(), "// mine\n"), d.diskChanged(), w.run.notice.Text())
 		d.replaceText(original)
-		w.write(d, true)
+		w.writeWait(d)
 		disk, _ := os.ReadFile(main)
 		say("editing: overwritten on purpose=%v in step again=%v", string(disk) == d.text(), !d.diskChanged())
 		w.run.setNotice("")
@@ -1634,7 +1663,7 @@ func selfTestRefinements(w *window, say, fail func(string, ...any), then func())
 				say("watcher: removed file left the tree=true; open tab of a removed file kept its text=%v not marked unsaved=%v notice=%q",
 					strings.HasSuffix(d.text(), "// seen by the watcher\n"), !d.buf.Modified(), w.run.notice.Text())
 				d.replaceText(original)
-				w.write(d, true)
+				w.writeWait(d)
 				disk, _ := os.ReadFile(main)
 				say("watcher: saving puts the file back=%v", string(disk) == original)
 				w.run.setNotice("")
@@ -3109,7 +3138,7 @@ func selfTestEditor(w *window, say, fail func(string, ...any), then func()) {
 	lineStart.BackwardChar()
 	_, tail = goDoc.buf.Bounds()
 	goDoc.buf.Delete(lineStart, tail)
-	w.save(goDoc)
+	w.saveWait(goDoc)
 
 	// Minimap and white space, for every open document and remembered.
 	w.setMinimap(true)
@@ -3136,4 +3165,37 @@ func selfTestEditor(w *window, say, fail func(string, ...any), then func()) {
 		os.Remove(doc.path)
 	}
 	then()
+}
+
+// saveWait saves as the user does and waits here for it to be over,
+// running the window meanwhile: the steps of the test are written one
+// after another, and the save no longer is.
+func (w *window) saveWait(d *document) bool { return w.saveAndWait(d, false) }
+
+// writeWait is saveWait without the question about a file changed on
+// disk.
+func (w *window) writeWait(d *document) bool { return w.saveAndWait(d, true) }
+
+func (w *window) saveAndWait(d *document, force bool) bool {
+	before := modalsUp()
+	done, ok := false, false
+	w.saveThen(d, force, func(o bool) { done, ok = true, o })
+	// A question the save put on screen is answered by the test
+	// afterwards, as it was when saving answered at once: that is a
+	// save that did not happen. Dialogs earlier steps left up are not
+	// this save's.
+	for !done && modalsUp() <= before {
+		glib.MainContextDefault().Iteration(true)
+	}
+	return ok
+}
+
+func modalsUp() int {
+	n := 0
+	for _, top := range gtk.WindowListToplevels() {
+		if win, ok := top.(*gtk.Window); ok && win.Modal() && win.Visible() {
+			n++
+		}
+	}
+	return n
 }

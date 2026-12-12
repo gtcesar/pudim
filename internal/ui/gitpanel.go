@@ -57,6 +57,9 @@ type gitPanel struct {
 	busy   bool
 	// again is set when a reading was asked for while one was running.
 	again bool
+	// result says the status line holds what the last operation said
+	// ("Committed 1a2b3c4"), not the counts a reading leaves there.
+	result bool
 	// waiting is what was asked for while something was running, in
 	// the order it was asked.
 	waiting []func()
@@ -280,6 +283,7 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 				g.w.showBranch("")
 			}
 			g.w.refreshAllChangeMarks()
+			g.result = after != nil
 			if after != nil {
 				after(err)
 			} else if err != nil {
@@ -293,10 +297,31 @@ func (g *gitPanel) call(what string, op func(context.Context) error, after func(
 				next()
 			case g.again:
 				g.again = false
-				g.load()
+				g.quietLoad()
 			}
 		})
 	}()
+}
+
+// quietLoad reads again because files changed, not because the user
+// asked: the lists follow, and what the last operation said stays on
+// the status line instead of giving way to counts a moment later.
+func (g *gitPanel) quietLoad() {
+	if g.busy {
+		g.again = true
+		return
+	}
+	said := ""
+	if g.result {
+		said = g.status.Text()
+	}
+	g.call("Reading", func(context.Context) error { return nil }, func(error) {
+		if said != "" {
+			g.status.SetText(said)
+		} else {
+			g.result = false
+		}
+	})
 }
 
 func (g *gitPanel) load() {
@@ -657,10 +682,8 @@ func (g *gitPanel) showMerge() {
 // saved first: the merge rewrites files, and a buffer that differs from
 // its file would be in the way of reading the result.
 func (g *gitPanel) mergeBranch(name string) {
-	for _, d := range g.w.docs {
-		if d.buf.Modified() && !g.w.save(d) {
-			return
-		}
+	if !g.w.savedOr(func() { g.mergeBranch(name) }) {
+		return
 	}
 	var res git.MergeResult
 	g.call("Merging "+name, func(ctx context.Context) (err error) {

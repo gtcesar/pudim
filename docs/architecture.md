@@ -135,8 +135,20 @@ text and then written into the buffer as the smallest differing span.
 
 Not built yet: split views, hover, find references, rename,
 navigation history, and incremental document sync (every edit sends the whole
-document to gopls). Completion and format-on-save wait for gopls on the main
-thread, bounded by short timeouts.
+document to gopls). Completion waits for gopls on the main thread, bounded
+by a short timeout.
+
+Saving does not hold the window. `window.saveThen` asks gopls to organize
+imports and to format from another goroutine (`document.formatThen`),
+applies each answer back on the main thread and then writes the file. An
+answer is about the text as it was when the question was asked: if the
+user typed meanwhile it is dropped and the text is written as it is,
+unformatted until the next save. A second save while one waits joins it.
+What needs the files on disk first (run, build, test, debug, merge, mark
+as resolved, closing) goes through `savedOr` or `saveAllThen`, which save
+every unsaved tab at once and then call the caller again, so its own
+conditions are looked at as they are by then. Without gopls, or for a
+file that is not Go, all of it still happens before the call returns.
 
 ## Running programs
 

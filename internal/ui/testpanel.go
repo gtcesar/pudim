@@ -97,15 +97,22 @@ func (d *document) enableContextMenu() {
 
 // atCursor is what to run for the test the cursor is in. The file is
 // saved first: the lines on disk are the ones the test is looked for
-// in.
-func (t *testPanel) atCursor() (gotest.Config, gotest.Func, bool) {
+// in. If it has to be saved the answer is no for now, and again is
+// called once it is.
+func (t *testPanel) atCursor(again func()) (gotest.Config, gotest.Func, bool) {
 	w := t.p.w
 	d := w.current()
 	if d == nil || !strings.HasSuffix(d.path, "_test.go") {
 		t.p.setNotice("Put the cursor inside a test function of a _test.go file")
 		return gotest.Config{}, gotest.Func{}, false
 	}
-	if d.buf.Modified() && !w.save(d) {
+	if d.buf.Modified() {
+		// Not now: once the file is written, again asks anew.
+		w.saveThen(d, false, func(ok bool) {
+			if ok {
+				again()
+			}
+		})
 		return gotest.Config{}, gotest.Func{}, false
 	}
 	line := d.buf.IterAtMark(d.buf.GetInsert()).Line() + 1
@@ -119,14 +126,14 @@ func (t *testPanel) atCursor() (gotest.Config, gotest.Func, bool) {
 
 // startHere runs the test the cursor is in, alone.
 func (t *testPanel) startHere() {
-	if cfg, fn, ok := t.atCursor(); ok {
+	if cfg, fn, ok := t.atCursor(t.startHere); ok {
 		t.run(cfg, "Testing "+fn.Name+"…")
 	}
 }
 
 // debugHere runs the test the cursor is in under the debugger.
 func (t *testPanel) debugHere() {
-	if cfg, fn, ok := t.atCursor(); ok {
+	if cfg, fn, ok := t.atCursor(t.debugHere); ok {
 		t.p.w.dbg.startTest(cfg.Dir, fn.Name)
 	}
 }
@@ -147,10 +154,8 @@ func (t *testPanel) run(cfg gotest.Config, what string) {
 		p.setNotice("Stop what is running before testing")
 		return
 	}
-	for _, d := range p.w.docs {
-		if d.buf.Modified() && !p.w.save(d) {
-			return
-		}
+	if !p.w.savedOr(func() { t.run(cfg, what) }) {
+		return
 	}
 	p.clear()
 	p.status.SetText(what)

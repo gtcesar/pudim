@@ -210,10 +210,8 @@ func (p *runPanel) start(run bool) {
 	if p.running() || (run && len(p.entries) == 0) {
 		return
 	}
-	for _, d := range p.w.docs {
-		if d.buf.Modified() && !p.w.save(d) {
-			return
-		}
+	if !p.w.savedOr(func() { p.start(run) }) {
+		return
 	}
 
 	cfg := runner.Config{Dir: p.w.root, Package: p.selectedPackage()}
