@@ -27,7 +27,7 @@ FW=$APP/Contents/Frameworks
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$RES" "$FW"
 
-# The program. A release build is asked for with VERSION=0.5.0; without
+# The program. A release build is asked for with VERSION=0.5.1; without
 # it the version is the development one, with the commit.
 LDFLAGS=""
 if [ -n "${VERSION:-}" ]; then

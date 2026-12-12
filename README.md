@@ -19,8 +19,10 @@ breakpoint through the IDE, under permissions you set per project.
 > **Status: early development, version 0.5.** Pudim is developed and tested
 > on macOS (Apple Silicon), and the
 > [releases](https://github.com/gtcesar/pudim/releases) carry a disk
-> image for it. Linux and Windows are planned and have not been tried
-> yet. Expect rough edges.
+> image for it. From 0.5.1 they also carry a package for Ubuntu 26.04
+> (amd64), built and installed in a container on GitHub and not yet
+> used on a desktop by anybody. Windows is planned and has not been
+> tried. Expect rough edges.
 
 ## A look at it
 
@@ -138,7 +140,11 @@ folder, are not there.
 
 ### Ubuntu and Debian package
 
-On the machine the package is for (written for Ubuntu 26.04):
+The [releases](https://github.com/gtcesar/pudim/releases) carry the
+package for Ubuntu 26.04 on amd64, built by
+`.github/workflows/deb.yml`; install it with
+`sudo apt install ./pudim_<version>_amd64.deb`. To build it yourself,
+on the machine the package is for:
 
 ```bash
 sudo apt install golang-go gcc pkg-config dpkg-dev libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev libgirepository1.0-dev
@@ -154,11 +160,11 @@ program, its menu entry and its icons; GTK, GtkSourceView and VTE are
 its dependencies, and Go is recommended, not carried. The first build
 compiles the GTK bindings and takes ten minutes or more.
 
-**This script has not been run yet**: it was written on a Mac, where
-only its syntax could be checked and where everything of Pudim that
-does not touch GTK was compiled for Linux. If the build fails on a
-symbol of GtkSourceView, the system's is older than the one the
-bindings were made for. There is no installer for Windows yet.
+The script runs on GitHub in an Ubuntu 26.04 container, where the
+package is also installed and `pudim version` run. That is all that was
+checked there: the window was never opened on Linux by the project. If
+the build fails on a symbol of GtkSourceView, the system's is older
+than the one the bindings were made for. There is no installer for Windows yet.
 
 ## Using it with an AI agent
 
@@ -974,10 +980,13 @@ database explorer and `v0.4.0` the rest of the database client: the
 data grid, the SQL console, files in and out, and its MCP tools.
 `v0.5.0` is debugging tests, coverage in the editor, merging with
 conflicts, every module over MCP, what GtkSourceView offers the editor,
-and the first packaged application, for macOS. `0.x` means the IDE is still changing shape;
+and the first packaged application, for macOS. `v0.5.1` keeps other
+programs' work safe: changes across files are applied whole or not at
+all, the window follows files as agents and git change them, saving no
+longer waits for gopls, and there is a package for Ubuntu 26.04. `0.x` means the IDE is still changing shape;
 `1.0.0` is for when the daily editing flow is complete and stable on the
 three systems. A build made from a tag is given its number at build time
-(`-ldflags "-X main.version=0.5.0"`); any other build reports the
+(`-ldflags "-X main.version=0.5.1"`); any other build reports the
 version it is heading to with `-dev+<commit>`, and `.dirty` when the tree
 had uncommitted changes. The commit comes from what the go command
 records in the binary, not from a number typed by hand. `pudim version`
