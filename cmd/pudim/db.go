@@ -376,26 +376,24 @@ func runDB(ctx context.Context, args []string) (code int, ok bool) {
 			return fail(err), true
 		}
 		defer se.Close()
-		out := io.Writer(os.Stdout)
-		if file != "" {
-			f, err := os.Create(file)
-			if err != nil {
-				return fail(err), true
-			}
-			defer f.Close()
-			out = f
-		}
 		var n int64
-		if stmt != "" {
-			n, err = se.ExportQuery(ctx, out, db, stmt, format, name)
+		export := func(out io.Writer) error {
+			var err error
+			if stmt != "" {
+				n, err = se.ExportQuery(ctx, out, db, stmt, format, name)
+			} else {
+				n, err = se.Export(ctx, out, q, format)
+			}
+			return err
+		}
+		if file == "" {
+			err = export(os.Stdout)
 		} else {
-			n, err = se.Export(ctx, out, q, format)
+			// Written beside and renamed: an export that fails leaves a
+			// file that was already there as it was.
+			err = workspace.WriteThrough(file, export)
 		}
 		if err != nil {
-			if file != "" {
-				// Half a file is worse than none.
-				os.Remove(file)
-			}
 			return fail(err), true
 		}
 		fmt.Fprintf(os.Stderr, "%d rows written as %s\n", n, format)

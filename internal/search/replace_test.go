@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 func TestPlanReplace(t *testing.T) {
@@ -95,5 +98,49 @@ func TestPlanReplace(t *testing.T) {
 	}
 	if _, err := PlanReplace(ctx, root, Query{Text: "(", Regexp: true}, "x", nil); !errors.Is(err, ErrBadQuery) {
 		t.Errorf("bad regexp: %v", err)
+	}
+}
+
+func TestReplaceExpandsGroupsWhereTheMatchIs(t *testing.T) {
+	re := func(expr string) *regexp.Regexp { return regexp.MustCompile(expr) }
+	for _, c := range []struct{ line, expr, repl, want string }{
+		// Taken out of its line, "bar" is no longer after a non-boundary:
+		// the group used to be written as the text "$1".
+		{"foobar bar", `\B(bar)`, "<$1>", "foo<bar> bar"},
+		{"x = 1; x = 2", `^(x) = (\d)`, "$2 = $1", "1 = x; x = 2"},
+		{"end. end.", `(end)\.$`, "$1!", "end. end!"},
+		{"a1 b2", `([a-z])(\d)`, "$2$1", "1a 2b"},
+		// An empty match is not an occurrence and changes nothing.
+		{"abc", `x*`, "-", "abc"},
+	} {
+		got, n := replaceLines(c.line+"\r\n", re(c.expr), c.repl, true)
+		if got != c.want+"\r\n" {
+			t.Errorf("%q with %s -> %q: got %q (%d), want %q", c.line, c.expr, c.repl, got, n, c.want)
+		}
+	}
+	// Without regular expressions a "$1" in the replacement is text.
+	if got, _ := replaceLines("a b", re("b"), "$1", false); got != "a $1" {
+		t.Errorf("literal replacement: %q", got)
+	}
+}
+
+func TestWriteChangesRefusesAStalePlan(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a.txt"), filepath.Join(root, "b.txt")
+	os.WriteFile(a, []byte("old one\n"), 0o644)
+	os.WriteFile(b, []byte("old two\n"), 0o644)
+	changes, err := PlanReplace(context.Background(), root, Query{Text: "old", CaseSensitive: true}, "new", nil)
+	if err != nil || len(changes) != 2 {
+		t.Fatalf("%+v %v", changes, err)
+	}
+	os.WriteFile(b, []byte("old two, edited by an agent\n"), 0o644)
+	if err := WriteChanges(changes); !errors.Is(err, workspace.ErrChanged) {
+		t.Fatalf("WriteChanges = %v, want ErrChanged", err)
+	}
+	if data, _ := os.ReadFile(a); string(data) != "old one\n" {
+		t.Errorf("a was written: %q", data)
+	}
+	if data, _ := os.ReadFile(b); string(data) != "old two, edited by an agent\n" {
+		t.Errorf("the agent's edit was lost: %q", data)
 	}
 }

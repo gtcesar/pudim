@@ -2,6 +2,7 @@ package apiexchange
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -995,5 +996,28 @@ func TestWebSocketRequestsAcrossFormats(t *testing.T) {
 	b, err = Parse([]byte("type: collection.insomnia.rest/5.0\nname: Five\ncollection:\n  - url: wss://five.test/s\n    name: Socket\n    meta: {id: ws_1}\n"), "")
 	if err != nil || len(b.Requests) != 1 || b.Requests[0].Request.URL != "wss://five.test/s" {
 		t.Errorf("%v %+v", err, b)
+	}
+}
+
+func TestImportDoesNotWriteOverAnEnvironmentItCouldNotRead(t *testing.T) {
+	b, err := Parse([]byte(`{"name": "Prod", "values": [{"key": "base", "value": "https://other.test", "enabled": true}],
+	  "_postman_variable_scope": "environment"}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	store := apiclient.Open(root)
+	file := filepath.Join(root, ".pudim", "api", "environments", "Prod.json")
+	os.MkdirAll(filepath.Dir(file), 0o755)
+	// It is there, but cut short: reading it fails, and not because it
+	// does not exist.
+	damaged := `{"name": "Prod", "variables": {"base": "https://mine.te`
+	os.WriteFile(file, []byte(damaged), 0o644)
+
+	if _, err := Import(store, b, Options{}); err == nil || errors.Is(err, apiclient.ErrNotFound) {
+		t.Fatalf("Import = %v, want the reading error", err)
+	}
+	if data, _ := os.ReadFile(file); string(data) != damaged {
+		t.Errorf("the environment was written over: %s", data)
 	}
 }

@@ -511,9 +511,14 @@ func Import(store *apiclient.Store, b *Bundle, opt Options) (*Report, error) {
 	}
 	for _, env := range b.Environments {
 		name := FileName(env.Name)
-		if _, err := store.Environment(name); err == nil {
+		switch _, err := store.Environment(name); {
+		case err == nil:
 			rep.Notes = append(rep.Notes, fmt.Sprintf("the environment %s exists and was left as it is", name))
 			continue
+		case !errors.Is(err, apiclient.ErrNotFound):
+			// It may well exist and be unreadable just now: writing a
+			// new one over it would lose it.
+			return nil, err
 		}
 		if moved := env.splitSecrets(); len(moved) > 0 {
 			rep.Notes = append(rep.Notes, fmt.Sprintf("in the environment %s, %s look like credentials and were stored as secrets, on this machine only",

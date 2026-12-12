@@ -11,6 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"github.com/gtcesar/pudim/internal/lsp"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // refsPage is the position of the References tab in the bottom notebook.
@@ -261,8 +262,10 @@ func (w *window) confirmRename(oldName, newName string, plan []lsp.Rewrite) {
 
 // applyRewrites puts the plan into effect: open documents are edited in
 // their buffers, as one undoable step each and left unsaved; the rest are
-// written to disk. The plan must have been made against the documents as
-// they are now; a document that changed since is refused, not mangled.
+// written to disk. It is all of the plan or none of it: a tab or a file
+// that is no longer what the plan was made from stops it before anything
+// is touched, and files are written before tabs are edited, because only
+// writing can fail.
 func (w *window) applyRewrites(plan []lsp.Rewrite) (string, error) {
 	edits, inTabs := 0, 0
 	var written []string
@@ -270,25 +273,32 @@ func (w *window) applyRewrites(plan []lsp.Rewrite) (string, error) {
 		return fmt.Sprintf("%d edits in %d files (%d in open tabs, %d written to disk)",
 			edits, inTabs+len(written), inTabs, len(written))
 	}
-	defer func() {
-		if w.client != nil && len(written) > 0 {
-			w.client.FilesChanged(nil, written, nil)
+	var onDisk []lsp.Rewrite
+	for _, r := range plan {
+		d := w.find(r.Path)
+		switch {
+		case d == nil:
+			onDisk = append(onDisk, r)
+		case d.readOnly:
+			return report(), fmt.Errorf("%s is read-only; nothing was changed", r.Path)
+		case d.text() != r.Old:
+			return report(), fmt.Errorf("%w: %s was edited meanwhile; nothing was changed", workspace.ErrChanged, r.Path)
 		}
-	}()
+	}
+	if err := lsp.WriteRewrites(onDisk); err != nil {
+		return report(), err
+	}
 	for _, r := range plan {
 		if d := w.find(r.Path); d != nil {
-			if d.readOnly {
-				return report(), fmt.Errorf("%s is read-only", r.Path)
-			}
 			d.replaceText(r.Text)
 			inTabs++
 		} else {
-			if err := r.Write(); err != nil {
-				return report(), err
-			}
 			written = append(written, r.Path)
 		}
 		edits += r.Edits
+	}
+	if w.client != nil && len(written) > 0 {
+		w.client.FilesChanged(nil, written, nil)
 	}
 	return report(), nil
 }

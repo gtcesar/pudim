@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // historyMu keeps two consoles of this program from reading the file,
@@ -44,10 +46,22 @@ func (s *Store) historyFile() string {
 	return filepath.Join(filepath.Dir(s.global), "history.json")
 }
 
+// readHistory never returns nil. A file that does not parse is moved
+// aside, not written over: the history starts again and what was there
+// can still be looked at.
 func (s *Store) readHistory() map[string][]HistoryEntry {
 	all := map[string][]HistoryEntry{}
-	if data, err := os.ReadFile(s.historyFile()); err == nil {
-		json.Unmarshal(data, &all)
+	path := s.historyFile()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return all
+	}
+	if err := json.Unmarshal(data, &all); err != nil {
+		os.Rename(path, path+".unreadable")
+		return map[string][]HistoryEntry{}
+	}
+	if all == nil { // the file said "null"
+		all = map[string][]HistoryEntry{}
 	}
 	return all
 }
@@ -66,11 +80,7 @@ func (s *Store) writeHistory(all map[string][]HistoryEntry) error {
 	}
 	// Written beside and renamed: a file cut short would read as no
 	// history at all, and the next statement would write that down.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return workspace.WriteFileMode(path, data, 0o600)
 }
 
 // History lists what was run on a connection, newest first.

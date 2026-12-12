@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // Settings are the preferences that survive between sessions.
@@ -74,13 +75,5 @@ func Save(path string, s Settings) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return workspace.WriteFileMode(path, append(data, '\n'), 0o600)
 }

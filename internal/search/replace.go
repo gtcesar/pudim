@@ -9,11 +9,14 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // Change is one file's contents after a replacement.
 type Change struct {
 	Path string // absolute
+	Old  string // the contents the change was worked out from
 	Text string // the whole new contents
 	// Count is how many occurrences were replaced in this file.
 	Count int
@@ -82,7 +85,7 @@ func PlanReplace(ctx context.Context, root string, q Query, replacement string, 
 			tooMany = true
 			return true
 		}
-		changes = append(changes, Change{Path: path, Text: text, Count: count})
+		changes = append(changes, Change{Path: path, Old: string(data), Text: text, Count: count})
 		return false
 	})
 	if err != nil {
@@ -92,6 +95,16 @@ func PlanReplace(ctx context.Context, root string, q Query, replacement string, 
 		return nil, fmt.Errorf("%w: it would change more than %d files; narrow it down", ErrBadQuery, maxChangedFiles)
 	}
 	return changes, nil
+}
+
+// WriteChanges puts a plan on disk, all of it or none: a file that is no
+// longer what the plan was made from stops it before anything is written.
+func WriteChanges(changes []Change) error {
+	plan := make([]workspace.Change, len(changes))
+	for i, c := range changes {
+		plan[i] = workspace.Change{Path: c.Path, Old: c.Old, New: c.Text}
+	}
+	return workspace.Apply(plan)
 }
 
 // replaceLines replaces within each line of text separately.
@@ -110,29 +123,27 @@ func replaceLines(text string, re *regexp.Regexp, replacement string, expand boo
 			line, ending = line[:len(line)-1], "\r"+ending
 		}
 		// An empty match (from a pattern like "x*") is not an occurrence.
-		n := 0
-		for _, loc := range re.FindAllStringIndex(line, -1) {
-			if loc[1] > loc[0] {
-				n++
+		// Groups are expanded against the line the match was found in:
+		// a match taken out of its line no longer satisfies \b or ^.
+		var b strings.Builder
+		last, n := 0, 0
+		for _, loc := range re.FindAllStringSubmatchIndex(line, -1) {
+			if loc[1] == loc[0] {
+				continue
 			}
+			b.WriteString(line[last:loc[0]])
+			if expand {
+				b.Write(re.ExpandString(nil, replacement, line, loc))
+			} else {
+				b.WriteString(replacement)
+			}
+			last = loc[1]
+			n++
 		}
 		if n > 0 {
 			count += n
-			replace := func(m string) string {
-				if m == "" {
-					return m
-				}
-				if !expand {
-					return replacement
-				}
-				// Expand against this match alone, so $1 is its group.
-				sub := re.FindStringSubmatchIndex(m)
-				if sub == nil {
-					return replacement
-				}
-				return string(re.ExpandString(nil, replacement, m, sub))
-			}
-			line = re.ReplaceAllStringFunc(line, replace)
+			b.WriteString(line[last:])
+			line = b.String()
 		}
 		out.WriteString(line)
 		out.WriteString(ending)

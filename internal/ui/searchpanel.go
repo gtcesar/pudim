@@ -200,7 +200,7 @@ func (s *searchPanel) applyReplace(changes []search.Change) error {
 	plan := make([]lsp.Rewrite, len(changes))
 	total := 0
 	for i, c := range changes {
-		plan[i] = lsp.Rewrite{Path: c.Path, Text: c.Text, Edits: c.Count}
+		plan[i] = lsp.Rewrite{Path: c.Path, Old: c.Old, Text: c.Text, Edits: c.Count}
 		total += c.Count
 	}
 	summary, err := s.w.applyRewrites(plan)

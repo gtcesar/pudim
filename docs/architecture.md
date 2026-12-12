@@ -449,8 +449,16 @@ its annotations, one text after the end of each line, built by
 `lsp.LineHints`. That needs GtkSourceView 5.18.
 
 Known limitations: renaming a package, which moves files, is refused;
-there is no preview of the individual edits; a rename interrupted by a
-write error part way leaves the earlier files changed, and says so.
+there is no preview of the individual edits.
+
+A plan that spans files, from a rename, a quick fix or a replacement, is
+applied whole or not at all, by `workspace.Apply` for the command line,
+the MCP server and the window alike. Each plan carries the text it was
+worked out from; a file or a tab that is no longer that text, because an
+agent or another editor wrote it meanwhile, stops the plan before
+anything is touched, and a write that fails part way puts back the files
+already written. The comparison and the writes are not one step: a file
+written in the instant between them is still overwritten.
 
 ## Run configurations
 

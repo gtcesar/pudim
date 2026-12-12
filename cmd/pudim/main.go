@@ -326,13 +326,13 @@ func run(args []string) int {
 		if err != nil {
 			return fail(err)
 		}
+		if !dry {
+			if err := search.WriteChanges(changes); err != nil {
+				return fail(err)
+			}
+		}
 		total := 0
 		for _, c := range changes {
-			if !dry {
-				if err := workspace.WriteFile(c.Path, []byte(c.Text)); err != nil {
-					return fail(fmt.Errorf("%w (files listed above were already changed)", err))
-				}
-			}
 			rel, _ := filepath.Rel(root, c.Path)
 			fmt.Printf("%s\t%d\n", rel, c.Count)
 			total += c.Count
@@ -393,10 +393,10 @@ func run(args []string) int {
 			}
 			return 0
 		}
+		if err := lsp.WriteRewrites(plan); err != nil {
+			return fail(err)
+		}
 		for _, r := range plan {
-			if err := r.Write(); err != nil {
-				return fail(fmt.Errorf("%w (files listed above were already changed)", err))
-			}
 			fmt.Printf("%s\t%d\n", r.Path, r.Edits)
 		}
 		return 0
@@ -448,13 +448,12 @@ func run(args []string) int {
 		if err != nil {
 			return fail(err)
 		}
-		for _, r := range plan {
-			if len(args) == 3 {
-				if err := r.Write(); err != nil {
-					// Earlier files are already rewritten; say which.
-					return fail(fmt.Errorf("%w (files listed above were already changed)", err))
-				}
+		if len(args) == 3 {
+			if err := lsp.WriteRewrites(plan); err != nil {
+				return fail(err)
 			}
+		}
+		for _, r := range plan {
 			fmt.Printf("%s\t%d\n", r.Path, r.Edits)
 		}
 		return 0

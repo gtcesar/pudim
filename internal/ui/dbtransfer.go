@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/gtcesar/pudim/internal/database"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // Rows in and out of files, and tables as Go. The work is the core's
@@ -60,19 +62,19 @@ func exportFormat(path string) string {
 }
 
 // writeRows runs an export into a file, off the window's thread, and
-// tells how it went. Half a file is removed.
-func writeRows(ctx context.Context, path string, export func(f *os.File) (int64, error), done func(rows int64, err error)) {
+// tells how it went. The rows go to a file beside the one asked for,
+// which takes its place only when the export is whole: one that fails
+// or is stopped leaves what was there before as it was.
+func writeRows(ctx context.Context, path string, export func(w io.Writer) (int64, error), done func(rows int64, err error)) {
 	go func() {
-		f, err := os.Create(path)
 		var n int64
-		if err == nil {
-			n, err = export(f)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
-				os.Remove(path)
-			}
+		err := workspace.WriteThrough(path, func(w io.Writer) error {
+			var err error
+			n, err = export(w)
+			return err
+		})
+		if err != nil {
+			n = 0
 		}
 		glib.IdleAdd(func() { done(n, err) })
 	}()
@@ -134,7 +136,7 @@ func (t *dbTab) exportFile(path string) {
 	ctx := t.busy()
 	se := t.se
 	t.say("Exporting…")
-	writeRows(ctx, path, func(f *os.File) (int64, error) { return se.Export(ctx, f, q, format) }, func(n int64, err error) {
+	writeRows(ctx, path, func(f io.Writer) (int64, error) { return se.Export(ctx, f, q, format) }, func(n int64, err error) {
 		stopped := ctx.Err() != nil
 		if t.stop != nil && !stopped {
 			t.stop = nil
@@ -274,7 +276,7 @@ func (c *dbConsole) exportFile(path string) {
 	c.exportBtn.SetSensitive(false)
 	c.say("Exporting…")
 	se, db := c.se, c.database
-	writeRows(ctx, path, func(f *os.File) (int64, error) { return se.ExportQuery(ctx, f, db, stmt, format, "result") }, func(n int64, err error) {
+	writeRows(ctx, path, func(f io.Writer) (int64, error) { return se.ExportQuery(ctx, f, db, stmt, format, "result") }, func(n int64, err error) {
 		stopped := ctx.Err() != nil
 		cancel()
 		c.stop = nil

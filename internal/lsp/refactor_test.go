@@ -80,9 +80,9 @@ func TestReferencesAndRename(t *testing.T) {
 		if strings.Contains(r.Text, "helper") || !strings.Contains(r.Text, "assist()") {
 			t.Errorf("%s after rename:\n%s", r.Path, r.Text)
 		}
-		if err := r.Write(); err != nil {
-			t.Fatal(err)
-		}
+	}
+	if err := WriteRewrites(plan); err != nil {
+		t.Fatal(err)
 	}
 	if info, _ := os.Stat(other); info.Mode().Perm() != 0o640 {
 		t.Errorf("mode after Write = %v, want 0640", info.Mode().Perm())

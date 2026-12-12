@@ -190,22 +190,35 @@ func start(ctx context.Context, cfg runner.Config, mode string, onEvent func(Eve
 		return nil, err
 	}
 
-	addr := make(chan string, 1)
+	// dlv either says where it listens or ends, with the reason as the
+	// last thing it wrote: a port it could not open, a version of Go it
+	// does not know.
+	addr, died := make(chan string, 1), make(chan string, 1)
 	go func() {
+		var said []string
 		sc := bufio.NewScanner(out)
 		for sc.Scan() {
 			if _, a, ok := strings.Cut(sc.Text(), "listening at: "); ok {
 				addr <- strings.TrimSpace(a)
-				break
+				io.Copy(io.Discard, out) // keep dlv from blocking on a full pipe
+				return
+			}
+			if said = append(said, sc.Text()); len(said) > 20 {
+				said = said[1:]
 			}
 		}
-		io.Copy(io.Discard, out) // keep dlv from blocking on a full pipe
+		died <- strings.TrimSpace(strings.Join(said, "\n"))
 	}()
 	select {
 	case a := <-addr:
 		if s.conn, err = net.DialTimeout("tcp", a, 5*time.Second); err != nil {
 			return fail(fmt.Errorf("debug: connecting to dlv: %w", err))
 		}
+	case said := <-died:
+		if said == "" {
+			said = "it wrote nothing"
+		}
+		return fail(fmt.Errorf("debug: dlv ended before it was ready: %s", said))
 	case <-time.After(15 * time.Second):
 		return fail(errors.New("debug: dlv did not start listening"))
 	case <-ctx.Done():
@@ -237,13 +250,16 @@ func start(ctx context.Context, cfg runner.Config, mode string, onEvent func(Eve
 	// dlv answers the launch request only after configurationDone, so
 	// the request is sent without waiting and its failure, a build error,
 	// is watched for alongside the "initialized" event.
-	launched, ready := s.send("launch", map[string]any{
+	// The receiver of "initialized" is in place before the request that
+	// brings it is sent.
+	ready := s.initialized()
+	launched := s.send("launch", map[string]any{
 		"mode": mode, "program": pkg, "args": cfg.Args, "env": env, "cwd": cwd,
 		"output": filepath.Join(tmp, "debug.bin"), "stopOnEntry": false,
 		// Have dlv send what the program prints as events; left alone,
 		// the program would write to dlv's own output.
 		"outputMode": "remote",
-	}), s.initialized()
+	})
 	select {
 	case m := <-launched:
 		if !m.Success {

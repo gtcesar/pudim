@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,32 @@ func TestConditionsAreKeptWithTheirBreakpoints(t *testing.T) {
 	}
 	if _, err := os.Stat(conditionsPath(root)); !os.IsNotExist(err) {
 		t.Errorf("with no condition left the file stays: %v", err)
+	}
+}
+
+// A dlv that ends before it listens is reported at once, with what it
+// said, not after a quarter of a minute of waiting.
+func TestStartReportsADelveThatDiesAtOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho 'could not listen: the port is taken'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "dlv"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	began := time.Now()
+	s, err := Start(context.Background(), runner.Config{Dir: t.TempDir()}, func(Event) {})
+	if err == nil {
+		s.Stop()
+		t.Fatal("Start succeeded with a dlv that exits")
+	}
+	if !strings.Contains(err.Error(), "the port is taken") {
+		t.Errorf("err = %v, want what dlv said", err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %v to notice", took)
 	}
 }

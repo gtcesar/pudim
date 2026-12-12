@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // This file turns the server's answers into things a front end can show
@@ -91,7 +91,10 @@ func Refs(locs []Location, overlay Overlay) []Ref {
 
 // Rewrite is one file's contents after a refactoring.
 type Rewrite struct {
-	Path  string
+	Path string
+	// Old is the text the rewrite was worked out from: the file's, or
+	// the editor's if the file was open with changes.
+	Old   string
 	Text  string
 	Edits int
 }
@@ -133,35 +136,19 @@ func PlanRewrites(root string, edits []FileEdit, overlay Overlay) ([]Rewrite, er
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", fe.Path, err)
 		}
-		out = append(out, Rewrite{Path: fe.Path, Text: text, Edits: len(fe.Edits)})
+		out = append(out, Rewrite{Path: fe.Path, Old: old, Text: text, Edits: len(fe.Edits)})
 	}
 	return out, nil
 }
 
-// Write replaces the file on disk with the rewrite's text, keeping its
-// permissions. The swap is a rename, so a crash leaves the old file or the
-// new one, never a truncated mix.
-func (r Rewrite) Write() error {
-	info, err := os.Stat(r.Path)
-	if err != nil {
-		return err
+// WriteRewrites puts a plan on disk, all of it or none: a file that is no
+// longer what the plan was made from stops it before anything is written.
+func WriteRewrites(plan []Rewrite) error {
+	changes := make([]workspace.Change, len(plan))
+	for i, r := range plan {
+		changes[i] = workspace.Change{Path: r.Path, Old: r.Old, New: r.Text}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(r.Path), "."+product.Command+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(r.Text); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), r.Path)
+	return workspace.Apply(changes)
 }
 
 // session starts a server for root just long enough to answer about one

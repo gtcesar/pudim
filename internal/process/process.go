@@ -61,6 +61,13 @@ const maxLine = 64 * 1024
 // cancelled, in which case the whole process tree is stopped and the error
 // is ctx.Err().
 func Run(ctx context.Context, spec Spec, onLine func(Line)) (Result, error) {
+	return run(ctx, spec, onLine, nil)
+}
+
+// run is Run; exact, if not nil, also receives standard output byte for
+// byte, which lines cannot give back: they have lost whether the last
+// one ended, and how each of them did.
+func run(ctx context.Context, spec Spec, onLine func(Line), exact io.Writer) (Result, error) {
 	cmd := exec.Command(spec.Name, spec.Args...)
 	cmd.Dir = spec.Dir
 	cmd.Env = spec.Env
@@ -105,6 +112,9 @@ func Run(ctx context.Context, spec Spec, onLine func(Line)) (Result, error) {
 			// line exceeds the buffer; emitting the piece keeps the pipe
 			// draining without losing data or growing memory.
 			chunk, err := br.ReadSlice('\n')
+			if s == Stdout && exact != nil {
+				exact.Write(chunk)
+			}
 			if len(chunk) > 0 && onLine != nil {
 				text := strings.TrimRight(string(chunk), "\r\n")
 				emit.Lock()
@@ -136,20 +146,18 @@ func Run(ctx context.Context, spec Spec, onLine func(Line)) (Result, error) {
 	return res, nil
 }
 
-// Output runs spec and returns its standard output. Unlike Run, a non-zero
+// Output runs spec and returns its standard output, exactly as written:
+// a file's contents come back with their own line endings. Unlike Run, a non-zero
 // exit is an error, and the error carries what the command wrote to stderr.
 func Output(ctx context.Context, spec Spec) ([]byte, error) {
 	var out bytes.Buffer
 	var errText strings.Builder
-	res, err := Run(ctx, spec, func(l Line) {
-		if l.Stream == Stdout {
-			out.WriteString(l.Text)
-			out.WriteByte('\n')
-		} else {
+	res, err := run(ctx, spec, func(l Line) {
+		if l.Stream == Stderr {
 			errText.WriteString(l.Text)
 			errText.WriteByte('\n')
 		}
-	})
+	}, &out)
 	if err != nil {
 		return nil, err
 	}

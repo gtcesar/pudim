@@ -17,7 +17,6 @@ import (
 	"github.com/gtcesar/pudim/internal/permissions"
 	"github.com/gtcesar/pudim/internal/search"
 	"github.com/gtcesar/pudim/internal/toolchain"
-	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // registerMore adds the tools that make every module of the IDE
@@ -396,10 +395,8 @@ func (s *Server) rewrite(plan []lsp.Rewrite, dry bool) (*rewriteOutput, error) {
 	if dry {
 		return out, nil
 	}
-	for i, r := range plan {
-		if err := r.Write(); err != nil {
-			return nil, fmt.Errorf("%w (%d of %d files were already changed)", err, i, len(plan))
-		}
+	if err := lsp.WriteRewrites(plan); err != nil {
+		return nil, err
 	}
 	out.Written = true
 	return out, nil
@@ -495,10 +492,8 @@ func (s *Server) textReplace(ctx context.Context, in replaceInput) (outcome[*rep
 	if in.DryRun {
 		return outcome[*replaceOutput]{Result: out}, nil
 	}
-	for i, c := range changes {
-		if err := workspace.WriteFile(c.Path, []byte(c.Text)); err != nil {
-			return none, fmt.Errorf("%w (%d of %d files were already changed)", err, i, len(changes))
-		}
+	if err := search.WriteChanges(changes); err != nil {
+		return none, err
 	}
 	out.Written = true
 	return outcome[*replaceOutput]{Result: out}, nil

@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/gtcesar/pudim/internal/product"
+	"github.com/gtcesar/pudim/internal/workspace"
 )
 
 // Store is the saved connections: the project's and the user's own.
@@ -85,11 +86,7 @@ func (s *Store) write(scope string, list []Connection) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return workspace.WriteFileMode(path, append(data, '\n'), 0o644)
 }
 
 // List returns every connection, the project's first, each by id.

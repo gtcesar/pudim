@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -87,6 +88,16 @@ func ReadTextFile(path string) (string, error) {
 // original. A crash mid-save leaves the old file intact. The file's
 // permissions are kept, and a symlink is written through, not replaced.
 func WriteFile(path string, data []byte) error {
+	return WriteThrough(path, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// WriteThrough is WriteFile for contents that are produced as they are
+// written, such as an export: if write fails, the file that was there is
+// still there, whole.
+func WriteThrough(path string, write func(w io.Writer) error) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
@@ -94,7 +105,22 @@ func WriteFile(path string, data []byte) error {
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
 	}
+	return replace(path, mode, write)
+}
 
+// WriteFileMode replaces path atomically and gives it mode, whatever it
+// had: for the program's own files, some of which must stay private.
+func WriteFileMode(path string, data []byte, mode os.FileMode) error {
+	return replace(path, mode, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// replace writes beside path and renames. The temporary file's name is
+// unique, so two writers of the same file do not share it: the last
+// rename wins, and neither reads the other's half.
+func replace(path string, mode os.FileMode, write func(w io.Writer) error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"."+product.Command+"-*")
 	if err != nil {
 		return err
@@ -105,7 +131,7 @@ func WriteFile(path string, data []byte) error {
 		os.Remove(tmpName)
 		return err
 	}
-	if _, err := tmp.Write(data); err != nil {
+	if err := write(tmp); err != nil {
 		return cleanup(err)
 	}
 	if err := tmp.Chmod(mode); err != nil {
@@ -121,6 +147,62 @@ func WriteFile(path string, data []byte) error {
 	if err := os.Rename(tmpName, path); err != nil {
 		os.Remove(tmpName)
 		return err
+	}
+	return nil
+}
+
+// Change is one file's contents before and after a change that was
+// worked out in advance: a rename, a quick fix, a replacement.
+type Change struct {
+	Path string
+	Old  string // what the change was worked out from
+	New  string
+}
+
+// ErrChanged means a file is no longer what a change was worked out
+// from: somebody else, an agent or another editor, wrote it meanwhile.
+var ErrChanged = errors.New("workspace: the file changed since this was worked out")
+
+// Unchanged reports ErrChanged if a file on disk is not what its change
+// was worked out from. Nothing is written.
+func Unchanged(changes []Change) error {
+	for _, c := range changes {
+		data, err := os.ReadFile(c.Path)
+		if err != nil {
+			return err
+		}
+		if string(data) != c.Old {
+			return fmt.Errorf("%w: %s", ErrChanged, c.Path)
+		}
+	}
+	return nil
+}
+
+// Apply writes every change or none. All files are compared with what
+// the changes were worked out from before the first is touched, and if
+// a write fails part way the files already written are put back.
+//
+// Known limitation: the comparison and the writes are not one step. A
+// program that writes a file in the instant between them is overwritten.
+func Apply(changes []Change) error {
+	if err := Unchanged(changes); err != nil {
+		return fmt.Errorf("%w; nothing was written", err)
+	}
+	for i, c := range changes {
+		err := WriteFile(c.Path, []byte(c.New))
+		if err == nil {
+			continue
+		}
+		var stuck []string
+		for _, done := range changes[:i] {
+			if WriteFile(done.Path, []byte(done.Old)) != nil {
+				stuck = append(stuck, done.Path)
+			}
+		}
+		if len(stuck) > 0 {
+			return fmt.Errorf("%w; these files were changed and could not be put back: %s", err, strings.Join(stuck, ", "))
+		}
+		return fmt.Errorf("%w; the files already written were put back", err)
 	}
 	return nil
 }

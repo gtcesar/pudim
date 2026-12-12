@@ -5,6 +5,8 @@ package process
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -139,5 +141,26 @@ func TestCancelKillsWholeTree(t *testing.T) {
 			t.Fatalf("grandchild %d survived cancellation", grandchild)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestOutputIsExactlyWhatWasWritten(t *testing.T) {
+	long := strings.Repeat("x", maxLine+100)
+	for name, want := range map[string]string{
+		"no final newline": "one\ntwo",
+		"final newline":    "one\ntwo\n",
+		"windows endings":  "one\r\ntwo\r\n",
+		"blank lines":      "\n\none\n\n",
+		"nothing":          "",
+		"a very long line": long + "\nafter\n",
+	} {
+		file := filepath.Join(t.TempDir(), "f")
+		if err := os.WriteFile(file, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Output(context.Background(), Spec{Name: "cat", Args: []string{file}})
+		if err != nil || string(got) != want {
+			t.Errorf("%s: got %d bytes %.40q, want %d bytes %.40q (%v)", name, len(got), got, len(want), want, err)
+		}
 	}
 }
