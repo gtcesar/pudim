@@ -46,6 +46,7 @@ notebook > header tab button { min-width: 0; min-height: 0; padding: 2px; }
 	padding: 1px 7px; font-weight: 800;
 }
 .pudim-search { min-width: 300px; }
+.pudim-compact .pudim-search { min-width: 90px; }
 .pudim-search label { opacity: 0.7; }
 .pudim-key {
 	font-size: 0.9em; padding: 1px 6px;

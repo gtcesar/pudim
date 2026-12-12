@@ -29,7 +29,10 @@ const mcpPage = 2
 // runPanel is the toolbar's Run/Stop/Build controls together with the bottom
 // panel showing output and problems. The work itself is internal/runner's.
 type runPanel struct {
-	w *window
+	// targetLabel is the word before the dropdown; a narrow window
+	// does without it.
+	targetLabel *gtk.Label
+	w           *window
 
 	toolbar   *gtk.Box
 	statusBar *gtk.Box
@@ -87,6 +90,7 @@ func newRunPanel(w *window) *runPanel {
 	target.AddCSSClass("dim-label")
 	target.SetMarginStart(4)
 	p.toolbar.Append(target)
+	p.targetLabel = target
 	p.toolbar.Append(p.pkgDrop)
 	p.toolbar.Append(iconButton("sliders-horizontal", "Edit run configuration: arguments, environment, working directory", p.editConfig))
 	p.toolbar.Append(p.runBtn)
@@ -128,6 +132,9 @@ func newRunPanel(w *window) *runPanel {
 	problemScroll.SetChild(p.problemList)
 
 	p.bottom = gtk.NewNotebook()
+	// More tabs than a narrow window is wide: they scroll rather than
+	// keep the window from getting narrower.
+	p.bottom.SetScrollable(true)
 	p.bottom.SetShowBorder(false)
 	p.bottom.AppendPage(outScroll, tabLabel("terminal", gtk.NewLabel("Output")))
 	p.problemTab = gtk.NewLabel("Problems")

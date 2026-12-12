@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/gtcesar/pudim/internal/product"
 	"github.com/gtcesar/pudim/internal/toolchain"
@@ -125,6 +126,8 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	hint.Append(newIcon("search", 15, "dim"))
 	text := gtk.NewLabel("Go to file or symbol…")
 	text.SetXAlign(0)
+	// The words give way before the window stops getting narrower.
+	text.SetEllipsize(pango.EllipsizeEnd)
 	text.SetHExpand(true)
 	hint.Append(text)
 	key := gtk.NewLabel(shortcut("⌘P"))
@@ -184,7 +187,62 @@ func (w *window) newHeader() *gtk.HeaderBar {
 	header.PackEnd(panel)
 	header.PackEnd(settings)
 	header.PackEnd(w.run.toolbar)
+	w.header = header
+	w.wide = []*gtk.Widget{
+		&brand.Widget, &w.run.targetLabel.Widget,
+		buttonText(w.run.runBtn), buttonText(w.dbg.debugBtn), buttonText(w.run.buildBtn), buttonText(w.run.tests.button),
+	}
 	return header
+}
+
+// compactBelow is the window width under which the header drops its
+// words. It is well above what the wordy header needs, so the window
+// reaches it while it can still be made narrower.
+const compactBelow = 1480
+
+// fitHeader shows the header's words in a window wide enough for them,
+// and only the icons in a narrower one. Without this the header alone
+// needs some 1300 pixels, more than a 1366 pixel screen has left beside
+// a dock, and the window could not be made to fit.
+func (w *window) fitHeader(width int) {
+	compact := width < compactBelow
+	if compact == w.compact && w.fitted {
+		return
+	}
+	w.compact, w.fitted = compact, true
+	for _, widget := range w.wide {
+		widget.SetVisible(!compact)
+	}
+	if compact {
+		w.header.AddCSSClass("pudim-compact")
+	} else {
+		w.header.RemoveCSSClass("pudim-compact")
+	}
+}
+
+// buttonText is the label of a button made by textButton.
+func buttonText(b *gtk.Button) *gtk.Widget {
+	return gtk.BaseWidget(gtk.BaseWidget(b.Child()).LastChild())
+}
+
+// smallScreen is the size under which a first window fills the screen
+// instead of floating in it: there is no room to spare.
+const smallScreenWidth, smallScreenHeight = 1440, 900
+
+// screenSize is the size of the first screen, or zeros when the display
+// does not say. On Wayland the window cannot know which screen it will
+// be put on before it is shown.
+func screenSize() (width, height int) {
+	display := gdk.DisplayGetDefault()
+	if display == nil {
+		return 0, 0
+	}
+	monitor, ok := display.Monitors().Item(0).Cast().(*gdk.Monitor)
+	if !ok {
+		return 0, 0
+	}
+	g := monitor.Geometry()
+	return g.Width(), g.Height()
 }
 
 // newWelcome is what the editor area shows while no file is open.

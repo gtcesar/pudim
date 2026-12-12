@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gtksource "github.com/diamondburned/gotk4-sourceview/pkg/gtksource/v5"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -195,6 +196,12 @@ func openProject(app *gtk.Application, root, initial string) *window {
 // window is one project window: a file tree, a notebook of open documents
 // and the gopls client they share.
 type window struct {
+	// header is the top bar; wide are the words in it that a narrow
+	// window hides, compact whether they are hidden now.
+	header   *gtk.HeaderBar
+	wide     []*gtk.Widget
+	compact  bool
+	fitted   bool
 	app      *gtk.Application
 	win      *gtk.ApplicationWindow
 	root     string
@@ -448,6 +455,14 @@ func newWindow(app *gtk.Application, root string) *window {
 	content.Append(w.run.statusBar)
 	w.win.SetChild(content)
 	w.win.SetTitlebar(w.newHeader())
+	w.fitHeader(1280)
+	// The surface tells every change of size, also of a window that is
+	// maximized or tiled, which the window's own properties do not.
+	w.win.ConnectRealize(func() {
+		if surface := w.win.Surface(); surface != nil {
+			gdk.BaseSurface(surface).ConnectLayout(func(width, _ int) { w.fitHeader(width) })
+		}
+	})
 	w.showSidePage()
 	// The summary needs the same facts as the Environment tab.
 	glib.IdleAdd(func() {

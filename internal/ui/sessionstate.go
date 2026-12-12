@@ -67,8 +67,25 @@ func (w *window) saveSession() {
 // restoreLayout applies the remembered window size, dividers and sidebar
 // page. It must run before the window is shown for the size to count.
 func (w *window) restoreLayout(st session.State) {
-	if st.Width > 0 && st.Height > 0 {
+	// A size remembered from a larger screen, or the default on a small
+	// one, must not put part of the window where it cannot be reached.
+	screenW, screenH := screenSize()
+	switch {
+	case st.Width > 0 && st.Height > 0:
+		// The screen's size counts its panels and dock too, so a window
+		// as large as the screen is already larger than what is free.
+		if screenW > 0 && (st.Width >= screenW || st.Height >= screenH) {
+			st.Width, st.Height = min(st.Width, screenW), min(st.Height, screenH)
+			w.win.Maximize()
+		}
 		w.win.SetDefaultSize(st.Width, st.Height)
+	case screenW > 0 && (screenW <= smallScreenWidth || screenH <= smallScreenHeight) && !selfTesting:
+		// No room to float in: a first window takes the whole screen.
+		st.Width = screenW
+		w.win.Maximize()
+	}
+	if st.Width > 0 {
+		w.fitHeader(st.Width)
 	}
 	if st.SidebarWidth > 0 {
 		w.sidePane.SetPosition(st.SidebarWidth)

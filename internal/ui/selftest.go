@@ -52,6 +52,16 @@ func selfTest(w *window) {
 	// than half the window.
 	sideMin, _, _, _ := gtk.BaseWidget(w.sidePane.StartChild()).Measure(gtk.OrientationHorizontal, -1)
 	say("layout: sidebar width=%d (minimum %d) of a %d wide window", w.sidePane.Position(), sideMin, w.win.Width())
+	// Measured in the narrow form, the one a small screen gets.
+	w.fitHeader(compactBelow - 1)
+	minW, _, _, _ := w.win.Measure(gtk.OrientationHorizontal, -1)
+	minH, _, _, _ := w.win.Measure(gtk.OrientationVertical, -1)
+	say("layout: the window cannot be smaller than %dx%d", minW, minH)
+	// The header once needed 1295 pixels by itself: more than a 1366
+	// pixel screen has left beside a dock.
+	if minW > 1000 || minH > 640 {
+		say("FAIL the window does not fit a small screen")
+	}
 
 	// Tree: lazy expansion must add rows.
 	before := w.tree.model.NItems()
