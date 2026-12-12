@@ -1,0 +1,72 @@
+# Builds the Debian package on the system it is for. Pudim links to the
+# system's GTK, so the package cannot be built on another one: the job
+# runs inside an Ubuntu 26.04 container, whatever the runner is.
+#
+# Every push to main leaves the package as an artifact of the run. A
+# version tag (v0.6.0) also attaches it to that tag's release, if the
+# release exists; the workflow does not create releases.
+name: Debian package
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    permissions:
+      contents: write # to attach the package to a release, on tags only
+    steps:
+      - name: Install what the build needs
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git gcc libc6-dev pkg-config dpkg-dev \
+            libgtk-4-dev libgtksourceview-5-dev libvte-2.91-gtk4-dev
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check the code that has no window
+        run: |
+          go vet ./...
+          go test ./internal/watch ./internal/workspace ./internal/search ./internal/process ./internal/textedit
+
+      - name: Build the package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
+          packaging/linux/build-deb.sh
+
+      - name: Install it and run it
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/pudim_*.deb
+          pudim version
+          pudim doctor || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pudim-ubuntu-26.04-amd64
+          path: dist/pudim_*.deb
+          if-no-files-found: error
+
+      - name: Attach it to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/pudim_*.deb --clobber
+          else
+            echo "No release for $GITHUB_REF_NAME yet: the package is in this run's artifacts."
+          fi
