@@ -20,9 +20,9 @@ breakpoint through the IDE, under permissions you set per project.
 > on macOS (Apple Silicon), and the
 > [releases](https://github.com/gtcesar/pudim/releases) carry a disk
 > image for it. From 0.5.1 they also carry a package for Ubuntu 26.04
-> (amd64), built and installed in a container on GitHub and not yet
-> used on a desktop by anybody. Windows is planned and has not been
-> tried. Expect rough edges.
+> (amd64), built in a container on GitHub; 0.5.2 is the first one used
+> on a real desktop, a 1366x768 notebook. Windows is planned and has
+> not been tried. Expect rough edges.
 
 ## A look at it
 
@@ -161,8 +161,9 @@ its dependencies, and Go is recommended, not carried. The first build
 compiles the GTK bindings and takes ten minutes or more.
 
 The script runs on GitHub in an Ubuntu 26.04 container, where the
-package is also installed and `pudim version` run. That is all that was
-checked there: the window was never opened on Linux by the project. If
+package is also installed and `pudim version` run. That is all that is
+checked there. The window was opened and used on one Ubuntu 26.04
+desktop (GNOME on Wayland, the Yaru theme, 1366x768) for 0.5.2. If
 the build fails on a symbol of GtkSourceView, the system's is older
 than the one the bindings were made for. There is no installer for Windows yet.
 
@@ -983,10 +984,13 @@ conflicts, every module over MCP, what GtkSourceView offers the editor,
 and the first packaged application, for macOS. `v0.5.1` keeps other
 programs' work safe: changes across files are applied whole or not at
 all, the window follows files as agents and git change them, saving no
-longer waits for gopls, and there is a package for Ubuntu 26.04. `0.x` means the IDE is still changing shape;
+longer waits for gopls, and there is a package for Ubuntu 26.04.
+`v0.5.2` is that package made to work on a real Ubuntu desktop: the
+window keeps the system's theme, gets as narrow as 853 pixels, and
+names shortcuts by the keys of the keyboard in front of it. `0.x` means the IDE is still changing shape;
 `1.0.0` is for when the daily editing flow is complete and stable on the
 three systems. A build made from a tag is given its number at build time
-(`-ldflags "-X main.version=0.5.1"`); any other build reports the
+(`-ldflags "-X main.version=0.5.2"`); any other build reports the
 version it is heading to with `-dev+<commit>`, and `.dirty` when the tree
 had uncommitted changes. The commit comes from what the go command
 records in the binary, not from a number typed by hand. `pudim version`

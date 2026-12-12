@@ -51,7 +51,7 @@ trap 'rm -rf "$STAGE"' EXIT
 PKG=$STAGE/pkg
 mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/doc/pudim"
 
-# The program. A release build is asked for with VERSION=0.5.1; without
+# The program. A release build is asked for with VERSION=0.5.2; without
 # it the version is the development one, with the commit.
 LDFLAGS="-s -w"
 if [ -n "${VERSION:-}" ]; then
@@ -59,7 +59,7 @@ if [ -n "${VERSION:-}" ]; then
 fi
 go build -trimpath -ldflags "$LDFLAGS" -o "$PKG/usr/bin/pudim" ./cmd/pudim
 
-# "pudim 0.5.1-dev+abc1234" is 0.5.1~dev+abc1234 for dpkg, so that the
+# "pudim 0.5.2-dev+abc1234" is 0.5.2~dev+abc1234 for dpkg, so that the
 # release sorts after its development builds.
 SHOWN=$("$PKG/usr/bin/pudim" version | awk '{print $2}')
 DEBVERSION=$(echo "$SHOWN" | sed 's/-/~/')
